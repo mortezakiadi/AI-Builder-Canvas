@@ -38,6 +38,7 @@
   let groupLassoMode = false;     // when on, the next empty-canvas drag boxes nodes to group
   let groupLassoTargetId = null;  // if set, the lasso ADDS to this existing group instead of creating one
   let readonly = false;
+  let runResults = {};  // node_id -> {status, primary:{key,value,trend}, series:{key:[[step,v]]}, alerts:[]} from the host
   let seq = 1;
   // "Diagram look": light/paper theme with plain white boxes (Raschka-style).
   // Per-browser view preference, persisted in localStorage.
@@ -52,8 +53,37 @@
   // ---- bridge ----
   function post(msg) { try { window.parent && window.parent.postMessage(msg, "*"); } catch (e) {} }
   let changeTimer = null;
+  // ---- undo / redo: a snapshot of the design after every change ----
+  const HISTORY_MAX = 100;
+  let history = [], future = [];
+  function snapshot() {
+    return JSON.stringify({ nodes: design.nodes, edges: design.edges, groups: design.groups || [], callouts: design.callouts || [] },
+      (k, v) => (k.startsWith("__") ? undefined : v));
+  }
+  function resetHistory() { history = [snapshot()]; future = []; updateUndoButtons(); }
+  function recordHistory() {
+    const s = snapshot();
+    if (history[history.length - 1] === s) return;
+    history.push(s); if (history.length > HISTORY_MAX) history.shift();
+    future = []; updateUndoButtons();
+  }
+  function restore(s) {
+    const d = JSON.parse(s);
+    design.nodes = d.nodes; design.edges = d.edges; design.groups = d.groups; design.callouts = d.callouts;
+    selectedNodes = new Set(); selectedEdge = null; selectedGroup = null; selectedCallout = null;
+    renderProps(); render();
+    post({ type: "graph_changed", design_id: design.design_id, graph: serialize() });
+    updateUndoButtons();
+  }
+  function undo() { if (readonly || history.length < 2) return; future.push(history.pop()); restore(history[history.length - 1]); toast("Undone.", "ok"); }
+  function redo() { if (readonly || !future.length) return; const s = future.pop(); history.push(s); restore(s); toast("Redone.", "ok"); }
+  function updateUndoButtons() {
+    const u = document.querySelector('#toolbar .tb[data-act="undo"]'), r = document.querySelector('#toolbar .tb[data-act="redo"]');
+    if (u) u.disabled = history.length < 2; if (r) r.disabled = !future.length;
+  }
   function emitChange() {
     if (readonly) return;
+    recordHistory();
     clearTimeout(changeTimer);
     changeTimer = setTimeout(() => post({ type: "graph_changed", design_id: design.design_id, graph: serialize() }), 500);
   }
@@ -72,6 +102,7 @@
     else if (m.command === "validation") renderValidation(m.payload);
     else if (m.command === "guide") renderGuide(m.payload);
     else if (m.command === "explain") renderExplain(m.payload);
+    else if (m.command === "run_results") { runResults = m.payload || {}; render(); renderProps(); }
     else if (m.command === "close_guide") { clearTimeout(guideTimer); guide = null; const gp = $("guide-panel"); if (gp) gp.hidden = true; }
     else if (m.command === "drop_pattern") { const r = svg.getBoundingClientRect(); const w = screenToWorld(r.left + (design.nodes.length ? 80 : 340), r.top + 70); dropComposite(m.payload, Math.max(w.x, nextFreeColumnX()), w.y); render(); emitChange(); setTimeout(fitView, 50); }
     else if (m.command === "focus") focusNode(m.payload);
@@ -103,6 +134,7 @@
       wireCanvas();
       applyDiagramLook();
       applyViewport();
+      resetHistory();
       post({ type: "ready" });
     } catch (err) {
       toast("Failed to load component library: " + err, "error");
@@ -525,6 +557,8 @@
           g.appendChild(text(40, y, fit(ch.name, 22), "interior-item"));
         });
       }
+      const rr = runResults[node.id];
+      if (rr) drawResultPill(g, rr);
       if (missing.length) {
         const b = document.createElementNS(svg.namespaceURI, "circle");
         b.setAttribute("cx", 2); b.setAttribute("cy", 2); b.setAttribute("r", 9); b.setAttribute("class", "need-badge");
@@ -536,6 +570,53 @@
       }
       nodesLayer.appendChild(g);
     });
+  }
+  // Small strip under a trainer: run status, latest primary metric, sparkline.
+  function sparkPath(pts, w, h) {
+    if (!pts || pts.length < 2) return "";
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const sx = (x) => (x1 === x0 ? 0 : (x - x0) / (x1 - x0) * w), sy = (y) => (y1 === y0 ? h / 2 : h - (y - y0) / (y1 - y0) * h);
+    return pts.map((p, i) => (i ? "L" : "M") + sx(p[0]).toFixed(1) + "," + sy(p[1]).toFixed(1)).join(" ");
+  }
+  function fmtNum(v) { if (v == null || !Number.isFinite(v)) return "–"; const a = Math.abs(v); return a !== 0 && (a < 1e-3 || a >= 1e5) ? v.toExponential(2) : (a < 10 ? v.toFixed(3) : v.toFixed(1)); }
+  function drawResultPill(g, rr) {
+    const y = NODE_H + 12, h = 18;
+    const cls = "result-pill " + (rr.alerts && rr.alerts.length ? "alert" : (rr.status || ""));
+    const bg = rect(0, y, NODE_W, h, cls); bg.setAttribute("rx", 6); g.appendChild(bg);
+    const dot = document.createElementNS(svg.namespaceURI, "circle");
+    dot.setAttribute("cx", 9); dot.setAttribute("cy", y + h / 2); dot.setAttribute("r", 3.5); dot.setAttribute("class", "result-dot " + (rr.status || ""));
+    g.appendChild(dot);
+    const p = rr.primary || {};
+    const arrow = p.trend > 0 ? "↑" : (p.trend < 0 ? "↓" : "");
+    const label = p.key ? `${p.key.replace(/^rewards\//, "")} ${fmtNum(p.value)}${arrow}` : (rr.status || "");
+    const t = text(17, y + 13, fit(label + (rr.step != null ? ` · step ${rr.step}` : ""), 24), "result-txt");
+    const tt = document.createElementNS(svg.namespaceURI, "title");
+    tt.textContent = `Run ${rr.status || ""}.${rr.alerts && rr.alerts.length ? " " + rr.alerts.join(" ") : ""} Click the part for all metrics.`;
+    t.appendChild(tt); g.appendChild(t);
+    const series = (rr.series || {})[p.key];
+    const d = sparkPath(series, 44, h - 6);
+    if (d) {
+      const path = document.createElementNS(svg.namespaceURI, "path");
+      path.setAttribute("d", d); path.setAttribute("class", "result-spark");
+      path.setAttribute("transform", `translate(${NODE_W - 50},${y + 3})`); g.appendChild(path);
+    }
+  }
+  function renderResults(body, rr) {
+    body.appendChild(sectionLabel("Training results"));
+    const box = document.createElement("div"); box.className = "results";
+    const when = rr.source ? `<div class="muted">${escapeHtml(rr.source)}</div>` : "";
+    let h = `<div class="res-status ${escapeHtml(rr.status || "")}">${escapeHtml(rr.status || "")}${rr.step != null ? ` · step ${rr.step}` : ""}</div>${when}`;
+    (rr.alerts || []).forEach(a => { h += `<div class="res-alert">⚠ ${escapeHtml(a)}</div>`; });
+    const keys = rr.keys || Object.keys(rr.series || {});
+    keys.slice(0, 8).forEach(k => {
+      const s = rr.series[k] || []; if (!s.length) return;
+      const last = s[s.length - 1][1], first = s[0][1];
+      const d = sparkPath(s, 150, 30);
+      h += `<div class="res-row"><div class="res-k" title="${escapeHtml(k)}">${escapeHtml(k)}</div><div class="res-v">${fmtNum(last)} <span class="muted">from ${fmtNum(first)}</span></div>`
+        + (d ? `<svg class="res-chart" width="150" height="30"><path d="${d}"/></svg>` : "") + "</div>";
+    });
+    box.innerHTML = h; body.appendChild(box);
   }
   // Required input ports with no incoming connection. A port may be required
   // only when a hyperparameter says so, e.g. GRPO needs a reference model only
@@ -762,6 +843,9 @@
         e.preventDefault(); deleteSelection();
       }
       if (e.key === "Escape" && groupLassoMode) { e.preventDefault(); cancelGroupLasso(); }
+      const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
+      if (!typing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+      if (!typing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
     });
   }
   function createNode(typeId, x, y, extra = {}) {
@@ -1248,6 +1332,7 @@
       if (!Number.isInteger(v) || v < 1) { errEl.textContent = "Must be a positive integer."; return false; } // Req 16.4
       node.multiplicity = v; render(); emitChange(); return true;
     }));
+    if (runResults[node.id]) renderResults(body, runResults[node.id]);
     if (ct.params && ct.params.length) renderParams(body, node, ct);
     const need = missingRequired(node);
     if (need.length) {
@@ -1513,6 +1598,8 @@
         else if (act === "validate") post({ type: "request_validate", design_id: design.design_id, graph: serialize() });
         else if (act === "explain") { toast("Reviewing your design…", "ok"); post({ type: "request_explain", design_id: design.design_id, graph: serialize() }); }
         else if (act === "autolayout") autoLayout();
+        else if (act === "undo") undo();
+        else if (act === "redo") redo();
         else if (act === "group") makeGroup();
         else if (act === "diagram-look") toggleDiagramLook();
         else if (act === "zoom-in") zoomAt(centerX(), centerY(), 1.1);
@@ -1975,7 +2062,7 @@
     const nums = [...design.nodes.map(n => n.id), ...design.edges.map(e => e.id)].map(s => parseInt(String(s).replace(/\D/g, ""), 10)).filter(Number.isFinite);
     seq = (nums.length ? Math.max(...nums) : 0) + 1;
     ["suggest-panel", "explain-panel"].forEach(id => { const el = $(id); if (el) el.hidden = true; });
-    clearSelection(); applyViewport(); render();
+    clearSelection(); applyViewport(); render(); resetHistory();
     try { post({ type: "loaded", design_id: design.design_id, node_count: design.nodes.length }); } catch (err) {}
   }
   function setReadonly(on) {

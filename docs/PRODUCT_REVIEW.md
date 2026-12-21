@@ -24,9 +24,9 @@ The original canvas was built to teach model architecture. Its RL items could no
 
 These matter most to an AI engineer and are not built yet:
 
-1. **Undo and redo.** The editor has none. This is the first thing a user will look for.
-2. **Run it.** The canvas designs and exports; it does not launch a job. The obvious next step is a "Run smallest version" button that submits the exported script to a GPU job (a managed training job or a Kubernetes job) with 200 prompts, and pulls the curves back.
-3. **Results on the canvas.** Import a W&B or MLflow run and show reward, KL, length and eval score on the trainer and evaluator parts. Then the canvas becomes the record of what was tried.
+1. ~~Undo and redo.~~ **Built** (2026-12-21): every change can be undone and redone.
+2. ~~Run it.~~ **Built locally** (2026-12-21): the *Run* button starts the exported script on this machine through the included runner, with a trial mode (few steps, few rows, small model). **Still Next:** submitting to a remote GPU (a Kubernetes job or a managed training job).
+3. ~~Results on the canvas.~~ **Built** (2026-12-21): live metrics under each trainer, warnings for common failures, and import of `trainer_state.json` or `metrics.jsonl`. **Still Next:** reading W&B or MLflow runs directly, and showing evaluator scores on the evaluator parts.
 4. **Export for OpenRLHF and veRL.** Today those stages export as recipe JSON only.
 5. **Better memory and cost estimates.** The current estimate counts bytes per parameter only. It should add activations, KV cache for rollouts, and GPU-hours per 1,000 steps.
 6. **Data preview.** Show five real rows of the chosen dataset on the dataset part, and check that the columns match what the trainer needs (`prompt`/`chosen`/`rejected` for DPO, `label` for KTO).
@@ -39,8 +39,8 @@ These matter most to an AI engineer and are not built yet:
 
 In order of value per effort:
 
-1. **Undo/redo and keyboard shortcuts** (small, high value).
-2. **"Run the smallest version"** button. Researchers trust a design after they have seen its first 50 steps. Cutting the time from idea to first curve is the main reason to use a canvas instead of a script.
+1. ~~Undo/redo and keyboard shortcuts~~ (built).
+2. **"Run the smallest version" on a GPU** (the local trial run is built). Researchers trust a design after they have seen its first 50 steps. Cutting the time from idea to first curve is the main reason to use a canvas instead of a script.
 3. **Live curves on parts** from a tracker. A red badge on the GRPO part when the share of zero-variance groups passes 50%, or on PPO when KL jumps, turns the checks from design-time into run-time.
 4. **Ablation planner.** The sweep part already lists the variable, values and seeds. Next: generate one config per run, show the run matrix, and count GPU-hours before launch.
 5. **Compare two designs side by side**, highlighting the parts and settings that differ. That is how ablations are reviewed.

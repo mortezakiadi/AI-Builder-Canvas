@@ -1,0 +1,278 @@
+"""Serve the canvas and, optionally, run exported training scripts on this machine.
+
+    python3 serve.py                      # http://127.0.0.1:8765/
+    python3 serve.py --port 9000 --python /path/to/venv/bin/python
+
+The page works without this file (any static server will do). With it, the
+"Run" dialog can start the exported TRL script as a local process, stream its
+log, and draw the training metrics on the trainer parts of the canvas.
+
+Safety: it listens on 127.0.0.1 only and refuses requests whose Host or Origin
+is not this server, so another website open in your browser cannot start a
+run. It runs only the script the canvas generated, in its own folder under
+runs/. It is still your machine running Python code: read the script first.
+Standard library only.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from http import HTTPStatus
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+RUNS = os.path.join(ROOT, "runs")
+RUN_ID = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$")
+PACKAGES = ["torch", "transformers", "trl", "datasets", "peft", "accelerate", "math_verify"]
+MAX_SCRIPT = 400_000
+LOG_TAIL = 12_000
+
+_procs: dict[str, subprocess.Popen] = {}
+_lock = threading.Lock()
+_pkg_cache: dict = {}
+
+
+def check_packages(python: str) -> dict:
+    if python in _pkg_cache:
+        return _pkg_cache[python]
+    code = ("import importlib, json\nout={}\nfor m in %r:\n"
+            "    try:\n        mod=importlib.import_module(m); out[m]=getattr(mod,'__version__','installed')\n"
+            "    except Exception: out[m]=None\nprint(json.dumps(out))") % (PACKAGES,)
+    try:
+        r = subprocess.run([python, "-c", code], capture_output=True, text=True, timeout=60)
+        res = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else {m: None for m in PACKAGES}
+    except Exception:
+        res = {m: None for m in PACKAGES}
+    _pkg_cache[python] = res
+    return res
+
+
+def read_meta(run_id: str) -> dict:
+    with open(os.path.join(RUNS, run_id, "meta.json")) as f:
+        return json.load(f)
+
+
+def write_meta(run_id: str, meta: dict) -> None:
+    tmp = os.path.join(RUNS, run_id, "meta.json.tmp")
+    with open(tmp, "w") as f:
+        json.dump(meta, f, indent=1)
+    os.replace(tmp, os.path.join(RUNS, run_id, "meta.json"))
+
+
+def refresh_status(run_id: str, meta: dict) -> dict:
+    p = _procs.get(run_id)
+    if meta.get("status") == "running":
+        if p is None:
+            meta["status"] = "lost"  # server restarted while it ran
+            write_meta(run_id, meta)
+        elif p.poll() is not None:
+            meta["status"] = "finished" if p.returncode == 0 else ("stopped" if meta.get("stop_requested") else "failed")
+            meta["returncode"] = p.returncode
+            meta["ended_at"] = time.time()
+            write_meta(run_id, meta)
+            _procs.pop(run_id, None)
+    return meta
+
+
+def read_metrics(run_id: str) -> list:
+    path = os.path.join(RUNS, run_id, "metrics.jsonl")
+    out = []
+    if os.path.exists(path):
+        with open(path) as f:
+            for line in f:
+                try:
+                    out.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass  # a line still being written
+    return out
+
+
+def log_tail(run_id: str) -> str:
+    path = os.path.join(RUNS, run_id, "log.txt")
+    if not os.path.exists(path):
+        return ""
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        size = f.tell()
+        f.seek(max(0, size - LOG_TAIL))
+        return f.read().decode("utf-8", "replace")
+
+
+class Handler(SimpleHTTPRequestHandler):
+    server_version = "RLCanvas/1"
+    python = sys.executable
+    port = 8765
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=ROOT, **kw)
+
+    def log_message(self, fmt, *args):  # keep the terminal quiet except for API calls
+        if self.path.startswith("/api/"):
+            sys.stderr.write("%s %s\n" % (self.command, self.path))
+
+    # ---- request guards -------------------------------------------------
+    def _allowed(self) -> bool:
+        ok_hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
+        if self.headers.get("Host") not in ok_hosts:
+            return False
+        origin = self.headers.get("Origin")
+        if origin and urlparse(origin).netloc not in ok_hosts:
+            return False
+        return True
+
+    def _json(self, obj, status=200):
+        body = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _body(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_SCRIPT + 10_000:
+            raise ValueError("request too large")
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    # ---- routes ----------------------------------------------------------
+    def do_GET(self):
+        if not self.path.startswith("/api/"):
+            if self.path.startswith("/runs/"):
+                return self.send_error(HTTPStatus.NOT_FOUND)  # run folders are read through the API only
+            return super().do_GET()
+        if not self._allowed():
+            return self._json({"error": "forbidden"}, 403)
+        u = urlparse(self.path)
+        if u.path == "/api/status":
+            return self._json({"runner": True, "python": self.python, "packages": check_packages(self.python),
+                               "active": [rid for rid, p in _procs.items() if p.poll() is None]})
+        if u.path == "/api/runs":
+            os.makedirs(RUNS, exist_ok=True)
+            items = []
+            for rid in sorted(os.listdir(RUNS), reverse=True)[:30]:
+                if RUN_ID.match(rid) and os.path.exists(os.path.join(RUNS, rid, "meta.json")):
+                    items.append(refresh_status(rid, read_meta(rid)))
+            return self._json({"runs": items})
+        m = re.match(r"^/api/runs/([^/]+)$", u.path)
+        if m and RUN_ID.match(m.group(1)) and os.path.isdir(os.path.join(RUNS, m.group(1))):
+            rid = m.group(1)
+            with _lock:
+                meta = refresh_status(rid, read_meta(rid))
+            return self._json({**meta, "log": log_tail(rid), "metrics": read_metrics(rid)})
+        return self._json({"error": "not found"}, 404)
+
+    def do_POST(self):
+        if not self._allowed():
+            return self._json({"error": "forbidden"}, 403)
+        u = urlparse(self.path)
+        try:
+            body = self._body()
+        except Exception as e:
+            return self._json({"error": f"bad request: {e}"}, 400)
+        if u.path == "/api/run":
+            return self._start(body)
+        m = re.match(r"^/api/runs/([^/]+)/stop$", u.path)
+        if m and RUN_ID.match(m.group(1)):
+            return self._stop(m.group(1))
+        return self._json({"error": "not found"}, 404)
+
+    def _start(self, body):
+        script = body.get("script")
+        if not isinstance(script, str) or not script.strip() or len(script) > MAX_SCRIPT:
+            return self._json({"error": "script missing or too large"}, 400)
+        opts = body.get("options") or {}
+        env = os.environ.copy()
+        try:
+            if opts.get("trial", True):
+                env["RLC_SMOKE"] = "1"
+                env["RLC_MAX_STEPS"] = str(max(1, min(int(opts.get("max_steps", 5)), 10_000)))
+                env["RLC_TRAIN_ROWS"] = str(max(1, min(int(opts.get("train_rows", 32)), 10_000_000)))
+                model = str(opts.get("model") or "").strip()
+                if model:
+                    if not re.match(r"^[\w./-]{1,200}$", model):
+                        return self._json({"error": "model id has unexpected characters"}, 400)
+                    env["RLC_MODEL"] = model
+        except (TypeError, ValueError):
+            return self._json({"error": "bad options"}, 400)
+        with _lock:
+            if any(p.poll() is None for p in _procs.values()):
+                return self._json({"error": "a run is already active; stop it first"}, 409)
+            rid = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
+            d = os.path.join(RUNS, rid)
+            os.makedirs(d)
+            with open(os.path.join(d, "train_trl.py"), "w") as f:
+                f.write(script)
+            env["RLC_METRICS_FILE"] = os.path.join(d, "metrics.jsonl")
+            env["PYTHONUNBUFFERED"] = "1"
+            env.setdefault("TOKENIZERS_PARALLELISM", "false")
+            log = open(os.path.join(d, "log.txt"), "wb")
+            p = subprocess.Popen([self.python, "-u", "train_trl.py"], cwd=d, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                 start_new_session=True)
+            log.close()
+            _procs[rid] = p
+            meta = {"id": rid, "name": str(body.get("name") or "Untitled")[:120], "status": "running", "started_at": time.time(),
+                    "pid": p.pid, "options": {k: v for k, v in env.items() if k.startswith("RLC_") and k != "RLC_METRICS_FILE"},
+                    "stages": body.get("stages") or []}
+            write_meta(rid, meta)
+        return self._json(meta)
+
+    def _stop(self, rid):
+        with _lock:
+            p = _procs.get(rid)
+            if not p or p.poll() is not None:
+                return self._json({"error": "not running"}, 409)
+            meta = read_meta(rid)
+            meta["stop_requested"] = True
+            write_meta(rid, meta)
+            try:
+                os.killpg(p.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+
+        def hard_kill():
+            time.sleep(10)
+            if p.poll() is None:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        threading.Thread(target=hard_kill, daemon=True).start()
+        return self._json({"ok": True})
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--python", default=sys.executable, help="Python that has torch/transformers/trl installed")
+    a = ap.parse_args()
+    if not shutil.which(a.python) and not os.path.exists(a.python):
+        sys.exit(f"python not found: {a.python}")
+    Handler.python, Handler.port = a.python, a.port
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
+    print(f"RL Post-Training Canvas on http://127.0.0.1:{a.port}/  (runs use {a.python})")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for p in list(_procs.values()):
+            if p.poll() is None:
+                try:
+                    os.killpg(p.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+
+
+if __name__ == "__main__":
+    main()

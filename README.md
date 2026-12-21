@@ -17,6 +17,9 @@ It started as a copy of a general "AI Builder Canvas" (a canvas for model archit
 - **12 prefabricated scenarios.** Each one can be watched as a narrated demo that builds itself, built step by step, or dropped as a whole wired pipeline in one move (the *Patterns* palette).
 - **Which method?** Four questions about your feedback data, online budget, compute and task, and it recommends a scenario with the reason.
 - **Export recipe.** A TRL starting script with one block per training stage, a framework-neutral `recipe.json`, and the design file.
+- **Undo and redo** for every change (toolbar buttons, ⌘Z / ⇧⌘Z, Ctrl+Z / Ctrl+Y).
+- **Run.** With the included runner, the *Run* button starts the exported script on your machine and streams its log. A *trial run* (on by default) uses 5 steps per stage, 32 training rows, a small model and no vLLM, to prove the pipeline works before you spend GPU time.
+- **Results on the canvas.** While a run goes, each trainer shows a strip with its main number (reward for online RL, the chosen-vs-rejected margin for DPO-style methods, loss for SFT), a trend arrow and a small chart. Click the trainer for every metric. Warnings appear when most GRPO groups have identical rewards, answers double in length, KL climbs past 10, a value turns NaN, or DPO's chosen and rejected rewards both fall. You can also import results from a run made elsewhere: a Hugging Face `trainer_state.json` or the `metrics.jsonl` the script writes.
 - **Lessons.** The *Learn* button on any RL part opens how it works, when to use it, the formula, pitfalls and papers.
 
 | Scenarios | Hyperparameters | Which method? |
@@ -25,14 +28,34 @@ It started as a copy of a general "AI Builder Canvas" (a canvas for model archit
 
 ## Run it
 
-No build step and no dependencies. Serve the folder over HTTP and open it:
+No build step and no dependencies. Start the included server and open the page:
 
 ```bash
-python3 -m http.server 8765
+python3 serve.py
 # open http://127.0.0.1:8765/
 ```
 
+Any static server also works (`python3 -m http.server 8765`), but then the *Run* button can only import results.
+
 Designs autosave in the browser. *Save* and *Open* keep named designs in the browser; *Open* also imports a design file.
+
+## Run a training job
+
+![Trial run results drawn under each trainer](docs/img/run-results.png)
+
+The runner runs the exported script with the Python you point it at, so that Python needs `torch`, `transformers`, `trl`, `datasets` (and `peft` for LoRA, `math-verify` for the math answer reward):
+
+```bash
+python3 -m venv ~/.venvs/rl-canvas
+~/.venvs/rl-canvas/bin/pip install "trl==1.20.*" transformers datasets peft accelerate math-verify
+python3 serve.py --python ~/.venvs/rl-canvas/bin/python
+```
+
+The *Run* dialog lists which of those packages it found and will not start while one is missing or Validate reports an error. Each run gets its own folder under `runs/` with the script, `log.txt` and `metrics.jsonl`. One run at a time.
+
+The server listens on 127.0.0.1 only, and it refuses any request whose Host or Origin is not itself, so another website open in your browser cannot start a run. It still runs Python code on your machine: read the script in *Export recipe* first.
+
+To run on a GPU machine instead, copy the exported script there and set the same switches yourself: `RLC_SMOKE=1 RLC_MAX_STEPS=5 RLC_TRAIN_ROWS=32 RLC_MODEL=Qwen/Qwen2.5-0.5B-Instruct python train_trl.py` for a trial, or none of them for the full run. Then import its `metrics.jsonl` or `trainer_state.json` with *Run* → *Import results*.
 
 ## Layout
 
@@ -40,14 +63,16 @@ Designs autosave in the browser. *Save* and *Open* keep named designs in the bro
 |---|---|
 | `index.html`, `host/host.js`, `host/host.css` | The page around the canvas: top bar, coverage strip, scenarios, demo player, method picker, save/open, export. |
 | `host/assistant.js` | Suggest, missing, validate, explain, coverage, goal matching and the method picker. Pure functions, also loaded by the tests. |
-| `host/recipe.js` | Export to recipe JSON and a TRL script. |
+| `host/recipe.js` | Export to recipe JSON and a TRL script (with trial-run switches and a metrics callback). |
+| `serve.py` | Serves the app and runs exported scripts locally (standard library only). |
 | `editor/` | The canvas editor (vanilla JS + SVG), forked from the original and extended with grouped palettes, parameters, required-input marking, drop qualification and demo playback. |
 | `data/` | Generated catalog JSON. Do not edit by hand. |
 | `tools/rl_catalog.py` | Source of truth for the RL parts, ports, hyperparameters, lessons and framework support. |
 | `tools/rl_scenarios.py` | Source of truth for the scenarios and the method picker. |
 | `tools/build_catalog.py` | Builds `data/` and fails on any illegal connection, unknown part or bad default. |
 | `tools/build_icons.py` | Draws the RL icons. |
-| `tests/assistant.test.mjs` | Every scenario validates clean and covers its stages; each check fires on a crafted bad design; export uses the documented TRL classes. |
+| `tests/assistant.test.mjs` | Every scenario validates clean and covers its stages; each check fires on a crafted bad design; export uses the documented TRL classes and wires the metrics callback. |
+| `tests/test_serve.py` | The runner starts and finishes a run, collects metrics, and refuses other sites and bad input. |
 
 ## Change the catalog
 
@@ -55,6 +80,7 @@ Designs autosave in the browser. *Save* and *Open* keep named designs in the bro
 python3 tools/build_catalog.py   # rebuild data/
 python3 tools/build_icons.py     # redraw RL icons
 node --test tests/assistant.test.mjs
+python3 -m unittest tests/test_serve.py
 ```
 
 ## Where the facts come from

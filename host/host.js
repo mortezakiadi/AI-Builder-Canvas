@@ -40,6 +40,7 @@
         if (restored && restored.nodes && restored.nodes.length) { send("load", restored); $("design-name").value = restored.name || "Untitled pipeline"; graph = restored; }
         pending.forEach(p => frame.contentWindow.postMessage(p, "*")); pending = [];
         updateCoverage();
+        send("run_results", results);
         if (!restored || !(restored.nodes || []).length) setTimeout(showWelcome, 300);
         break;
       }
@@ -65,7 +66,7 @@
         if (m.demo && demoScenario) {
           // Redraw the finished pipeline in its clean, boxed pattern layout.
           const s = demoScenario; demoScenario = null;
-          setTimeout(() => { send("close_guide"); send("clear"); graph = { nodes: [], edges: [] }; send("drop_pattern", s.pattern); }, 900);
+          setTimeout(() => { send("close_guide"); send("clear"); graph = { nodes: [], edges: [] }; results = {}; saveResults(); send("drop_pattern", s.pattern); }, 900);
           setTimeout(() => showDemoWrapUp(s), 2000);
         }
         break;
@@ -128,7 +129,7 @@
     closeModal();
     if (act === "drop") { send("drop_pattern", s.pattern); return; }
     const start = () => {
-      if (act === "demo") { demoScenario = s; graph = { nodes: [], edges: [] }; send("clear"); setTimeout(() => send("guide", { ...path, autoplay: true, speed: Number(new URLSearchParams(location.search).get("demoSpeed")) || 1 }), 120); banner(`▶ Demo: <b>${esc(s.title)}</b>. ${esc(s.when)}`, 12000); }
+      if (act === "demo") { demoScenario = s; graph = { nodes: [], edges: [] }; results = {}; saveResults(); send("clear"); setTimeout(() => send("guide", { ...path, autoplay: true, speed: Number(new URLSearchParams(location.search).get("demoSpeed")) || 1 }), 120); banner(`▶ Demo: <b>${esc(s.title)}</b>. ${esc(s.when)}`, 12000); }
       else send("guide", path);
     };
     if (act === "demo" && graph.nodes && graph.nodes.length) {
@@ -219,7 +220,7 @@
   function saveDesign() {
     const name = ($("design-name").value || "Untitled pipeline").trim();
     const all = designs();
-    all[name] = { name, graph: { ...graph, name }, saved_at: new Date().toISOString() };
+    all[name] = { name, graph: { ...graph, name }, results, saved_at: new Date().toISOString() };
     localStorage.setItem(STORE, JSON.stringify(all));
     banner(`Saved “${esc(name)}” in this browser.`, 3000);
   }
@@ -228,7 +229,7 @@
     const rows = all.map(d => `<div class="row"><span><b>${esc(d.name)}</b> <span class="dim">${(d.graph.nodes || []).length} parts · ${new Date(d.saved_at).toLocaleString()}</span></span>
       <span><button data-open="${esc(d.name)}">Open</button><button class="ghost" data-del="${esc(d.name)}">Delete</button></span></div>`).join("");
     modal("Open a design", `${rows || '<p class="dim">No saved designs in this browser yet.</p>'}<div class="sc-actions"><button id="imp">Import a design file…</button></div>`);
-    $("modal-body").querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const d = designs()[b.dataset.open]; if (d) { send("load", d.graph); graph = d.graph; $("design-name").value = d.name; updateCoverage(); closeModal(); } });
+    $("modal-body").querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const d = designs()[b.dataset.open]; if (d) { send("load", d.graph); graph = d.graph; results = d.results || {}; saveResults(); $("design-name").value = d.name; updateCoverage(); closeModal(); } });
     $("modal-body").querySelectorAll("[data-del]").forEach(b => b.onclick = () => { if (!confirm(`Delete “${b.dataset.del}” from this browser?`)) return; const a = designs(); delete a[b.dataset.del]; localStorage.setItem(STORE, JSON.stringify(a)); openDesigns(); });
     $("imp").onclick = () => $("file-import").click();
   }
@@ -240,7 +241,7 @@
       if (!Array.isArray(g.nodes) || !Array.isArray(g.edges)) throw new Error("not a design file");
       const unknown = g.nodes.filter(n => !cat.components[n.type_id]).map(n => n.type_id);
       if (unknown.length) throw new Error("unknown components: " + [...new Set(unknown)].join(", "));
-      send("load", g); graph = g; $("design-name").value = g.name || f.name.replace(/\.json$/, ""); updateCoverage(); closeModal();
+      send("load", g); graph = g; results = d.results || {}; saveResults(); $("design-name").value = g.name || f.name.replace(/\.json$/, ""); updateCoverage(); closeModal();
     } catch (err) { alert("Could not import: " + err.message); }
     e.target.value = "";
   };
@@ -254,7 +255,7 @@
     const script = RLRecipe.trlScript(recipe);
     const val = RLAssistant.validate(graph, cat);
     const errs = val.issues.filter(i => i.severity === "error");
-    const files = { "train_trl.py": script, "recipe.json": JSON.stringify(recipe, null, 2), "design.json": JSON.stringify(graph, null, 2) };
+    const files = { "train_trl.py": script, "recipe.json": JSON.stringify(recipe, null, 2), "design.json": JSON.stringify({ ...graph, results }, null, 2) };
     let tab = "train_trl.py";
     const render = () => {
       modal("Export recipe", `${errs.length ? `<p class="warnline">Validate still reports ${errs.length} error${errs.length > 1 ? "s" : ""}. The export below is incomplete until they are fixed.</p>` : ""}
@@ -269,6 +270,171 @@
     };
     render();
   }
+
+
+  // ------------------------------------------------------------ run + results
+  const RESULTS_KEY = "rlc_results_v1";
+  let results = {};               // node_id -> what the editor draws
+  let runPoll = null, watchedRun = null;
+  try { results = JSON.parse(localStorage.getItem(RESULTS_KEY) || "{}"); } catch (e) { results = {}; }
+  const SKIP = new Set(["step", "stage", "node_id", "event", "time", "epoch", "total_flos", "train_runtime", "train_samples_per_second", "train_steps_per_second", "num_tokens", "step_time"]);
+  const PRIMARY = { grpo: "reward", rloo: "reward", ppo: "reward", reinforce_pp: "reward", online_dpo: "reward", dpo: "rewards/margins", ipo: "rewards/margins",
+    simpo: "rewards/margins", orpo: "rewards/margins", kto: "rewards/margins", sft: "loss", reward: "accuracy" };
+  const ORDER = ["reward", "reward_std", "frac_reward_zero_std", "kl", "completions/mean_length", "entropy", "rewards/margins", "rewards/accuracies",
+    "rewards/chosen", "rewards/rejected", "loss", "train_loss", "mean_token_accuracy", "accuracy", "grad_norm", "learning_rate"];
+
+  function api(path, opts) {
+    return fetch(path, { cache: "no-store", ...(opts || {}), headers: { "Content-Type": "application/json" } })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j; });
+  }
+  function saveResults() { try { localStorage.setItem(RESULTS_KEY, JSON.stringify(results)); } catch (e) {} send("run_results", results); }
+
+  // Turn metric rows into one summary per trainer node.
+  function summarise(rows, runStatus, source) {
+    const byNode = {};
+    rows.forEach(r => { if (r.node_id) (byNode[r.node_id] ||= []).push(r); });
+    const out = {};
+    Object.entries(byNode).forEach(([nid, rs]) => {
+      const node = (graph.nodes || []).find(n => n.id === nid);
+      const method = node && cat.components[node.type_id] ? cat.components[node.type_id].method : null;
+      const series = {};
+      let step = null, started = false, ended = false;
+      rs.forEach(r => {
+        if (r.event === "start") started = true;
+        if (r.event === "end") ended = true;
+        if (r.step != null) step = Math.max(step || 0, r.step);
+        Object.entries(r).forEach(([k, v]) => { if (!SKIP.has(k) && typeof v === "number" && Number.isFinite(v)) (series[k] ||= []).push([r.step || 0, v]); });
+      });
+      const keys = Object.keys(series).sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
+      let pk = PRIMARY[method];
+      if (!pk || !series[pk]) pk = keys.find(k => k !== "learning_rate" && k !== "grad_norm") || keys[0];
+      const ps = series[pk] || [];
+      const trend = ps.length > 1 ? Math.sign(ps[ps.length - 1][1] - ps[0][1]) : 0;
+      const status = ended ? "finished" : (runStatus === "running" ? "running" : (runStatus === "imported" ? "imported" : (started ? (runStatus || "failed") : runStatus)));
+      out[nid] = { status, step, keys, series, primary: { key: pk, value: ps.length ? ps[ps.length - 1][1] : null, trend }, alerts: alertsFor(series), source };
+    });
+    return out;
+  }
+  function alertsFor(s) {
+    const a = [], last = (k) => (s[k] && s[k].length ? s[k][s[k].length - 1][1] : null), first = (k) => (s[k] && s[k].length ? s[k][0][1] : null);
+    const z = last("frac_reward_zero_std");
+    if (z != null && z > 0.5) a.push(`${Math.round(z * 100)}% of groups had the same reward for every answer, so they taught nothing. Filter prompts by difficulty or raise the temperature.`);
+    const l0 = first("completions/mean_length"), l1 = last("completions/mean_length");
+    if (l0 && l1 && l1 > 2 * l0) a.push(`Answers grew from ${Math.round(l0)} to ${Math.round(l1)} tokens on average. Check for length hacking.`);
+    const kl = last("kl"); if (kl != null && kl > 10) a.push(`KL to the reference reached ${kl.toFixed(1)}. The policy is drifting far from where it started.`);
+    Object.keys(s).forEach(k => { if (s[k].some(p => !Number.isFinite(p[1]))) a.push(`${k} became NaN or infinite.`); });
+    const ch = s["rewards/chosen"]; const rj = s["rewards/rejected"];
+    if (ch && ch.length > 2 && rj && ch[ch.length - 1][1] < ch[0][1] && rj[rj.length - 1][1] < rj[0][1]) a.push("Both chosen and rejected rewards are falling. The margin grows, but the model is getting less likely to write the good answer.");
+    return a;
+  }
+
+  async function openRun() {
+    graph.name = $("design-name").value;
+    const recipe = RLRecipe.build(graph, cat);
+    const val = RLAssistant.validate(graph, cat);
+    const errs = val.issues.filter(i => i.severity === "error");
+    let st = null;
+    try { st = await api("api/status"); } catch (e) { st = null; }
+    let html = "";
+    if (!st) {
+      html = `<div class="detail"><p>Running needs the local runner. Stop the plain web server and start the app with the runner instead, pointing it at a Python that has TRL installed. The README's "Run a training job" section has the exact command.</p>
+        <p>You can still bring results from a run made elsewhere: import a <b>trainer_state.json</b> (written into every Hugging Face checkpoint folder) or the <b>metrics.jsonl</b> file the exported script writes.</p></div>
+        <div class="sc-actions"><button class="primary" id="run-import">Import results…</button></div>`;
+      modal("Run", html);
+      $("run-import").onclick = () => $("file-results").click();
+      return;
+    }
+    const pk = st.packages || {};
+    const need = ["torch", "transformers", "trl", "datasets"];
+    const missingPk = need.filter(k => !pk[k]);
+    const pkHtml = Object.entries(pk).map(([k, v]) => `<span class="pk ${v ? "ok" : "no"}">${esc(k)} ${v ? esc(v) : "missing"}</span>`).join(" ");
+    const usesMathVerify = /accuracy_reward/.test(RLRecipe.trlScript(recipe));
+    let runs = [];
+    try { runs = (await api("api/runs")).runs || []; } catch (e) {}
+    const blockers = [];
+    if (!recipe.stages.length) blockers.push("There is no trainer on the canvas.");
+    if (errs.length) blockers.push(`Validate reports ${errs.length} error${errs.length > 1 ? "s" : ""}. Fix them first.`);
+    if (missingPk.length) blockers.push(`The runner's Python is missing ${missingPk.join(", ")}.`);
+    if (usesMathVerify && !pk.math_verify) blockers.push("The math answer reward needs the math-verify package in the runner's Python.");
+    if ((st.active || []).length) blockers.push("Another run is still active. Stop it first.");
+    html = `<div class="detail">
+      <p>Runs the exported TRL script as a process on <b>this machine</b> with <span class="dim">${esc(st.python)}</span>.</p>
+      <p>${pkHtml}</p>
+      <p><label><input type="checkbox" id="opt-trial" checked> <b>Trial run</b>: a few steps on a small model to check the pipeline works end to end before you spend GPU time.</label></p>
+      <div class="opt-grid" id="trial-opts">
+        <label>Steps per stage <input id="opt-steps" type="number" min="1" value="5"></label>
+        <label>Training rows <input id="opt-rows" type="number" min="1" value="32"></label>
+        <label>Model for the trial <input id="opt-model" type="text" value="Qwen/Qwen2.5-0.5B-Instruct"></label>
+      </div>
+      <p class="dim" id="full-warn" hidden>A full run uses the models, data and settings on the canvas. On a laptop this can take hours or run out of memory.</p>
+      <p><b>Stages:</b> ${recipe.stages.map((s, i) => `${i + 1}. ${esc(s.name)}`).join(", ") || "none"}</p>
+      ${blockers.length ? `<p class="warnline">${blockers.map(esc).join("<br>")}</p>` : ""}
+      </div>
+      <div class="sc-actions"><button class="primary" id="run-start" ${blockers.length ? "disabled" : ""}>Start</button><button id="run-import">Import results…</button></div>
+      ${runs.length ? `<h3>Recent runs</h3>${runs.slice(0, 6).map(r => `<div class="row"><span><b>${esc(r.name)}</b> <span class="dim">${esc(r.status)} · ${new Date(r.started_at * 1000).toLocaleString()}</span></span><span><button data-run="${esc(r.id)}">Show</button></span></div>`).join("")}` : ""}`;
+    modal("Run", html, true);
+    $("opt-trial").onchange = () => { $("trial-opts").hidden = !$("opt-trial").checked; $("full-warn").hidden = $("opt-trial").checked; };
+    $("run-import").onclick = () => $("file-results").click();
+    $("modal-body").querySelectorAll("[data-run]").forEach(b => b.onclick = () => watchRun(b.dataset.run));
+    $("run-start").onclick = async () => {
+      const trial = $("opt-trial").checked;
+      if (!trial && !confirm("Start a FULL run on this machine with the canvas settings?")) return;
+      try {
+        const meta = await api("api/run", { method: "POST", body: JSON.stringify({
+          name: graph.name, script: RLRecipe.trlScript(recipe), stages: recipe.stages.map((s, i) => ({ stage: i + 1, node_id: s.node_id, name: s.name })),
+          options: { trial, max_steps: Number($("opt-steps").value), train_rows: Number($("opt-rows").value), model: $("opt-model").value } }) });
+        recipe.stages.forEach(s => { results[s.node_id] = { status: "running", step: 0, keys: [], series: {}, primary: {}, alerts: [], source: "Run " + meta.id }; });
+        saveResults();
+        watchRun(meta.id);
+      } catch (e) { alert("Could not start: " + e.message); }
+    };
+  }
+  function watchRun(id) {
+    watchedRun = id;
+    clearInterval(runPoll);
+    const tick = async () => {
+      let r;
+      try { r = await api("api/runs/" + id); } catch (e) { return; }
+      const fresh = summarise(r.metrics || [], r.status, `Run ${r.id} (${r.options && r.options.RLC_SMOKE ? "trial" : "full"})`);
+      (r.stages || []).forEach(s => { if (!fresh[s.node_id] && (graph.nodes || []).some(n => n.id === s.node_id)) fresh[s.node_id] = { status: r.status === "running" ? "waiting" : r.status, keys: [], series: {}, primary: {}, alerts: [], source: `Run ${r.id}` }; });
+      Object.assign(results, fresh); saveResults();
+      if (!$("modal").hidden && $("modal-title").textContent.startsWith("Run")) {
+        modal(`Run ${r.status}: ${r.name}`, `<div class="detail"><p><b>Status:</b> ${esc(r.status)}${r.returncode != null ? ` (exit code ${r.returncode})` : ""}. Results are drawn under each trainer on the canvas while it runs.</p></div>
+          <pre class="code log">${esc(r.log || "(no output yet)")}</pre>
+          <div class="sc-actions">${r.status === "running" ? '<button id="run-stop">Stop</button>' : ""}<button id="run-close">Close</button></div>`, true);
+        const lg = document.querySelector("pre.log"); if (lg) lg.scrollTop = lg.scrollHeight;
+        const sb = $("run-stop"); if (sb) sb.onclick = () => api(`api/runs/${id}/stop`, { method: "POST", body: "{}" }).catch(e => alert(e.message));
+        $("run-close").onclick = closeModal;
+      }
+      if (r.status !== "running") { clearInterval(runPoll); runPoll = null; banner(`Run ${esc(r.status)}: ${esc(r.name)}. Click a trainer to see its metrics.`, 6000); }
+    };
+    modal("Run starting…", '<p class="dim">Waiting for the first output…</p>', true);
+    tick(); runPoll = setInterval(tick, 2000);
+  }
+  // Import: our metrics.jsonl, or a Hugging Face trainer_state.json.
+  $("file-results").onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    let rows = [];
+    try {
+      const txt = await f.text();
+      if (f.name.endsWith(".jsonl")) rows = txt.split("\n").filter(Boolean).map(l => JSON.parse(l));
+      else { const j = JSON.parse(txt); rows = (j.log_history || (Array.isArray(j) ? j : [])).map(r => ({ ...r })); }
+    } catch (err) { alert("Could not read that file: " + err.message); return; }
+    if (!rows.length) { alert("No metrics found in that file."); return; }
+    const trainers = (graph.nodes || []).filter(n => cat.components[n.type_id] && cat.components[n.type_id].method);
+    const known = rows.some(r => trainers.some(t => t.id === r.node_id));
+    const apply = (nodeId) => {
+      if (nodeId) rows.forEach(r => { r.node_id = nodeId; });
+      rows.push({ node_id: nodeId || rows[0].node_id, event: "end", step: Math.max(...rows.map(r => r.step || 0)) });
+      Object.assign(results, summarise(rows.filter(r => !nodeId ? trainers.some(t => t.id === r.node_id) : true), "imported", `Imported from ${f.name}`));
+      saveResults(); closeModal(); banner(`Imported ${rows.length - 1} log rows from ${esc(f.name)}.`, 4000);
+    };
+    if (known) return apply(null);
+    if (!trainers.length) { alert("Add the trainer these results belong to first."); return; }
+    modal("Which trainer are these results from?", `<p>${esc(f.name)} has ${rows.length} log rows and does not say which part it belongs to.</p>
+      ${trainers.map(t => `<div class="row"><span>${esc(t.label || cat.components[t.type_id].display_name)}</span><button data-t="${t.id}">Attach here</button></div>`).join("")}`);
+    $("modal-body").querySelectorAll("[data-t]").forEach(b => b.onclick = () => apply(b.dataset.t));
+  };
 
   // ------------------------------------------------------------ welcome / help
   function showWelcome() {
@@ -289,16 +455,19 @@
       <li><b>Hyperparameters:</b> select a part. Each field says whether its default is the TRL default or a typical starting point, and warns outside the usual range.</li>
       <li><b>Learn:</b> the Learn button on a palette item opens its lesson: how it works, the math, pitfalls, papers.</li>
       <li><b>Saving:</b> the design autosaves in this browser. Save names it; Open lists saved designs and imports files.</li>
-      <li><b>Export recipe:</b> a TRL starting script, a framework-neutral recipe, and the design file.</li></ul></div>`);
+      <li><b>Export recipe:</b> a TRL starting script, a framework-neutral recipe, and the design file.</li>
+      <li><b>Undo / Redo:</b> the toolbar buttons, or ⌘Z and ⇧⌘Z (Ctrl+Z and Ctrl+Y).</li>
+      <li><b>Run:</b> when the app was started with the included runner, starts the exported script on this machine. A trial run checks the pipeline in a few steps on a small model. Results appear under each trainer; click it for every metric. Run also imports results from a run made elsewhere.</li></ul></div>`);
   }
 
   // ------------------------------------------------------------ top bar
   $("btn-scenarios").onclick = showScenarios;
   $("btn-wizard").onclick = openWizard;
-  $("btn-new").onclick = () => { if (graph.nodes.length && !confirm("Start a new, empty design? Unsaved changes stay only in the autosave until you edit the new one.")) return; send("clear"); $("design-name").value = "Untitled pipeline"; graph = { nodes: [], edges: [] }; updateCoverage(); };
+  $("btn-new").onclick = () => { if (graph.nodes.length && !confirm("Start a new, empty design? Unsaved changes stay only in the autosave until you edit the new one.")) return; send("clear"); $("design-name").value = "Untitled pipeline"; graph = { nodes: [], edges: [] }; results = {}; saveResults(); updateCoverage(); };
   $("btn-open").onclick = openDesigns;
   $("btn-save").onclick = saveDesign;
   $("btn-export").onclick = () => { send("request_graph", "export"); };
+  $("btn-run").onclick = openRun;
   $("btn-help").onclick = showHelp;
   $("btn-fix").onclick = () => send("missing", RLAssistant.analyzeMissing(graph, cat));
   $("design-name").onchange = () => { graph.name = $("design-name").value; try { localStorage.setItem(AUTOSAVE, JSON.stringify(graph)); } catch (e) {} };

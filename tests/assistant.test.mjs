@@ -175,3 +175,18 @@ test("TRL export uses the documented classes and arguments", () => {
   assert.match(ppo, /from trl.experimental.ppo import PPOConfig, PPOTrainer/);
   assert.match(ppo, /reward_model=reward_3/);
 });
+
+test("exported scripts carry the trial-run switches and the metrics callback", () => {
+  for (const s of scenarios) {
+    const script = R.trlScript(R.build(fromPattern(s.pattern), cat));
+    assert.match(script, /def rlc_args\(config_class, \*\*kw\):/, s.id);
+    const stages = (script.match(/trainer_\d+\.train\(\)/g) || []).length;
+    const cbs = (script.match(/callbacks=\[CanvasMetrics\(\d+, "n\d+"\)\]/g) || []).length;
+    assert.equal(cbs, stages, `${s.id}: every trainer reports metrics`);
+    assert.equal((script.match(/rlc_data\(load_dataset/g) || []).length, stages, `${s.id}: every dataset can be trimmed`);
+  }
+  // a later stage starts from the earlier stage's folder, not from the trial model override
+  const dpo = R.trlScript(R.build(fromPattern("pattern_sft_then_dpo"), cat));
+  assert.match(dpo, /SFTTrainer\(model=rlc_model\("Qwen/);
+  assert.match(dpo, /DPOTrainer\(model="stage1-sft"/);
+});

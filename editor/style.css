@@ -298,3 +298,15 @@ html, body { margin: 0; height: 100%; background: var(--bg-primary); color: var(
 .lesson .ls-k { display: block; color: var(--accent); font-weight: 600; font-size: 11px; margin-bottom: 2px; }
 .lesson .ls-math { display: block; white-space: pre-wrap; background: #0b1220; border-radius: 6px; padding: 6px; font-size: 11px; color: #e2e8f0; }
 .lesson ul { margin: 0; padding-left: 16px; }
+.tb:disabled { opacity: .35; cursor: default; }
+.result-pill { fill: #0b1220; stroke: #334155; stroke-width: 1; }
+.result-pill.running { stroke: #38bdf8; } .result-pill.finished { stroke: #22c55e; } .result-pill.failed, .result-pill.alert { stroke: #ef4444; } .result-pill.stopped { stroke: #f59e0b; }
+.result-dot { fill: #64748b; } .result-dot.running { fill: #38bdf8; } .result-dot.finished { fill: #22c55e; } .result-dot.failed { fill: #ef4444; } .result-dot.stopped, .result-dot.imported { fill: #f59e0b; }
+.result-txt { fill: #e2e8f0; font-size: 10px; }
+.result-spark { fill: none; stroke: #FF9900; stroke-width: 1.5; }
+.results { border: 1px solid #1e293b; border-radius: 8px; padding: 8px; font-size: 12px; }
+.res-status { font-weight: 600; text-transform: capitalize; } .res-status.finished { color: #22c55e; } .res-status.failed { color: #ef4444; } .res-status.running { color: #38bdf8; }
+.res-alert { color: #fca5a5; margin: 4px 0; }
+.res-row { margin-top: 8px; } .res-k { color: #94a3b8; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.res-v { font-variant-numeric: tabular-nums; }
+.res-chart path { fill: none; stroke: #FF9900; stroke-width: 1.5; }

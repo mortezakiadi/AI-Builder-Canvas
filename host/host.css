@@ -69,3 +69,10 @@ pre.code { background: #0b1220; border: 1px solid var(--border); border-radius: 
 .banner { position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px; max-width: min(820px, 92vw); background: var(--card); border: 1px solid var(--accent); border-radius: 12px; padding: 10px 40px 10px 14px; z-index: 40; box-shadow: 0 10px 40px rgba(0,0,0,.4); line-height: 1.45; }
 .banner .x { position: absolute; right: 6px; top: 6px; }
 .fatal { background: #7f1d1d; color: #fff; padding: 10px 14px; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.pk { display: inline-block; font-size: 11px; border-radius: 8px; padding: 1px 7px; margin: 2px 2px 2px 0; border: 1px solid var(--border); }
+.pk.ok { color: #bbf7d0; border-color: #166534; } .pk.no { color: #fecaca; border-color: #7f1d1d; }
+.opt-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 10px; }
+.opt-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text2); }
+.opt-grid input { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 7px; font: inherit; }
+pre.log { max-height: 46vh; white-space: pre-wrap; }
