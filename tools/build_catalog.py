@@ -54,7 +54,7 @@ GENERAL_COLORS = {
 }
 
 RL_EXAMPLES = {
-    "prompt_dataset": {"in": "—", "out": '{"prompt": "What is 17 x 23?", "answer": "391"}', "note": "No answer is shown to the model; the verifier uses it."},
+    "prompt_dataset": {"in": "—", "out": '{"prompt": "What is 17 x 23?", "answer": "391"}', "note": "The model sees only the prompt. The answer column is the hidden answer key the verifier checks against."},
     "sft_dataset": {"in": "—", "out": '{"messages": [{"role":"user","content":"Summarise..."},{"role":"assistant","content":"The text says..."}]}'},
     "preference_dataset": {"in": "—", "out": '{"prompt": "Explain DNS", "chosen": "DNS maps names to IP addresses...", "rejected": "DNS is a website."}'},
     "binary_feedback_dataset": {"in": "—", "out": '{"prompt": "...", "completion": "...", "label": true}'},

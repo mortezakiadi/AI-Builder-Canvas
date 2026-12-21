@@ -242,3 +242,10 @@ test("every lesson formula renders in KaTeX and every piece is explained", () =>
     if (l.tex) assert.ok(l.plain, `${id} has a plain-English reading`);
   }
 });
+
+test("a verifier warns when the prompts carry no hidden reference answers", () => {
+  const graph = fromPattern("pattern_grpo_rlvr");
+  assert.ok(!A.validate(graph, cat).issues.some(i => i.rule_id === "verifier_needs_answers"), "the scenario sets the answer column");
+  graph.nodes.find(n => n.type_id === "prompt_dataset").params.reference = "none";
+  assert.ok(A.validate(graph, cat).issues.some(i => i.rule_id === "verifier_needs_answers"));
+});

@@ -597,9 +597,11 @@
     "action": "add",
     "type_id": "prompt_dataset",
     "connect_from": [],
-    "params": {},
-    "instruction": "Add prompts with reference answers.",
-    "explanation": "The verifier compares each answer with the reference."
+    "params": {
+     "reference": "answer column (for a verifier)"
+    },
+    "instruction": "Add prompts that carry a hidden reference answer.",
+    "explanation": "The model only sees the prompt. The verifier reads the hidden answer to check what the model wrote."
    },
    {
     "ref": "filter",
@@ -1477,9 +1479,11 @@
     "action": "add",
     "type_id": "prompt_dataset",
     "connect_from": [],
-    "params": {},
-    "instruction": "Add prompts with reference answers.",
-    "explanation": ""
+    "params": {
+     "reference": "answer column (for a verifier)"
+    },
+    "instruction": "Add prompts that carry a hidden reference answer.",
+    "explanation": "The verifier uses it to decide which sampled answers to keep."
    },
    {
     "ref": "roll",
@@ -1634,10 +1638,11 @@
     "type_id": "prompt_dataset",
     "connect_from": [],
     "params": {
-     "dataset": "coding problems with tests"
+     "dataset": "coding problems with tests",
+     "reference": "tests column (for code)"
     },
-    "instruction": "Add coding problems with tests.",
-    "explanation": ""
+    "instruction": "Add coding problems that carry hidden unit tests.",
+    "explanation": "The model only sees the problem; the tests are for the executor."
    },
    {
     "ref": "tests",

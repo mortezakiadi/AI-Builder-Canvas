@@ -349,6 +349,20 @@
           }
         }
       }
+      // a verifier needs the hidden reference column in the prompts
+      if (ONLINE.has(m) || m === "reward") {
+        const rw0 = upstreamOf(v, t.id, m === "online_dpo" ? "in_judge" : "in_reward");
+        const rTypes = rw0 ? new Set([rw0.type_id, ...[...ancestors(v, rw0.id)].map(id => v.byId[id].type_id)]) : new Set();
+        let pr = upstreamOf(v, t.id, "in_prompts"), guard = 0;
+        while (pr && pr.type_id !== "prompt_dataset" && guard++ < 10) pr = upstreamOf(v, pr.id, "in_prompts");
+        if (pr && pr.type_id === "prompt_dataset") {
+          const ref = String(P(pr, "reference"));
+          if (rTypes.has("answer_verifier") && !ref.startsWith("answer"))
+            out.push({ rule_id: "verifier_needs_answers", severity: "warning", node_id: pr.id, message: `${name(v, pr)} has no hidden reference answers, but ${nm} is rewarded by an Answer Verifier, which needs them. Set its "Hidden reference answers" to the answer column.` });
+          if (rTypes.has("unit_test_reward") && !ref.startsWith("tests"))
+            out.push({ rule_id: "tests_need_tests", severity: "warning", node_id: pr.id, message: `${name(v, pr)} has no hidden tests, but ${nm} is rewarded by the Unit-Test Executor. Set its "Hidden reference answers" to the tests column.` });
+        }
+      }
       // reward signal shape
       if (ONLINE.has(m)) {
         const rewardAnc = [];

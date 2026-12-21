@@ -101,7 +101,7 @@ SCENARIOS = [
         "ablate": "Group size G (4, 8, 16), with and without the difficulty filter, beta 0 vs 0.04, 3 seeds.",
         "steps": [
             step("base", "base_model", instruction="Add the starting model.", why="An instruct model that sometimes solves the task. If it never solves it, GRPO has nothing to reinforce."),
-            step("prompts", "prompt_dataset", instruction="Add prompts with reference answers.", why="The verifier compares each answer with the reference."),
+            step("prompts", "prompt_dataset", {"reference": "answer column (for a verifier)"}, "Add prompts that carry a hidden reference answer.", "The model only sees the prompt. The verifier reads the hidden answer to check what the model wrote."),
             step("filter", "curriculum_filter", ["prompts"], instruction="Keep prompts of medium difficulty.", why="A prompt the model always or never solves gives every answer in the group the same reward, so its advantage is zero."),
             step("ver", "answer_verifier", instruction="Add the answer verifier.", why="A reward that code checks cannot be talked into a high score."),
             step("fmt", "format_reward", instruction="Add a small format reward.", why="Rewards putting the answer where the verifier can find it."),
@@ -204,7 +204,7 @@ SCENARIOS = [
         "ablate": "Samples per prompt (4, 16), rounds (1, 2, 3).",
         "steps": [
             step("base", "base_model", instruction="Add the starting model.", why=""),
-            step("prompts", "prompt_dataset", instruction="Add prompts with reference answers.", why=""),
+            step("prompts", "prompt_dataset", {"reference": "answer column (for a verifier)"}, "Add prompts that carry a hidden reference answer.", "The verifier uses it to decide which sampled answers to keep."),
             step("roll", "rollout_engine", ["base", "prompts"], {"n": 16}, "Sample 16 answers per prompt.", ""),
             step("ver", "answer_verifier", instruction="Add the answer verifier.", why=""),
             step("rs", "rejection_sampler", ["roll", "ver"], instruction="Keep only correct answers.", why="The kept answers become new demonstrations written by the model itself."),
@@ -223,7 +223,7 @@ SCENARIOS = [
         "ablate": "k (2, 4, 8) and partial vs all-or-nothing test credit.",
         "steps": [
             step("base", "base_model", {"model_id": "a small code model"}, "Add the starting model.", ""),
-            step("prompts", "prompt_dataset", {"dataset": "coding problems with tests"}, "Add coding problems with tests.", ""),
+            step("prompts", "prompt_dataset", {"dataset": "coding problems with tests", "reference": "tests column (for code)"}, "Add coding problems that carry hidden unit tests.", "The model only sees the problem; the tests are for the executor."),
             step("tests", "unit_test_reward", instruction="Add the unit-test executor.", why="Runs in a sandbox; reward is the share of tests passed."),
             step("ref", "reference_model", ["base"], instruction="Freeze a reference copy.", why="RLOO in TRL uses beta 0.05 by default, so the reference is loaded."),
             step("rloo", "rloo_trainer", ["base", "prompts", "tests", "ref"], {"num_generations": 4}, "Add the RLOO Trainer.", "Each answer's baseline is the mean reward of the other 3 answers to the same problem."),

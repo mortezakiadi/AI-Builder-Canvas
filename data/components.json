@@ -3,7 +3,7 @@
   "id": "prompt_dataset",
   "display_name": "Prompt Dataset",
   "category": "RL · Data & Feedback",
-  "description": "Prompts only, with no answers. Online methods (PPO, GRPO, RLOO, Online DPO) generate their own answers to these prompts and score them.",
+  "description": "Prompts for the model to answer during training. The model never sees an answer here: online methods (PPO, GRPO, RLOO, Online DPO) write their own answers and score them. For checkable tasks each row also carries a hidden reference answer that only the verifier reads.",
   "icon": "icons/prompt_dataset.svg",
   "ports": [
    {
@@ -49,11 +49,24 @@
     ],
     "hint": "",
     "src": "typical"
+   },
+   {
+    "key": "reference",
+    "label": "Hidden reference answers",
+    "type": "select",
+    "default": "none",
+    "options": [
+     "none",
+     "answer column (for a verifier)",
+     "tests column (for code)"
+    ],
+    "hint": "The trainer passes extra columns to the reward function; the model only sees the prompt.",
+    "src": "typical"
    }
   ],
   "glyph": "db",
   "teach": {
-   "what": "A list of prompts. Each row has a `prompt` and, for verifiable tasks, the reference answer the verifier compares against.",
+   "what": "Each row has a `prompt`. For checkable tasks it may also have a reference column, such as `answer` or `tests`. The trainer shows the model only the prompt and hands the reference column to the reward function.",
    "when": "Any online method. The policy writes the answers during training.",
    "math": "",
    "pitfalls": [

@@ -213,7 +213,7 @@
  "prompt_dataset": {
   "in": "—",
   "out": "{\"prompt\": \"What is 17 x 23?\", \"answer\": \"391\"}",
-  "note": "No answer is shown to the model; the verifier uses it."
+  "note": "The model sees only the prompt. The answer column is the hidden answer key the verifier checks against."
  },
  "sft_dataset": {
   "in": "—",

@@ -301,7 +301,9 @@ L["ref_refreshed"] = {"tex": [r"[[ref]] \leftarrow [[alpha]]\,[[pi]] + (1 - [[al
                       "plain": "Every N steps the reference is replaced by a mix: {{alpha:α}} of {{pi:the current policy}} plus the rest of {{ref:the old reference}}. The KL or DPO term then measures distance from a recent point.",
                       "example": "With α = 0.6 and N = 512, at step 512 the reference becomes 60% the current policy and 40% the old reference.",
                       "role": "A choice for the reference slot of DPO, IPO, KTO and GRPO (TR-DPO). Exported as sync_ref_model=True."}
-L["prompt_dataset"] = {"plain": "A list of prompts. Online trainers write their own answers to these and score them.", "role": "The start of every online RL pipeline."}
+L["prompt_dataset"] = {"plain": "A list of prompts the model answers during training. The model never sees an answer here: it writes its own, and a reward signal scores them. For checkable tasks (math, code) each row also stores a hidden reference, such as the correct answer or the unit tests. Only the verifier reads it; it is the answer key, not an example to copy.",
+                       "example": "Row: prompt \"What is 17 × 23?\", answer \"391\". The model sees only the question. It writes, say, \"... <answer>391</answer>\", and the verifier compares that with 391 to give reward 1.",
+                       "role": "The start of every online RL pipeline. Rows with a reference answer are needed only when the reward is a verifier; a reward model or LLM judge needs prompts alone."}
 L["sft_dataset"] = {"plain": "Prompts with the answers you want the model to copy.", "role": "Feeds the SFT Trainer, often through the chat template."}
 L["preference_dataset"] = {"plain": "For each prompt, a chosen and a rejected answer.", "role": "Feeds DPO, IPO, SimPO, ORPO and the reward-model trainer."}
 L["binary_feedback_dataset"] = {"plain": "Single answers marked good or bad.", "role": "Feeds the KTO Trainer."}

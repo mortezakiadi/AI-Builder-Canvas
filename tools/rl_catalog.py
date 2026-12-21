@@ -148,12 +148,14 @@ ADDON = pin("addons", "addon", label="add-ons: framework, compute, KL, sweep, en
 # RL · Data & Feedback
 # ---------------------------------------------------------------------------
 comp("prompt_dataset", "Prompt Dataset", D,
-     "Prompts only, with no answers. Online methods (PPO, GRPO, RLOO, Online DPO) generate their own answers to these prompts and score them.",
+     "Prompts for the model to answer during training. The model never sees an answer here: online methods (PPO, GRPO, RLOO, Online DPO) write their own answers and score them. For checkable tasks each row also carries a hidden reference answer that only the verifier reads.",
      [pout("prompts", "prompts")], "data",
      [text("dataset", "Dataset id or path", "trl-lib/DeepMath-103K"), integer("size", "Number of prompts", 5000, 1, 10_000_000),
-      choice("format", "Format", "conversational", ["conversational", "standard"])],
+      choice("format", "Format", "conversational", ["conversational", "standard"]),
+      choice("reference", "Hidden reference answers", "none", ["none", "answer column (for a verifier)", "tests column (for code)"],
+             "The trainer passes extra columns to the reward function; the model only sees the prompt.")],
      ["curriculum_filter", "grpo_trainer", "ppo_trainer"],
-     lesson("A list of prompts. Each row has a `prompt` and, for verifiable tasks, the reference answer the verifier compares against.",
+     lesson("Each row has a `prompt`. For checkable tasks it may also have a reference column, such as `answer` or `tests`. The trainer shows the model only the prompt and hands the reference column to the reward function.",
             "Any online method. The policy writes the answers during training.",
             pitfalls=["Prompts that the model always solves or never solves give GRPO a group with zero reward variance, so it learns nothing from them.",
                       "Check that no evaluation prompt also appears here."]), glyph="db")

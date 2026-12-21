@@ -468,7 +468,9 @@
     "type_id": "prompt_dataset",
     "dx": 0,
     "dy": 92,
-    "params": {}
+    "params": {
+     "reference": "answer column (for a verifier)"
+    }
    },
    {
     "ref": "filter",
@@ -1181,7 +1183,9 @@
     "type_id": "prompt_dataset",
     "dx": 0,
     "dy": 92,
-    "params": {}
+    "params": {
+     "reference": "answer column (for a verifier)"
+    }
    },
    {
     "ref": "roll",
@@ -1311,7 +1315,8 @@
     "dx": 0,
     "dy": 92,
     "params": {
-     "dataset": "coding problems with tests"
+     "dataset": "coding problems with tests",
+     "reference": "tests column (for code)"
     }
    },
    {
