@@ -312,3 +312,26 @@ html, body { margin: 0; height: 100%; background: var(--bg-primary); color: var(
 .res-chart path { fill: none; stroke: #FF9900; stroke-width: 1.5; }
 .tb.danger { border-color: #7f1d1d; color: #fecaca; } .tb.danger:hover { background: rgba(239,68,68,.15); }
 .group-box.selected { stroke: #FF9900 !important; stroke-width: 2.5 !important; }
+/* ---- trainer boxes ---- */
+.box-count { fill: #94a3b8; font-size: 9px; cursor: pointer; }
+.box-panel { fill: rgba(15,23,36,.96); stroke: #34d399; stroke-width: 1.2; stroke-dasharray: 4 3; }
+.box-title { fill: #94a3b8; font-size: 9px; font-weight: 600; }
+.box-row { cursor: pointer; }
+.box-row-bg { fill: #141c2e; stroke: #1e293b; }
+.box-row:hover .box-row-bg, .box-row.on .box-row-bg { stroke: #FF9900; }
+.box-row.off { opacity: .45; }
+.box-name { fill: #e2e8f0; font-size: 10px; font-weight: 600; }
+.box-rel { fill: #94a3b8; font-size: 8.5px; font-style: italic; }
+.box-role { font-size: 8.5px; font-weight: 700; }
+.box-role.trainable { fill: #fb923c; } .box-role.frozen { fill: #a78bfa; } .box-role.synced { fill: #22d3ee; } .box-role.off { fill: #64748b; }
+.box-link { fill: none; stroke-width: 1.3; }
+.box-link.copy { stroke: #a78bfa; stroke-dasharray: 2 2; } .box-link.sync { stroke: #22d3ee; stroke-dasharray: 5 3; } .box-link.init { stroke: #64748b; }
+.slot-card { border: 1px solid #1e293b; border-radius: 8px; padding: 8px; margin-bottom: 6px; cursor: pointer; font-size: 12px; }
+.slot-card.on { border-color: #FF9900; } .slot-card.off { opacity: .55; }
+.slot-head { display: flex; align-items: center; gap: 6px; } .slot-head img { width: 16px; height: 16px; }
+.slot-role { margin-left: auto; font-size: 10px; font-weight: 700; }
+.slot-role.trainable { color: #fb923c; } .slot-role.frozen { color: #a78bfa; } .slot-role.synced { color: #22d3ee; } .slot-role.off { color: #64748b; }
+.slot-why { color: #94a3b8; font-size: 11px; margin: 4px 0; line-height: 1.4; }
+.slot-swap, .slot-param { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #cbd5e1; margin-top: 4px; }
+.slot-swap select, .slot-param select, .slot-param input[type=text], .slot-param input[type=number] { flex: 1; min-width: 0; }
+.slot-param .src { font-size: 9px; padding: 0 4px; border-radius: 4px; background: rgba(52,211,153,.15); color: #34d399; }

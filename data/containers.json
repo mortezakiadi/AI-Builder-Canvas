@@ -1016,5 +1016,546 @@
     ]
    }
   ]
+ },
+ "ppo_trainer": {
+  "display_name": "PPO Trainer",
+  "rl": true,
+  "children": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "allowed": [
+     "policy_slot"
+    ],
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "allowed": [
+     "reference_model"
+    ],
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "dx": 0,
+    "dy": 40
+   },
+   {
+    "ref": "critic",
+    "type_id": "value_model",
+    "role": "trainable",
+    "allowed": [
+     "value_model"
+    ],
+    "show": [
+     "init_from"
+    ],
+    "why": "Predicts the reward still to come at each token. Trained alongside the policy.",
+    "dx": 0,
+    "dy": 80
+   },
+   {
+    "ref": "rollout",
+    "type_id": "rollout_engine",
+    "role": "synced",
+    "allowed": [
+     "rollout_engine"
+    ],
+    "params": {
+     "engine": "HF generate"
+    },
+    "show": [
+     "engine",
+     "vllm_mode",
+     "gpu_memory_utilization"
+    ],
+    "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
+    "dx": 0,
+    "dy": 120
+   }
+  ],
+  "edges": [],
+  "relations": [
+   {
+    "from": "policy",
+    "to": "ref",
+    "kind": "copy",
+    "label": "frozen copy at the start"
+   },
+   {
+    "from": "policy",
+    "to": "rollout",
+    "kind": "sync",
+    "label": "weights copied after each update"
+   },
+   {
+    "from": "policy",
+    "to": "critic",
+    "kind": "init",
+    "label": "trained alongside"
+   }
+  ],
+  "port_slots": {
+   "in_ref": "ref",
+   "in_critic": "critic"
+  },
+  "slots": []
+ },
+ "grpo_trainer": {
+  "display_name": "GRPO Trainer",
+  "rl": true,
+  "children": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "allowed": [
+     "policy_slot"
+    ],
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "allowed": [
+     "reference_model",
+     "ref_refreshed"
+    ],
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "active_when": {
+     "param": "beta",
+     "op": ">",
+     "value": 0
+    },
+    "dx": 0,
+    "dy": 40
+   },
+   {
+    "ref": "rollout",
+    "type_id": "rollout_engine",
+    "role": "synced",
+    "allowed": [
+     "rollout_engine"
+    ],
+    "params": {
+     "engine": "HF generate"
+    },
+    "show": [
+     "engine",
+     "vllm_mode",
+     "gpu_memory_utilization"
+    ],
+    "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
+    "dx": 0,
+    "dy": 80
+   }
+  ],
+  "edges": [],
+  "relations": [
+   {
+    "from": "policy",
+    "to": "ref",
+    "kind": "copy",
+    "label": "frozen copy at the start"
+   },
+   {
+    "from": "policy",
+    "to": "rollout",
+    "kind": "sync",
+    "label": "weights copied after each update"
+   }
+  ],
+  "port_slots": {
+   "in_ref": "ref"
+  },
+  "slots": [
+   {
+    "name": "ref",
+    "allowed_types": [
+     "reference_model",
+     "ref_refreshed"
+    ]
+   }
+  ]
+ },
+ "rloo_trainer": {
+  "display_name": "RLOO Trainer",
+  "rl": true,
+  "children": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "allowed": [
+     "policy_slot"
+    ],
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "allowed": [
+     "reference_model"
+    ],
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "active_when": {
+     "param": "beta",
+     "op": ">",
+     "value": 0
+    },
+    "dx": 0,
+    "dy": 40
+   },
+   {
+    "ref": "rollout",
+    "type_id": "rollout_engine",
+    "role": "synced",
+    "allowed": [
+     "rollout_engine"
+    ],
+    "params": {
+     "engine": "HF generate"
+    },
+    "show": [
+     "engine",
+     "vllm_mode",
+     "gpu_memory_utilization"
+    ],
+    "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
+    "dx": 0,
+    "dy": 80
+   }
+  ],
+  "edges": [],
+  "relations": [
+   {
+    "from": "policy",
+    "to": "ref",
+    "kind": "copy",
+    "label": "frozen copy at the start"
+   },
+   {
+    "from": "policy",
+    "to": "rollout",
+    "kind": "sync",
+    "label": "weights copied after each update"
+   }
+  ],
+  "port_slots": {
+   "in_ref": "ref"
+  },
+  "slots": []
+ },
+ "reinforce_pp_trainer": {
+  "display_name": "REINFORCE++ Trainer",
+  "rl": true,
+  "children": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "allowed": [
+     "policy_slot"
+    ],
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "allowed": [
+     "reference_model"
+    ],
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "dx": 0,
+    "dy": 40
+   },
+   {
+    "ref": "rollout",
+    "type_id": "rollout_engine",
+    "role": "synced",
+    "allowed": [
+     "rollout_engine"
+    ],
+    "params": {
+     "engine": "HF generate"
+    },
+    "show": [
+     "engine",
+     "vllm_mode",
+     "gpu_memory_utilization"
+    ],
+    "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
+    "dx": 0,
+    "dy": 80
+   }
+  ],
+  "edges": [],
+  "relations": [
+   {
+    "from": "policy",
+    "to": "ref",
+    "kind": "copy",
+    "label": "frozen copy at the start"
+   },
+   {
+    "from": "policy",
+    "to": "rollout",
+    "kind": "sync",
+    "label": "weights copied after each update"
+   }
+  ],
+  "port_slots": {
+   "in_ref": "ref"
+  },
+  "slots": []
+ },
+ "online_dpo_trainer": {
+  "display_name": "Online DPO Trainer",
+  "rl": true,
+  "children": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "allowed": [
+     "policy_slot"
+    ],
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "allowed": [
+     "reference_model",
+     "ref_checkpoint"
+    ],
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "dx": 0,
+    "dy": 40
+   },
+   {
+    "ref": "rollout",
+    "type_id": "rollout_engine",
+    "role": "synced",
+    "allowed": [
+     "rollout_engine"
+    ],
+    "params": {
+     "engine": "HF generate"
+    },
+    "show": [
+     "engine",
+     "vllm_mode",
+     "gpu_memory_utilization"
+    ],
+    "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
+    "dx": 0,
+    "dy": 80
+   }
+  ],
+  "edges": [],
+  "relations": [
+   {
+    "from": "policy",
+    "to": "ref",
+    "kind": "copy",
+    "label": "frozen copy at the start"
+   },
+   {
+    "from": "policy",
+    "to": "rollout",
+    "kind": "sync",
+    "label": "weights copied after each update"
+   }
+  ],
+  "port_slots": {
+   "in_ref": "ref"
+  },
+  "slots": [
+   {
+    "name": "ref",
+    "allowed_types": [
+     "reference_model",
+     "ref_checkpoint"
+    ]
+   }
+  ]
+ },
+ "dpo_trainer": {
+  "display_name": "DPO Trainer",
+  "rl": true,
+  "children": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "allowed": [
+     "policy_slot"
+    ],
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "allowed": [
+     "reference_model",
+     "ref_precomputed",
+     "ref_checkpoint",
+     "ref_refreshed"
+    ],
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "dx": 0,
+    "dy": 40
+   }
+  ],
+  "edges": [],
+  "relations": [
+   {
+    "from": "policy",
+    "to": "ref",
+    "kind": "copy",
+    "label": "frozen copy at the start"
+   }
+  ],
+  "port_slots": {
+   "in_ref": "ref"
+  },
+  "slots": [
+   {
+    "name": "ref",
+    "allowed_types": [
+     "reference_model",
+     "ref_precomputed",
+     "ref_checkpoint",
+     "ref_refreshed"
+    ]
+   }
+  ]
+ },
+ "ipo_trainer": {
+  "display_name": "IPO Trainer",
+  "rl": true,
+  "children": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "allowed": [
+     "policy_slot"
+    ],
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "allowed": [
+     "reference_model",
+     "ref_precomputed",
+     "ref_checkpoint",
+     "ref_refreshed"
+    ],
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "dx": 0,
+    "dy": 40
+   }
+  ],
+  "edges": [],
+  "relations": [
+   {
+    "from": "policy",
+    "to": "ref",
+    "kind": "copy",
+    "label": "frozen copy at the start"
+   }
+  ],
+  "port_slots": {
+   "in_ref": "ref"
+  },
+  "slots": [
+   {
+    "name": "ref",
+    "allowed_types": [
+     "reference_model",
+     "ref_precomputed",
+     "ref_checkpoint",
+     "ref_refreshed"
+    ]
+   }
+  ]
+ },
+ "kto_trainer": {
+  "display_name": "KTO Trainer",
+  "rl": true,
+  "children": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "allowed": [
+     "policy_slot"
+    ],
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "allowed": [
+     "reference_model",
+     "ref_precomputed",
+     "ref_checkpoint",
+     "ref_refreshed"
+    ],
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "dx": 0,
+    "dy": 40
+   }
+  ],
+  "edges": [],
+  "relations": [
+   {
+    "from": "policy",
+    "to": "ref",
+    "kind": "copy",
+    "label": "frozen copy at the start"
+   }
+  ],
+  "port_slots": {
+   "in_ref": "ref"
+  },
+  "slots": [
+   {
+    "name": "ref",
+    "allowed_types": [
+     "reference_model",
+     "ref_precomputed",
+     "ref_checkpoint",
+     "ref_refreshed"
+    ]
+   }
+  ]
  }
 }

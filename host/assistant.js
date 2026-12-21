@@ -49,7 +49,9 @@
       present.add(n.type_id);
       ((n.container || {}).children || []).forEach(c => present.add(c.type_id));
     });
-    return { nodes, edges, byId, comp, inEdges, outEdges, present, cat };
+    const v = { nodes, edges, byId, comp, inEdges, outEdges, present, cat };
+    nodes.forEach(n => boxSlots(v, n).forEach(s => { if (s.active) present.add(s.type_id); }));
+    return v;
   }
   function param(n, key, cat) {
     if (n.params && key in n.params) return n.params[key];
@@ -68,12 +70,29 @@
     if (r.op === "==") return val === r.value;
     return false;
   }
+  // What a trainer box holds: [{ref, type_id, role, active, external, params}].
+  // A slot is inactive when its setting is off (GRPO's reference at beta 0) or
+  // when a part is wired into the matching input from outside.
+  function boxSlots(v, n) {
+    const spec = (v.cat.containers || {})[n.type_id];
+    if (!spec || !spec.rl || !n.container || !n.container.rl) return [];
+    return spec.children.map(ch => {
+      const port = Object.keys(spec.port_slots || {}).find(p => spec.port_slots[p] === ch.ref);
+      const external = !!(port && v.inEdges(n.id, port).length);
+      const c = ch.active_when;
+      const on = !c || (() => { const x = Number(param(n, c.param, v.cat)); return c.op === ">" ? x > c.value : c.op === ">=" ? x >= c.value : x === c.value; })();
+      return { ref: ch.ref, type_id: (n.container.slots || {})[ch.ref] || ch.type_id, role: ch.role, active: on && !external, external,
+               params: (n.container.params || {})[ch.ref] || {} };
+    });
+  }
   function missingInputs(v) {
     const out = [];
     v.nodes.forEach(n => {
       const ct = v.comp(n); if (!ct) return;
+      const spec = (v.cat.containers || {})[n.type_id];
+      const boxPorts = spec && spec.rl && n.container && n.container.rl ? spec.port_slots || {} : {};
       (ct.ports || []).filter(p => p.direction === "in").forEach(p => {
-        if (portRequired(n, p, v.cat) && !v.inEdges(n.id, p.name).length) out.push({ node: n, port: p });
+        if (portRequired(n, p, v.cat) && !boxPorts[p.name] && !v.inEdges(n.id, p.name).length) out.push({ node: n, port: p });
       });
     });
     return out;
@@ -342,6 +361,14 @@
         if (rewardAnc.length && rewardAnc.every(n => verifiable.includes(n.type_id) || n.type_id === "reward_combiner") && types.has("answer_verifier") && !types.has("format_reward"))
           out.push({ rule_id: "verifier_no_format", severity: "warning", node_id: t.id, add: "format_reward", message: `${nm} gets only a correctness reward. Add a small format reward so answers land where the verifier looks, and check the answer distribution for collapse.` });
       }
+      // what the box holds
+      boxSlots(v, t).forEach(s => {
+        if (s.ref === "rollout" && s.active && s.params.engine === "SGLang") {
+          const fw = v.inEdges(t.id, "in_addons").map(e => v.byId[e.source.node]).find(n => n && (cat.frameworks || {})[n.type_id]);
+          if (!fw || fw.type_id === "fw_trl")
+            out.push({ rule_id: "rollout_engine_framework", severity: "warning", node_id: t.id, message: `${nm} generates with SGLang, but the TRL export generates with vLLM or plain generate. Pick vLLM, or run this stage on veRL.` });
+        }
+      });
       // framework support
       v.inEdges(t.id, "in_addons").forEach(e => {
         const f = v.byId[e.source.node];
@@ -405,8 +432,12 @@
       let gb = b * (lora ? (q ? 0.6 : 2) : 16);
       const parts = [`policy ${gb.toFixed(0)} GB`];
       const ref = upstreamOf(v, t.id, "in_ref");
-      if (ref && !(lora && P(ref, "share_weights_lora"))) { gb += b * 2; parts.push(`reference ${(b * 2).toFixed(0)} GB`); }
-      if (upstreamOf(v, t.id, "in_critic")) { gb += b * 16; parts.push(`critic ${(b * 16).toFixed(0)} GB`); }
+      const slots = Object.fromEntries(boxSlots(v, t).map(s => [s.ref, s]));
+      const boxRef = slots.ref && slots.ref.active && slots.ref.type_id !== "ref_precomputed";
+      const shareLora = lora && (ref ? P(ref, "share_weights_lora") : (slots.ref && slots.ref.type_id === "reference_model" && slots.ref.params.share_weights_lora !== false));
+      if ((ref || boxRef) && !shareLora) { gb += b * 2; parts.push(`reference ${(b * 2).toFixed(0)} GB`); }
+      if (upstreamOf(v, t.id, "in_critic") || (slots.critic && slots.critic.active)) { gb += b * 16; parts.push(`critic ${(b * 16).toFixed(0)} GB`); }
+      if (slots.rollout && slots.rollout.active && slots.rollout.params.engine === "vLLM" && slots.rollout.params.vllm_mode !== "server") { gb += b * 2; parts.push(`vLLM copy ${(b * 2).toFixed(0)} GB`); }
       if (m === "ppo") { gb += b * 2; parts.push(`reward model ${(b * 2).toFixed(0)} GB`); }
       if (gb > totalGb * 0.85)
         out.push({ rule_id: "memory_estimate", severity: "warning", node_id: t.id, message: `${name(v, t)}: rough estimate ${gb.toFixed(0)} GB (${parts.join(", ")}) against ${totalGb} GB of GPU memory, before activations. Add LoRA/QLoRA, more GPUs, or ZeRO-3 with offload.` });
@@ -555,5 +586,5 @@
     }
   }
 
-  return { coverage, suggestNext, analyzeMissing, validate, explain, resolveGoal, recommend, missingInputsOf: (g, c) => missingInputs(view(g, c)), _view: view, _param: param };
+  return { boxSlots: (g, c, n) => boxSlots(view(g, c), n), coverage, suggestNext, analyzeMissing, validate, explain, resolveGoal, recommend, missingInputsOf: (g, c) => missingInputs(view(g, c)), _view: view, _param: param };
 });

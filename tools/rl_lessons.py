@@ -169,7 +169,7 @@ L["online_dpo_trainer"] = {
 L["reference_model"] = {
     "tex": [r"[[KL]]\big([[pi]] \,\|\, [[ref]]\big) = [[E]]_{y \sim [[pi]]}\Big[[[log]]\,[[pi]](y\mid x) - [[log]]\,[[ref]](y\mid x)\Big]"],
     "plain": "Sample answers from {{pi:the policy}} and, for each one, compare how likely {{pi:the policy}} and {{ref:the frozen copy}} find it. {{E:The average}} gap is the {{KL:KL divergence}}: zero when the two models agree, larger as the policy drifts.",
-    "role": "A frozen copy of the model at the start of a stage. It feeds the KL penalty in PPO and GRPO, and the loss of DPO, IPO, KTO and Online DPO.",
+    "role": "A frozen copy of the model at the start of a stage. It usually lives inside a trainer's box, where the trainer makes it from the same starting model as the policy. Drop it on the canvas and wire it into a trainer's ref input only when the reference should come from somewhere else.",
 }
 L["value_model"] = {
     "tex": [r"[[delta]]_t = r_t + [[gamma]]\,[[V]](s_{t+1}) - [[V]](s_t)", r"[[A]]_t = [[sum]]_{l=0}^{\infty}([[gamma]][[lam]])^{l}\,[[delta]]_{t+l}"],
@@ -290,6 +290,17 @@ L["tool_environment"] = {"tex": [r"R = [[sum]]_{t=1}^{T_{\text{turns}}} [[r]]_t"
                          "role": "Plugs into the GRPO Trainer's add-ons port and also provides its reward."}
 
 # Lessons with no formula still get plain words and a role.
+L["policy_slot"] = {"plain": "Inside a trainer box: the copy of the starting model that the trainer updates. It is the only model in the box whose weights change, apart from PPO's critic.",
+                    "role": "Always the first row of a trainer box. It comes from whatever is wired into the trainer's model input."}
+L["ref_precomputed"] = {"plain": "The reference model runs once over the whole dataset before training starts. Its log-probabilities are stored, and the reference is then not kept on the GPU during training.",
+                        "role": "A choice for the reference slot of DPO, IPO and KTO. Exported as precompute_ref_log_probs=True."}
+L["ref_checkpoint"] = {"plain": "The frozen reference is loaded from a different saved model instead of being copied from the policy's start.",
+                       "role": "A choice for the reference slot of DPO, IPO, KTO and Online DPO. Exported as ref_model=..."}
+L["ref_refreshed"] = {"tex": [r"[[ref]] \leftarrow [[alpha]]\,[[pi]] + (1 - [[alpha]])\,[[ref]] \quad \text{every } N \text{ steps}"],
+                      "parts": {"alpha": {"name": "Alpha: share of the current policy", "what": "How far the reference moves toward the current policy at each refresh. TRL's default is 0.6."}},
+                      "plain": "Every N steps the reference is replaced by a mix: {{alpha:α}} of {{pi:the current policy}} plus the rest of {{ref:the old reference}}. The KL or DPO term then measures distance from a recent point.",
+                      "example": "With α = 0.6 and N = 512, at step 512 the reference becomes 60% the current policy and 40% the old reference.",
+                      "role": "A choice for the reference slot of DPO, IPO, KTO and GRPO (TR-DPO). Exported as sync_ref_model=True."}
 L["prompt_dataset"] = {"plain": "A list of prompts. Online trainers write their own answers to these and score them.", "role": "The start of every online RL pipeline."}
 L["sft_dataset"] = {"plain": "Prompts with the answers you want the model to copy.", "role": "Feeds the SFT Trainer, often through the chat template."}
 L["preference_dataset"] = {"plain": "For each prompt, a chosen and a rejected answer.", "role": "Feeds DPO, IPO, SimPO, ORPO and the reward-model trainer."}

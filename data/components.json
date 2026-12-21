@@ -1545,6 +1545,30 @@
     "src": "typical"
    },
    {
+    "key": "vllm_mode",
+    "label": "vLLM mode",
+    "type": "select",
+    "default": "colocate",
+    "options": [
+     "colocate",
+     "server"
+    ],
+    "hint": "colocate: vLLM shares the training GPUs. server: a separate vLLM server.",
+    "src": "trl",
+    "trl": "vllm_mode"
+   },
+   {
+    "key": "gpu_memory_utilization",
+    "label": "GPU memory share for vLLM (colocate)",
+    "type": "number",
+    "default": 0.3,
+    "hint": "",
+    "src": "trl",
+    "min": 0.05,
+    "max": 0.95,
+    "trl": "vllm_gpu_memory_utilization"
+   },
+   {
     "key": "n",
     "label": "Samples per prompt",
     "type": "int",
@@ -2034,7 +2058,7 @@
    "reference_model",
    "reward_trainer"
   ],
-  "is_container": false,
+  "is_container": true,
   "stage": "optimize",
   "params": [
    {
@@ -2198,7 +2222,7 @@
    "curriculum_filter",
    "format_reward"
   ],
-  "is_container": false,
+  "is_container": true,
   "stage": "optimize",
   "params": [
    {
@@ -2391,7 +2415,7 @@
    "unit_test_reward",
    "grpo_trainer"
   ],
-  "is_container": false,
+  "is_container": true,
   "stage": "optimize",
   "params": [
    {
@@ -2519,7 +2543,7 @@
   "related": [
    "grpo_trainer"
   ],
-  "is_container": false,
+  "is_container": true,
   "stage": "optimize",
   "params": [
    {
@@ -2613,7 +2637,7 @@
    "preference_dataset",
    "reference_model"
   ],
-  "is_container": false,
+  "is_container": true,
   "stage": "optimize",
   "params": [
    {
@@ -2750,7 +2774,7 @@
   "related": [
    "dpo_trainer"
   ],
-  "is_container": false,
+  "is_container": true,
   "stage": "optimize",
   "params": [
    {
@@ -3029,7 +3053,7 @@
   "related": [
    "binary_feedback_dataset"
   ],
-  "is_container": false,
+  "is_container": true,
   "stage": "optimize",
   "params": [
    {
@@ -3152,7 +3176,7 @@
    "llm_judge_reward",
    "dpo_trainer"
   ],
-  "is_container": false,
+  "is_container": true,
   "stage": "optimize",
   "params": [
    {
@@ -4123,6 +4147,102 @@
    }
   ],
   "glyph": "rocket"
+ },
+ {
+  "id": "policy_slot",
+  "display_name": "Policy (trainable copy)",
+  "category": "RL · Models",
+  "description": "The copy of the starting model that this trainer loads and updates. Its weights change at every step.",
+  "icon": "icons/policy_slot.svg",
+  "ports": [],
+  "related": [
+   "base_model"
+  ],
+  "is_container": false,
+  "stage": "optimize",
+  "params": [],
+  "glyph": "brain",
+  "internal": true
+ },
+ {
+  "id": "ref_precomputed",
+  "display_name": "Precomputed reference log-probs",
+  "category": "RL · Models",
+  "description": "Runs the frozen reference once over the whole dataset before training and stores its log-probabilities, so the reference model is not kept in GPU memory during training.",
+  "icon": "icons/ref_precomputed.svg",
+  "ports": [],
+  "related": [
+   "reference_model"
+  ],
+  "is_container": false,
+  "stage": "optimize",
+  "params": [],
+  "glyph": "lock",
+  "internal": true
+ },
+ {
+  "id": "ref_checkpoint",
+  "display_name": "Reference from another checkpoint",
+  "category": "RL · Models",
+  "description": "Uses a different saved model as the frozen reference, instead of a copy of the policy's starting point.",
+  "icon": "icons/ref_checkpoint.svg",
+  "ports": [],
+  "related": [
+   "reference_model"
+  ],
+  "is_container": false,
+  "stage": "optimize",
+  "params": [
+   {
+    "key": "model_id",
+    "label": "Reference model id",
+    "type": "text",
+    "default": "path or model id of the reference",
+    "hint": "",
+    "src": "typical"
+   }
+  ],
+  "glyph": "lock",
+  "internal": true
+ },
+ {
+  "id": "ref_refreshed",
+  "display_name": "Refreshed reference (TR-DPO)",
+  "category": "RL · Models",
+  "description": "A reference that is moved part of the way toward the current policy every few hundred steps, so the KL or DPO term measures distance from a recent point instead of the start.",
+  "icon": "icons/ref_refreshed.svg",
+  "ports": [],
+  "related": [
+   "reference_model"
+  ],
+  "is_container": false,
+  "stage": "optimize",
+  "params": [
+   {
+    "key": "sync_steps",
+    "label": "Refresh every N steps",
+    "type": "int",
+    "default": 512,
+    "hint": "",
+    "src": "trl",
+    "min": 1,
+    "max": 100000,
+    "trl": "ref_model_sync_steps"
+   },
+   {
+    "key": "mixup_alpha",
+    "label": "Mix alpha (share of the current policy)",
+    "type": "number",
+    "default": 0.6,
+    "hint": "",
+    "src": "trl",
+    "min": 0,
+    "max": 1,
+    "trl": "ref_model_mixup_alpha"
+   }
+  ],
+  "glyph": "lock",
+  "internal": true
  },
  {
   "id": "dataset_corpus",

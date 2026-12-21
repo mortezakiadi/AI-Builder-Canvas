@@ -150,7 +150,7 @@
     const list = $("palette-list");
     list.innerHTML = "";
     const byCat = {};
-    Object.values(catalog.components).forEach(ct => { (byCat[ct.category] ||= []).push(ct); });
+    Object.values(catalog.components).forEach(ct => { if (!ct.internal) (byCat[ct.category] ||= []).push(ct); });
     const patterns = [], generalComps = [];
     Object.entries(catalog.composites).forEach(([id, sp]) => {
       const item = { id, display_name: sp.display_name, category: sp.scenario ? "Patterns · one-drop pipelines" : "Composites", __composite: true, scenario: sp.scenario, size: (sp.nodes || []).length };
@@ -278,7 +278,7 @@
     const members = [...ids].map(nodeById).filter(Boolean);
     if (!members.length) return null;
     const xs = [], ys = [];
-    members.forEach(n => { xs.push(n.x, n.x + NODE_W); ys.push(n.y, n.y + NODE_H); });
+    members.forEach(n => { xs.push(n.x, n.x + NODE_W); ys.push(n.y, n.y + NODE_H + boxHeight(n)); });
     design.edges.forEach(e => {
       if (ids.has(e.source.node) && ids.has(e.target.node)) {
         edgeWaypoints(e).forEach(w => { xs.push(w.x); ys.push(w.y); });
@@ -519,6 +519,11 @@
         const tt = document.createElementNS(svg.namespaceURI, "title");
         tt.textContent = expanded ? "Collapse" : "Show what's inside"; tg.appendChild(tt);
         g.appendChild(tg);
+        if (node.container.rl) {
+          const n = boxRows(node).filter(r => r.active).length;
+          const bt = text(NODE_W - 26, NODE_H - 7, `${n} inside`, "box-count", "middle");
+          bt.dataset.role = "expand"; bt.dataset.node = node.id; g.appendChild(bt);
+        }
       }
       // ports
       // Ports on all four sides: inputs on left + top, outputs on right + bottom.
@@ -541,7 +546,8 @@
         });
       });
       // interior list when expanded
-      if (isContainer && node.container.expanded) {
+      if (isContainer && node.container.rl && node.container.expanded) drawBox(g, node);
+      else if (isContainer && node.container.expanded) {
         const children = interiorChildren(node);
         const rowH = 24, top = NODE_H + 8;
         const panelH = children.length * rowH + 16;
@@ -571,6 +577,75 @@
       }
       nodesLayer.appendChild(g);
     });
+  }
+  // ---- trainer boxes: the models one training job holds ----
+  const ROLE_TXT = { trainable: "trainable", frozen: "🔒 frozen", synced: "⟳ synced" };
+  function condTrue(node, c) {
+    if (!c) return true;
+    const v = Number((node.params || {})[c.param]);
+    return c.op === ">" ? v > c.value : c.op === ">=" ? v >= c.value : c.op === "==" ? v === c.value : true;
+  }
+  function boxRows(node) {
+    const spec = catalog.containers[node.type_id]; if (!spec || !spec.rl || !node.container) return [];
+    return spec.children.map(ch => {
+      const port = Object.keys(spec.port_slots || {}).find(p => spec.port_slots[p] === ch.ref);
+      const ext = port && design.edges.find(e => e.target.node === node.id && e.target.port === port);
+      const tid = node.container.slots[ch.ref] || ch.type_id;
+      const active = condTrue(node, ch.active_when) && !ext;
+      let why = tid === ch.type_id ? (ch.why || "") : ((comp(tid) || {}).description || "");
+      if (!condTrue(node, ch.active_when)) why = `Not loaded: ${ch.active_when.param} is ${node.params[ch.active_when.param]}. Set ${ch.active_when.param} above ${ch.active_when.value} to use it.`;
+      if (ext) why = `Replaced by ${nodeName(ext.source.node)}, wired into the ${port.replace(/^in_/, "")} input from outside.`;
+      return { ...ch, tid, active, ext, why, name: (comp(tid) || {}).display_name || tid, params: node.container.params[ch.ref] || {} };
+    });
+  }
+  const BOX_ROW = 34;
+  function boxTop(node) { return NODE_H + (runResults[node.id] ? 38 : 8); }
+  function boxHeight(node) { return node.container && node.container.rl && node.container.expanded ? boxTop(node) - NODE_H + 22 + boxRows(node).length * BOX_ROW : 0; }
+  function drawBox(g, node) {
+    const NS = svg.namespaceURI, rows = boxRows(node), top = boxTop(node), spec = catalog.containers[node.type_id];
+    const panel = rect(0, top, NODE_W, 18 + rows.length * BOX_ROW, "box-panel"); panel.setAttribute("rx", 8); g.appendChild(panel);
+    g.appendChild(text(10, top + 13, "One GPU job holds:", "box-title"));
+    const yOf = {};
+    rows.forEach((r, i) => {
+      const y = top + 18 + i * BOX_ROW; yOf[r.ref] = y + BOX_ROW / 2;
+      const row = document.createElementNS(NS, "g");
+      row.setAttribute("class", "box-row" + (r.active ? "" : " off") + (focusSlot && focusSlot.node === node.id && focusSlot.ref === r.ref ? " on" : ""));
+      row.dataset.slot = r.ref; row.dataset.node = node.id;
+      const bg = rect(22, y + 2, NODE_W - 28, BOX_ROW - 4, "box-row-bg"); bg.setAttribute("rx", 6); row.appendChild(bg);
+      const img = document.createElementNS(NS, "image");
+      img.setAttribute("x", 27); img.setAttribute("y", y + 6); img.setAttribute("width", 14); img.setAttribute("height", 14);
+      img.setAttribute("href", `${ICONS}/${r.tid}.svg`); row.appendChild(img);
+      row.appendChild(text(45, y + 15, fit(r.name, 17), "box-name"));
+      row.appendChild(text(NODE_W - 9, y + 15, r.active ? ROLE_TXT[r.role] || r.role : (r.ext ? "replaced" : "not loaded"), "box-role " + (r.active ? r.role : "off"), "end"));
+      const rel = (spec.relations || []).find(x => x.to === r.ref);
+      if (rel) row.appendChild(text(45, y + 27, fit(rel.label, 26), "box-rel"));
+      else if (r.ref === "policy") row.appendChild(text(45, y + 27, "from the model input", "box-rel"));
+      const tt = document.createElementNS(NS, "title");
+      tt.textContent = `${r.name}: ${r.why}${(r.allowed || []).length > 1 ? " Click to swap it, or drop a part from the palette here." : " Click to see its settings."}`;
+      row.appendChild(tt);
+      g.appendChild(row);
+    });
+    // relation lines on the left rail, from the policy row to each related row
+    (spec.relations || []).forEach((rel, k) => {
+      const y1 = yOf[rel.from], y2 = yOf[rel.to]; if (y1 == null || y2 == null) return;
+      const x = 8 + k * 4, p = document.createElementNS(NS, "path");
+      p.setAttribute("d", `M22,${y1} H${x} V${y2} H22`); p.setAttribute("class", "box-link " + rel.kind);
+      p.setAttribute("marker-end", "url(#arrow)"); g.appendChild(p);
+    });
+  }
+  let focusSlot = null;
+  function replaceSlot(node, ref, typeId) {
+    const spec = catalog.containers[node.type_id], ch = spec.children.find(c => c.ref === ref);
+    if (!ch) return false;
+    if (!ch.allowed.includes(typeId)) {
+      toast(`${(comp(typeId) || {}).display_name || typeId} cannot go in this slot. It takes: ${ch.allowed.map(t => (comp(t) || {}).display_name || t).join(", ")}.`, "error");
+      return false;
+    }
+    node.container.slots[ref] = typeId;
+    node.container.params[ref] = slotDefaults(typeId, typeId === ch.type_id ? ch.params : {});
+    toast(`${nodeName(node.id)} now uses ${(comp(typeId) || {}).display_name} in its ${ref} slot.`, "ok");
+    render(); renderProps(); emitChange();
+    return true;
   }
   // Small strip under a trainer: run status, latest primary metric, sparkline.
   function sparkPath(pts, w, h) {
@@ -634,7 +709,9 @@
   }
   function missingRequired(node) {
     const ct = comp(node.type_id); if (!ct) return [];
-    return portList(ct, "in").filter(p => portRequired(node, p)
+    const spec = catalog.containers[node.type_id];
+    const fromBox = (p) => !!(spec && spec.rl && node.container && (spec.port_slots || {})[p.name]);
+    return portList(ct, "in").filter(p => portRequired(node, p) && !fromBox(p)
       && !design.edges.some(e => e.target.node === node.id && e.target.port === p.name));
   }
 
@@ -802,6 +879,11 @@
       const w = screenToWorld(e.clientX, e.clientY);
       const r = svg.getBoundingClientRect();
       if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return; // Req 1.3
+      const rowEl = e.target.closest && e.target.closest("[data-slot]");
+      if (rowEl && !data.composite) {
+        const n = nodeById(rowEl.dataset.node);
+        if (n) { replaceSlot(n, rowEl.dataset.slot, data.type); return; }
+      }
       if (data.composite) dropComposite(data.type, w.x, w.y);
       else {
         const n = createNode(data.type, w.x, w.y);
@@ -864,6 +946,13 @@
       if (extra.params) Object.assign(node.params, extra.params);
     }
     if (ct.is_container && catalog.containers[typeId]) node.container = expandContainer(typeId);
+    if (node.container && node.container.rl && extra.slots) {
+      Object.entries(extra.slots).forEach(([ref, s]) => {
+        node.container.slots[ref] = s.type_id;
+        node.container.params[ref] = slotDefaults(s.type_id, { ...((catalog.containers[typeId].children.find(c => c.ref === ref) || {}).params || {}), ...(s.params || {}) });
+      });
+    }
+    delete node.slots;
     design.nodes.push(node);
     return node;
   }
@@ -928,7 +1017,7 @@
     const refMap = {};
     const created = [];
     for (const n of spec.nodes) {
-      const node = createNode(n.type_id, x + (n.dx || 0), y + (n.dy || 0), n.params ? { params: { ...n.params } } : {});
+      const node = createNode(n.type_id, x + (n.dx || 0), y + (n.dy || 0), { ...(n.params ? { params: { ...n.params } } : {}), ...(n.slots ? { slots: n.slots } : {}) });
       if (!node) { created.forEach(c => { design.nodes = design.nodes.filter(z => z.id !== c.id); }); toast("Composite could not be added", "error"); return; }
       refMap[n.ref] = node.id; created.push(node);
     }
@@ -943,8 +1032,17 @@
       post({ type: "pattern_dropped", pattern: cid, scenario: spec.scenario });
     }
   }
+  function slotDefaults(typeId, extra) {
+    const p = {}; ((comp(typeId) || {}).params || []).forEach(x => { p[x.key] = x.default; });
+    return { ...p, ...(extra || {}) };
+  }
   function expandContainer(typeId) {
     const spec = catalog.containers[typeId];
+    if (spec.rl) {
+      const slots = {}, params = {};
+      spec.children.forEach(ch => { slots[ch.ref] = ch.type_id; params[ch.ref] = slotDefaults(ch.type_id, ch.params); });
+      return { rl: true, expanded: false, slots, params };
+    }
     return { expanded: false, children: (spec.children || []).map(c => ({ ...c })), edges: (spec.edges || []).map(e => ({ ...e })), slots: slotsFromSpec(spec) };
   }
   function slotsFromSpec(spec) { const s = {}; (spec.slots || []).forEach(sl => { s[sl.name] = defaultSlotType(spec, sl.name); }); return s; }
@@ -963,6 +1061,8 @@
     }
     const port = e.target.closest(".port");
     const nodeG = e.target.closest(".node");
+    const rowEl = e.target.closest("[data-slot]");
+    focusSlot = rowEl ? { node: rowEl.dataset.node, ref: rowEl.dataset.slot } : null;
     if (port && !readonly) { startWire(port, e); return; } // wire can start from an input OR output port
     if (nodeG) {
       const id = nodeIdFromG(nodeG);
@@ -1402,6 +1502,7 @@
       if (!Number.isInteger(v) || v < 1) { errEl.textContent = "Must be a positive integer."; return false; } // Req 16.4
       node.multiplicity = v; render(); emitChange(); return true;
     }));
+    if (node.container && node.container.rl) renderBoxProps(body, node);
     if (runResults[node.id]) renderResults(body, runResults[node.id]);
     if (ct.params && ct.params.length) renderParams(body, node, ct);
     const need = missingRequired(node);
@@ -1447,6 +1548,49 @@
   // Hyperparameters: each field shows its hint and where the default comes from.
   // A value outside the hard min/max is refused; outside the usual range it is
   // kept but flagged, because researchers try odd values on purpose.
+  function renderBoxProps(body, node) {
+    const rows = boxRows(node);
+    body.appendChild(sectionLabel("Inside this trainer (one GPU job)"));
+    if (!node.container.expanded) {
+      const b = document.createElement("button"); b.className = "tb"; b.style = "width:100%;margin-bottom:6px";
+      b.textContent = "▸ Show the box on the canvas"; b.onclick = () => { node.container.expanded = true; render(); emitChange(); renderProps(); };
+      body.appendChild(b);
+    }
+    rows.forEach(r => {
+      const card = document.createElement("div");
+      card.className = "slot-card" + (r.active ? "" : " off") + (focusSlot && focusSlot.node === node.id && focusSlot.ref === r.ref ? " on" : "");
+      card.innerHTML = `<div class="slot-head"><img src="${ICONS}/${r.tid}.svg" alt=""><b>${escapeHtml(r.name)}</b><span class="slot-role ${r.active ? r.role : "off"}">${r.active ? ROLE_TXT[r.role] : (r.ext ? "replaced" : "not loaded")}</span></div><div class="slot-why">${escapeHtml(r.why)}</div>`;
+      if ((r.allowed || []).length > 1 && !r.ext && !readonly) {
+        const sel = document.createElement("select");
+        r.allowed.forEach(t => { const o = document.createElement("option"); o.value = t; o.textContent = (comp(t) || {}).display_name || t; sel.appendChild(o); });
+        sel.value = r.tid; sel.onchange = () => { focusSlot = { node: node.id, ref: r.ref }; replaceSlot(node, r.ref, sel.value); };
+        const lab = document.createElement("label"); lab.className = "slot-swap"; lab.textContent = "Use instead: "; lab.appendChild(sel); card.appendChild(lab);
+      }
+      const sct = comp(r.tid);
+      ((sct && sct.params) || []).filter(p => !r.show || r.show.includes(p.key)).forEach(p => {
+        const f = document.createElement("label"); f.className = "slot-param"; f.textContent = p.label + " ";
+        let inp;
+        if (p.type === "select") { inp = document.createElement("select"); p.options.forEach(o => { const op = document.createElement("option"); op.value = o; op.textContent = o; inp.appendChild(op); }); }
+        else if (p.type === "bool") { inp = document.createElement("input"); inp.type = "checkbox"; }
+        else { inp = document.createElement("input"); inp.type = p.type === "text" ? "text" : "number"; inp.step = "any"; }
+        const cur = r.params[p.key] ?? p.default;
+        if (p.type === "bool") inp.checked = !!cur; else inp.value = cur;
+        inp.onchange = () => {
+          let v = p.type === "bool" ? inp.checked : (p.type === "select" || p.type === "text" ? inp.value : Number(inp.value));
+          if ((p.type === "number" || p.type === "int") && (!Number.isFinite(v) || (p.min != null && v < p.min) || (p.max != null && v > p.max))) { inp.value = cur; toast(`Allowed range is ${p.min}–${p.max}.`, "warn"); return; }
+          node.container.params[r.ref] = { ...(node.container.params[r.ref] || {}), [p.key]: v }; emitChange();
+        };
+        f.appendChild(inp);
+        if (p.src === "trl") { const s = document.createElement("span"); s.className = "src trl"; s.textContent = "TRL"; f.appendChild(s); }
+        card.appendChild(f);
+      });
+      card.onclick = (ev) => { if (ev.target.closest("select,input")) return; focusSlot = { node: node.id, ref: r.ref }; render(); renderProps(); };
+      body.appendChild(card);
+    });
+    const tip = document.createElement("p"); tip.className = "muted"; tip.style = "font-size:11px";
+    tip.textContent = "Swap a slot with “Use instead”, or drop a part from the palette onto its row in the open box. Wiring a part into the trainer's matching input from outside also replaces the slot.";
+    body.appendChild(tip);
+  }
   function renderParams(body, node, ct) {
     body.appendChild(sectionLabel("Hyperparameters"));
     node.params = node.params || {};
@@ -2037,7 +2181,7 @@
     if (readonly || !guide) return;
     if (step.action === "add") {
       const idx = Object.keys(guide.refs).length;
-      const node = createNode(step.type_id, guide.col, 60 + idx * (NODE_H + 46), step.params ? { params: { ...step.params } } : {});
+      const node = createNode(step.type_id, guide.col, 60 + idx * (NODE_H + 46), { ...(step.params ? { params: { ...step.params } } : {}), ...(step.slots ? { slots: step.slots } : {}) });
       if (!node) { toast("Could not add component.", "error"); return; }
       if (step.ref) guide.refs[step.ref] = node.id;
       (step.connect_from || []).forEach(item => {

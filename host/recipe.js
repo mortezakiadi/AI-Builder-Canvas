@@ -77,6 +77,19 @@
         const tmpl = up(t.id, "in_demos");
         if (tmpl && tmpl.type_id === "chat_template") { args.assistant_only_loss = !!P(tmpl, "assistant_only_loss"); args.packing = !!P(tmpl, "packing"); }
       }
+      // what the trainer box holds
+      let refCheckpoint = null;
+      (A.boxSlots ? A.boxSlots(graph, cat, t) : []).forEach(sl => {
+        if (sl.ref === "ref" && sl.active) {
+          if (sl.type_id === "ref_precomputed") args.precompute_ref_log_probs = true;
+          if (sl.type_id === "ref_refreshed") { args.sync_ref_model = true; args.ref_model_sync_steps = sl.params.sync_steps ?? 512; args.ref_model_mixup_alpha = sl.params.mixup_alpha ?? 0.6; }
+          if (sl.type_id === "ref_checkpoint") refCheckpoint = sl.params.model_id || "REFERENCE_MODEL_ID";
+        }
+        if (sl.ref === "rollout" && sl.active && sl.params.engine === "vLLM" && ["grpo", "rloo", "online_dpo"].includes(m)) {
+          args.use_vllm = true; args.vllm_mode = sl.params.vllm_mode || "colocate";
+          if (args.vllm_mode === "colocate") args.vllm_gpu_memory_utilization = sl.params.gpu_memory_utilization ?? 0.3;
+        }
+      });
       // add-ons: SFT anchor -> multi-loss DPO, vLLM mode
       v.inEdges(t.id, "in_addons").forEach(e => {
         const a = v.byId[e.source.node]; if (!a) return;
@@ -89,7 +102,7 @@
         node_id: t.id, method: m, name: ct.display_name, output_dir: outDir[t.id], framework: fw ? cat.frameworks[fw.type_id].name : "TRL",
         model: modelOf(t), data: datasetOf(t, DATA_PORT[m]), args,
         rewards: ["grpo", "rloo", "reinforce_pp", "ppo"].includes(m) ? rewardsOf(t, "in_reward") : (m === "online_dpo" ? rewardsOf(t, "in_judge") : []),
-        has_ref: !!up(t.id, "in_ref"), has_critic: !!up(t.id, "in_critic"),
+        has_ref: !!up(t.id, "in_ref"), has_critic: !!up(t.id, "in_critic"), ref_checkpoint: refCheckpoint,
       };
     });
     const evals = v.nodes.filter(n => ["benchmark_eval", "win_rate_eval", "safety_eval", "human_eval", "final_checker"].includes(n.type_id)).map(n => ({ name: v.comp(n).display_name, params: n.params || {} }));
@@ -235,7 +248,7 @@ class CanvasMetrics(TrainerCallback):
     });
     imports.forEach(i => lines.push(i));
     if (needPeft) lines.push("from peft import LoraConfig");
-    if (recipe.stages.some(s => s.method === "ppo" || s.method === "kto" || s.method === "orpo" || s.method === "online_dpo" || s.method === "simpo"))
+    if (recipe.stages.some(s => s.method === "ppo" || s.method === "kto" || s.method === "orpo" || s.method === "online_dpo" || s.method === "simpo" || s.ref_checkpoint))
       lines.push("from transformers import AutoModelForCausalLM, AutoModelForSequenceClassification, AutoTokenizer");
     const rf = recipe.stages.map(rewardFunctions);
     [...new Set(rf.flatMap(x => x.imports))].forEach(i => lines.push(i));
@@ -267,16 +280,18 @@ class CanvasMetrics(TrainerCallback):
       const model = s.model.fromStage ? py(s.model.id) : `rlc_model(${py(s.model.id)})`;
       const cb = `, callbacks=[CanvasMetrics(${i + 1}, ${py(s.node_id)})]`;
       const rfuncs = rf[i].names.length === 1 ? rf[i].names[0] : `[${rf[i].names.join(", ")}]`;
+      const refArg = s.ref_checkpoint ? `, ref_model=ref_model_${i + 1}` : "";
+      if (s.ref_checkpoint) lines.push(`ref_model_${i + 1} = AutoModelForCausalLM.from_pretrained(${py(s.ref_checkpoint)})  # frozen reference from another checkpoint`);
       if (["sft", "reward", "dpo", "ipo"].includes(s.method)) {
-        lines.push(`trainer_${i + 1} = ${Tr}(model=${model}, args=args_${i + 1}, train_dataset=train_dataset_${i + 1}${peft}${cb})`);
+        lines.push(`trainer_${i + 1} = ${Tr}(model=${model}${refArg}, args=args_${i + 1}, train_dataset=train_dataset_${i + 1}${peft}${cb})`);
       } else if (s.method === "grpo" || s.method === "rloo") {
         lines.push(`trainer_${i + 1} = ${Tr}(model=${model}, reward_funcs=${rf[i].names.length ? rfuncs : "None  # TODO: add a reward"}, args=args_${i + 1}, train_dataset=train_dataset_${i + 1}${peft}${cb})`);
       } else if (s.method === "online_dpo") {
-        lines.push(`trainer_${i + 1} = ${Tr}(model=${model}, reward_funcs=${rf[i].names.length ? rfuncs : "None  # TODO: add a judge"}, args=args_${i + 1}, train_dataset=train_dataset_${i + 1}${peft}${cb})`);
+        lines.push(`trainer_${i + 1} = ${Tr}(model=${model}${refArg}, reward_funcs=${rf[i].names.length ? rfuncs : "None  # TODO: add a judge"}, args=args_${i + 1}, train_dataset=train_dataset_${i + 1}${peft}${cb})`);
       } else if (["kto", "orpo", "simpo"].includes(s.method)) {
         lines.push(`tok_${i + 1} = AutoTokenizer.from_pretrained(${model})`);
         lines.push(`model_${i + 1} = AutoModelForCausalLM.from_pretrained(${model})`);
-        lines.push(`trainer_${i + 1} = ${Tr}(model=model_${i + 1}, args=args_${i + 1}, processing_class=tok_${i + 1}, train_dataset=train_dataset_${i + 1}${peft}${cb})`);
+        lines.push(`trainer_${i + 1} = ${Tr}(model=model_${i + 1}${refArg}, args=args_${i + 1}, processing_class=tok_${i + 1}, train_dataset=train_dataset_${i + 1}${peft}${cb})`);
       } else if (s.method === "ppo") {
         const rm = rf[i].names[0] || '"REWARD_MODEL_ID"';
         lines.push(`tok_${i + 1} = AutoTokenizer.from_pretrained(${model})`);

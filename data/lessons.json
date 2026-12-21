@@ -121,22 +121,12 @@
      "n": 2
     },
     {
-     "id": "reference_model",
-     "port": "in_model",
-     "n": 2
-    },
-    {
      "id": "experiment_tracker",
      "port": "in_metrics",
      "n": 1
     },
     {
      "id": "reward_trainer",
-     "port": "in_model",
-     "n": 1
-    },
-    {
-     "id": "value_model",
      "port": "in_model",
      "n": 1
     },
@@ -393,6 +383,52 @@
    "ref",
    "V"
   ],
+  "box": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "allowed": [
+     "policy_slot"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "allowed": [
+     "reference_model"
+    ],
+    "active_when": null,
+    "relation": "frozen copy at the start"
+   },
+   {
+    "ref": "critic",
+    "type_id": "value_model",
+    "role": "trainable",
+    "why": "Predicts the reward still to come at each token. Trained alongside the policy.",
+    "allowed": [
+     "value_model"
+    ],
+    "active_when": null,
+    "relation": "trained alongside"
+   },
+   {
+    "ref": "rollout",
+    "type_id": "rollout_engine",
+    "role": "synced",
+    "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
+    "allowed": [
+     "rollout_engine"
+    ],
+    "active_when": null,
+    "relation": "weights copied after each update"
+   }
+  ],
   "where": {
    "group": "RL · Trainers",
    "after": [
@@ -409,16 +445,6 @@
     {
      "id": "reward_normalizer",
      "port": "in_reward",
-     "n": 1
-    },
-    {
-     "id": "reference_model",
-     "port": "in_ref",
-     "n": 1
-    },
-    {
-     "id": "value_model",
-     "port": "in_critic",
      "n": 1
     },
     {
@@ -565,6 +591,46 @@
    "pi",
    "ref"
   ],
+  "box": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "allowed": [
+     "policy_slot"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "allowed": [
+     "reference_model",
+     "ref_refreshed"
+    ],
+    "active_when": {
+     "param": "beta",
+     "op": ">",
+     "value": 0
+    },
+    "relation": "frozen copy at the start"
+   },
+   {
+    "ref": "rollout",
+    "type_id": "rollout_engine",
+    "role": "synced",
+    "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
+    "allowed": [
+     "rollout_engine"
+    ],
+    "active_when": null,
+    "relation": "weights copied after each update"
+   }
+  ],
   "where": {
    "group": "RL · Trainers",
    "after": [
@@ -589,12 +655,12 @@
      "n": 1
     },
     {
-     "id": "vllm_colocate",
+     "id": "seed_replicates",
      "port": "in_addons",
      "n": 1
     },
     {
-     "id": "seed_replicates",
+     "id": "gpu_pool",
      "port": "in_addons",
      "n": 1
     }
@@ -650,6 +716,45 @@
    "r",
    "sum"
   ],
+  "box": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "allowed": [
+     "policy_slot"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "allowed": [
+     "reference_model"
+    ],
+    "active_when": {
+     "param": "beta",
+     "op": ">",
+     "value": 0
+    },
+    "relation": "frozen copy at the start"
+   },
+   {
+    "ref": "rollout",
+    "type_id": "rollout_engine",
+    "role": "synced",
+    "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
+    "allowed": [
+     "rollout_engine"
+    ],
+    "active_when": null,
+    "relation": "weights copied after each update"
+   }
+  ],
   "where": {
    "group": "RL · Trainers",
    "after": [
@@ -666,11 +771,6 @@
     {
      "id": "unit_test_reward",
      "port": "in_reward",
-     "n": 1
-    },
-    {
-     "id": "reference_model",
-     "port": "in_ref",
      "n": 1
     },
     {
@@ -777,6 +877,41 @@
    "mu",
    "std"
   ],
+  "box": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "allowed": [
+     "policy_slot"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "allowed": [
+     "reference_model"
+    ],
+    "active_when": null,
+    "relation": "frozen copy at the start"
+   },
+   {
+    "ref": "rollout",
+    "type_id": "rollout_engine",
+    "role": "synced",
+    "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
+    "allowed": [
+     "rollout_engine"
+    ],
+    "active_when": null,
+    "relation": "weights copied after each update"
+   }
+  ],
   "where": {
    "group": "RL · Trainers",
    "after": [],
@@ -866,14 +1001,36 @@
    "ref",
    "yl"
   ],
+  "box": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "allowed": [
+     "policy_slot"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "allowed": [
+     "reference_model",
+     "ref_precomputed",
+     "ref_checkpoint",
+     "ref_refreshed"
+    ],
+    "active_when": null,
+    "relation": "frozen copy at the start"
+   }
+  ],
   "where": {
    "group": "RL · Trainers",
    "after": [
-    {
-     "id": "reference_model",
-     "port": "in_ref",
-     "n": 3
-    },
     {
      "id": "base_model",
      "port": "in_model",
@@ -1007,6 +1164,33 @@
    "x",
    "ref",
    "yl"
+  ],
+  "box": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "allowed": [
+     "policy_slot"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "allowed": [
+     "reference_model",
+     "ref_precomputed",
+     "ref_checkpoint",
+     "ref_refreshed"
+    ],
+    "active_when": null,
+    "relation": "frozen copy at the start"
+   }
   ],
   "where": {
    "group": "RL · Trainers",
@@ -1305,6 +1489,33 @@
    "z0",
    "lamU"
   ],
+  "box": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "allowed": [
+     "policy_slot"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "allowed": [
+     "reference_model",
+     "ref_precomputed",
+     "ref_checkpoint",
+     "ref_refreshed"
+    ],
+    "active_when": null,
+    "relation": "frozen copy at the start"
+   }
+  ],
   "where": {
    "group": "RL · Trainers",
    "after": [
@@ -1316,11 +1527,6 @@
     {
      "id": "binary_feedback_dataset",
      "port": "in_labels",
-     "n": 1
-    },
-    {
-     "id": "reference_model",
-     "port": "in_ref",
      "n": 1
     },
     {
@@ -1423,6 +1629,42 @@
    "beta",
    "ref"
   ],
+  "box": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "allowed": [
+     "policy_slot"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "allowed": [
+     "reference_model",
+     "ref_checkpoint"
+    ],
+    "active_when": null,
+    "relation": "frozen copy at the start"
+   },
+   {
+    "ref": "rollout",
+    "type_id": "rollout_engine",
+    "role": "synced",
+    "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
+    "allowed": [
+     "rollout_engine"
+    ],
+    "active_when": null,
+    "relation": "weights copied after each update"
+   }
+  ],
   "where": {
    "group": "RL · Trainers",
    "after": [
@@ -1439,11 +1681,6 @@
     {
      "id": "reward_combiner",
      "port": "in_judge",
-     "n": 1
-    },
-    {
-     "id": "reference_model",
-     "port": "in_ref",
      "n": 1
     },
     {
@@ -1474,7 +1711,7 @@
    "[[KL]]\\big([[pi]] \\,\\|\\, [[ref]]\\big) = [[E]]_{y \\sim [[pi]]}\\Big[[[log]]\\,[[pi]](y\\mid x) - [[log]]\\,[[ref]](y\\mid x)\\Big]"
   ],
   "plain": "Sample answers from {{pi:the policy}} and, for each one, compare how likely {{pi:the policy}} and {{ref:the frozen copy}} find it. {{E:The average}} gap is the {{KL:KL divergence}}: zero when the two models agree, larger as the policy drifts.",
-  "role": "A frozen copy of the model at the start of a stage. It feeds the KL penalty in PPO and GRPO, and the loss of DPO, IPO, KTO and Online DPO.",
+  "role": "A frozen copy of the model at the start of a stage. It usually lives inside a trainer's box, where the trainer makes it from the same starting model as the policy. Drop it on the canvas and wire it into a trainer's ref input only when the reference should come from somewhere else.",
   "parts": {
    "KL": {
     "tex": "D_{\\mathrm{KL}}",
@@ -1519,56 +1756,21 @@
    "E",
    "log"
   ],
+  "inside_of": [
+   "dpo_trainer",
+   "grpo_trainer",
+   "ipo_trainer",
+   "kto_trainer",
+   "online_dpo_trainer",
+   "ppo_trainer",
+   "reinforce_pp_trainer",
+   "rloo_trainer"
+  ],
   "where": {
    "group": "RL · Models",
-   "after": [
-    {
-     "id": "base_model",
-     "port": "in_model",
-     "n": 5
-    },
-    {
-     "id": "sft_trainer",
-     "port": "in_model",
-     "n": 2
-    }
-   ],
-   "before": [
-    {
-     "id": "dpo_trainer",
-     "port": "in_ref",
-     "n": 3
-    },
-    {
-     "id": "ppo_trainer",
-     "port": "in_ref",
-     "n": 1
-    },
-    {
-     "id": "kto_trainer",
-     "port": "in_ref",
-     "n": 1
-    },
-    {
-     "id": "online_dpo_trainer",
-     "port": "in_ref",
-     "n": 1
-    },
-    {
-     "id": "rloo_trainer",
-     "port": "in_ref",
-     "n": 1
-    }
-   ],
-   "scenarios": [
-    "classic_rlhf_ppo",
-    "iterative_dpo",
-    "kto_thumbs",
-    "online_dpo_judge",
-    "rlaif_constitutional",
-    "rloo_code",
-    "sft_then_dpo"
-   ]
+   "after": [],
+   "before": [],
+   "scenarios": []
   }
  },
  "value_model": {
@@ -1629,25 +1831,14 @@
    "sum",
    "lam"
   ],
+  "inside_of": [
+   "ppo_trainer"
+  ],
   "where": {
    "group": "RL · Models",
-   "after": [
-    {
-     "id": "sft_trainer",
-     "port": "in_model",
-     "n": 1
-    }
-   ],
-   "before": [
-    {
-     "id": "ppo_trainer",
-     "port": "in_critic",
-     "n": 1
-    }
-   ],
-   "scenarios": [
-    "classic_rlhf_ppo"
-   ]
+   "after": [],
+   "before": [],
+   "scenarios": []
   }
  },
  "kl_penalty": {
@@ -2672,6 +2863,13 @@
    "T",
    "sum"
   ],
+  "inside_of": [
+   "grpo_trainer",
+   "online_dpo_trainer",
+   "ppo_trainer",
+   "reinforce_pp_trainer",
+   "rloo_trainer"
+  ],
   "where": {
    "group": "RL · Rollout & Sampling",
    "after": [
@@ -3024,6 +3222,111 @@
    "scenarios": []
   }
  },
+ "policy_slot": {
+  "plain": "Inside a trainer box: the copy of the starting model that the trainer updates. It is the only model in the box whose weights change, apart from PPO's critic.",
+  "role": "Always the first row of a trainer box. It comes from whatever is wired into the trainer's model input.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "dpo_trainer",
+   "grpo_trainer",
+   "ipo_trainer",
+   "kto_trainer",
+   "online_dpo_trainer",
+   "ppo_trainer",
+   "reinforce_pp_trainer",
+   "rloo_trainer"
+  ],
+  "where": {
+   "group": "RL · Models",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "ref_precomputed": {
+  "plain": "The reference model runs once over the whole dataset before training starts. Its log-probabilities are stored, and the reference is then not kept on the GPU during training.",
+  "role": "A choice for the reference slot of DPO, IPO and KTO. Exported as precompute_ref_log_probs=True.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "dpo_trainer",
+   "ipo_trainer",
+   "kto_trainer"
+  ],
+  "where": {
+   "group": "RL · Models",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "ref_checkpoint": {
+  "plain": "The frozen reference is loaded from a different saved model instead of being copied from the policy's start.",
+  "role": "A choice for the reference slot of DPO, IPO, KTO and Online DPO. Exported as ref_model=...",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "dpo_trainer",
+   "ipo_trainer",
+   "kto_trainer",
+   "online_dpo_trainer"
+  ],
+  "where": {
+   "group": "RL · Models",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "ref_refreshed": {
+  "tex": [
+   "[[ref]] \\leftarrow [[alpha]]\\,[[pi]] + (1 - [[alpha]])\\,[[ref]] \\quad \\text{every } N \\text{ steps}"
+  ],
+  "plain": "Every N steps the reference is replaced by a mix: {{alpha:α}} of {{pi:the current policy}} plus the rest of {{ref:the old reference}}. The KL or DPO term then measures distance from a recent point.",
+  "example": "With α = 0.6 and N = 512, at step 512 the reference becomes 60% the current policy and 40% the old reference.",
+  "role": "A choice for the reference slot of DPO, IPO, KTO and GRPO (TR-DPO). Exported as sync_ref_model=True.",
+  "parts": {
+   "ref": {
+    "tex": "\\pi_{\\mathrm{ref}}",
+    "color": "#a78bfa",
+    "name": "The reference model: a frozen copy of the policy",
+    "say": "pi sub ref: \"pie ref\"",
+    "what": "The same kind of probability as π_θ, but from a copy of the model that was frozen at the start of this stage and never changes. Comparing against it measures how far training has moved the model."
+   },
+   "alpha": {
+    "tex": "\\alpha",
+    "color": "#38bdf8",
+    "name": "Alpha: share of the current policy",
+    "say": "alpha: \"AL-fuh\"",
+    "what": "How far the reference moves toward the current policy at each refresh. TRL's default is 0.6."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   }
+  },
+  "order": [
+   "ref",
+   "alpha",
+   "pi"
+  ],
+  "inside_of": [
+   "dpo_trainer",
+   "grpo_trainer",
+   "ipo_trainer",
+   "kto_trainer"
+  ],
+  "where": {
+   "group": "RL · Models",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
  "prompt_dataset": {
   "plain": "A list of prompts. Online trainers write their own answers to these and score them.",
   "role": "The start of every online RL pipeline.",
@@ -3158,11 +3461,6 @@
    "group": "RL · Models",
    "after": [],
    "before": [
-    {
-     "id": "reference_model",
-     "port": "in_model",
-     "n": 5
-    },
     {
      "id": "rollout_engine",
      "port": "in_model",
@@ -3581,8 +3879,8 @@
    "after": [],
    "before": [
     {
-     "id": "vllm_colocate",
-     "port": "in_compute",
+     "id": "grpo_trainer",
+     "port": "in_addons",
      "n": 1
     }
    ],
@@ -3606,23 +3904,9 @@
   "order": [],
   "where": {
    "group": "RL · Frameworks & Infra",
-   "after": [
-    {
-     "id": "gpu_pool",
-     "port": "in_compute",
-     "n": 1
-    }
-   ],
-   "before": [
-    {
-     "id": "grpo_trainer",
-     "port": "in_addons",
-     "n": 1
-    }
-   ],
-   "scenarios": [
-    "grpo_rlvr"
-   ]
+   "after": [],
+   "before": [],
+   "scenarios": []
   }
  },
  "model_registry_rl": {

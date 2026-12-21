@@ -43,7 +43,7 @@
    "human feedback"
   ],
   "pattern": "pattern_classic_rlhf_ppo",
-  "size": 15
+  "size": 13
  },
  {
   "id": "sft_then_dpo",
@@ -67,7 +67,7 @@
    "rejected"
   ],
   "pattern": "pattern_sft_then_dpo",
-  "size": 10
+  "size": 9
  },
  {
   "id": "grpo_rlvr",
@@ -92,7 +92,7 @@
    "think"
   ],
   "pattern": "pattern_grpo_rlvr",
-  "size": 15
+  "size": 14
  },
  {
   "id": "kto_thumbs",
@@ -116,7 +116,7 @@
    "product"
   ],
   "pattern": "pattern_kto_thumbs",
-  "size": 7
+  "size": 6
  },
  {
   "id": "orpo_single_stage",
@@ -161,7 +161,7 @@
    "harmless"
   ],
   "pattern": "pattern_rlaif_constitutional",
-  "size": 11
+  "size": 10
  },
  {
   "id": "online_dpo_judge",
@@ -182,7 +182,7 @@
    "iterative"
   ],
   "pattern": "pattern_online_dpo_judge",
-  "size": 12
+  "size": 11
  },
  {
   "id": "rejection_sampling_ft",
@@ -227,7 +227,7 @@
    "mbpp"
   ],
   "pattern": "pattern_rloo_code",
-  "size": 10
+  "size": 9
  },
  {
   "id": "best_of_n_prm",
@@ -272,6 +272,6 @@
    "pairs from rollouts"
   ],
   "pattern": "pattern_iterative_dpo",
-  "size": 10
+  "size": 9
  }
 ]

@@ -254,36 +254,6 @@
     "explanation": "Raw reward-model scores drift; whitening keeps PPO's step size stable."
    },
    {
-    "ref": "ref",
-    "action": "add",
-    "type_id": "reference_model",
-    "connect_from": [
-     {
-      "ref": "sft",
-      "to_port": "in_model",
-      "from_port": "out_model"
-     }
-    ],
-    "params": {},
-    "instruction": "Freeze a copy of the SFT model as the reference.",
-    "explanation": "The KL penalty measures distance from this copy."
-   },
-   {
-    "ref": "critic",
-    "action": "add",
-    "type_id": "value_model",
-    "connect_from": [
-     {
-      "ref": "sft",
-      "to_port": "in_model",
-      "from_port": "out_model"
-     }
-    ],
-    "params": {},
-    "instruction": "Add the value model (critic).",
-    "explanation": "PPO's advantage estimate (GAE) needs a prediction of future reward."
-   },
-   {
     "ref": "prompts",
     "action": "add",
     "type_id": "prompt_dataset",
@@ -313,21 +283,31 @@
       "ref": "norm",
       "to_port": "in_reward",
       "from_port": "out_reward"
-     },
-     {
-      "ref": "ref",
-      "to_port": "in_ref",
-      "from_port": "out_ref"
-     },
-     {
-      "ref": "critic",
-      "to_port": "in_critic",
-      "from_port": "out_critic"
      }
     ],
     "params": {},
     "instruction": "Stage 3: PPO.",
-    "explanation": "The policy is updated to raise reward minus the KL penalty."
+    "explanation": "The policy is updated to raise reward minus the KL penalty.",
+    "slots": {
+     "ref": {
+      "type_id": "reference_model",
+      "params": {}
+     },
+     "critic": {
+      "type_id": "value_model",
+      "params": {}
+     }
+    }
+   },
+   {
+    "action": "note",
+    "instruction": "The PPO Trainer box already holds its critic (value model). Click ▸ on the trainer to see it.",
+    "explanation": "Inside one training job the trainer loads these from the same starting model, so they are not separate parts."
+   },
+   {
+    "action": "note",
+    "instruction": "The PPO Trainer box already holds its frozen reference copy. Click ▸ on the trainer to see it.",
+    "explanation": "Inside one training job the trainer loads these from the same starting model, so they are not separate parts."
    },
    {
     "ref": "evp",
@@ -469,21 +449,6 @@
     "explanation": "DPO works best when the pairs are close to what the policy would write; SFT moves it there."
    },
    {
-    "ref": "ref",
-    "action": "add",
-    "type_id": "reference_model",
-    "connect_from": [
-     {
-      "ref": "sft",
-      "to_port": "in_model",
-      "from_port": "out_model"
-     }
-    ],
-    "params": {},
-    "instruction": "Freeze the SFT model as the reference.",
-    "explanation": "DPO's loss is measured relative to this model."
-   },
-   {
     "ref": "pairs",
     "action": "add",
     "type_id": "preference_dataset",
@@ -506,16 +471,22 @@
       "ref": "pairs",
       "to_port": "in_pairs",
       "from_port": "out_pairs"
-     },
-     {
-      "ref": "ref",
-      "to_port": "in_ref",
-      "from_port": "out_ref"
      }
     ],
     "params": {},
     "instruction": "Stage 2: DPO.",
-    "explanation": "Raises the chosen-over-rejected margin directly. No reward model, no sampling."
+    "explanation": "Raises the chosen-over-rejected margin directly. No reward model, no sampling.",
+    "slots": {
+     "ref": {
+      "type_id": "reference_model",
+      "params": {}
+     }
+    }
+   },
+   {
+    "action": "note",
+    "instruction": "The DPO Trainer box already holds its frozen reference copy. Click ▸ on the trainer to see it.",
+    "explanation": "Inside one training job the trainer loads these from the same starting model, so they are not separate parts."
    },
    {
     "ref": "anchor",
@@ -709,7 +680,21 @@
      "beta": 0.0
     },
     "instruction": "Add the GRPO Trainer.",
-    "explanation": "Each prompt gets 8 answers; each answer is judged relative to the other 7. No critic is needed."
+    "explanation": "Each prompt gets 8 answers; each answer is judged relative to the other 7. No critic is needed.",
+    "slots": {
+     "rollout": {
+      "type_id": "rollout_engine",
+      "params": {
+       "engine": "vLLM",
+       "vllm_mode": "colocate"
+      }
+     }
+    }
+   },
+   {
+    "action": "note",
+    "instruction": "Set the GRPO Trainer box's rollout engine to vLLM (colocate). Click ▸ on the trainer to see it.",
+    "explanation": "Generation is most of the time in GRPO; vLLM makes it several times faster."
    },
    {
     "ref": "trl",
@@ -728,21 +713,6 @@
     "params": {},
     "instruction": "Add the GPUs.",
     "explanation": ""
-   },
-   {
-    "ref": "vllm",
-    "action": "add",
-    "type_id": "vllm_colocate",
-    "connect_from": [
-     {
-      "ref": "gpu",
-      "to_port": "in_compute",
-      "from_port": "out_compute"
-     }
-    ],
-    "params": {},
-    "instruction": "Generate with vLLM on the training GPUs.",
-    "explanation": "Generation is most of the time in GRPO; vLLM makes it several times faster."
    },
    {
     "ref": "evp",
@@ -830,20 +800,20 @@
    },
    {
     "action": "connect",
-    "from": "vllm",
-    "to": "grpo",
-    "from_port": "out_compute",
-    "to_port": "in_addons",
-    "instruction": "Connect vLLM Generation Mode to GRPO Trainer.",
-    "explanation": "Plugged into the trainer's add-ons port."
-   },
-   {
-    "action": "connect",
     "from": "seeds",
     "to": "grpo",
     "from_port": "out_seeds",
     "to_port": "in_addons",
     "instruction": "Connect Seed Replicates to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "gpu",
+    "to": "grpo",
+    "from_port": "out_compute",
+    "to_port": "in_addons",
+    "instruction": "Connect GPU Pool to GRPO Trainer.",
     "explanation": "Plugged into the trainer's add-ons port."
    }
   ]
@@ -875,21 +845,6 @@
     "explanation": ""
    },
    {
-    "ref": "ref",
-    "action": "add",
-    "type_id": "reference_model",
-    "connect_from": [
-     {
-      "ref": "base",
-      "to_port": "in_model",
-      "from_port": "out_model"
-     }
-    ],
-    "params": {},
-    "instruction": "Freeze a reference copy.",
-    "explanation": "KTO measures each answer's log-ratio against the reference."
-   },
-   {
     "ref": "logs",
     "action": "add",
     "type_id": "binary_feedback_dataset",
@@ -914,18 +869,24 @@
       "ref": "logs",
       "to_port": "in_labels",
       "from_port": "out_labels"
-     },
-     {
-      "ref": "ref",
-      "to_port": "in_ref",
-      "from_port": "out_ref"
      }
     ],
     "params": {
      "desirable_weight": 2.5
     },
     "instruction": "Add the KTO Trainer.",
-    "explanation": "With 25% good rows, desirable_weight 2.5 gives 2.5 x 25 : 1 x 75 = 62.5 : 75, which is below 1:1. Validate will tell you; try 3.0 to land at 75 : 75."
+    "explanation": "With 25% good rows, desirable_weight 2.5 gives 2.5 x 25 : 1 x 75 = 62.5 : 75, which is below 1:1. Validate will tell you; try 3.0 to land at 75 : 75.",
+    "slots": {
+     "ref": {
+      "type_id": "reference_model",
+      "params": {}
+     }
+    }
+   },
+   {
+    "action": "note",
+    "instruction": "The KTO Trainer box already holds its frozen reference copy. Click ▸ on the trainer to see it.",
+    "explanation": "Inside one training job the trainer loads these from the same starting model, so they are not separate parts."
    },
    {
     "ref": "evp",
@@ -1196,21 +1157,6 @@
     "explanation": "It judges both orders and keeps the pair only if they agree."
    },
    {
-    "ref": "ref",
-    "action": "add",
-    "type_id": "reference_model",
-    "connect_from": [
-     {
-      "ref": "base",
-      "to_port": "in_model",
-      "from_port": "out_model"
-     }
-    ],
-    "params": {},
-    "instruction": "Freeze a reference copy.",
-    "explanation": ""
-   },
-   {
     "ref": "dpo",
     "action": "add",
     "type_id": "dpo_trainer",
@@ -1224,16 +1170,22 @@
       "ref": "lab",
       "to_port": "in_pairs",
       "from_port": "out_pairs"
-     },
-     {
-      "ref": "ref",
-      "to_port": "in_ref",
-      "from_port": "out_ref"
      }
     ],
     "params": {},
     "instruction": "Train with DPO on the AI-labelled pairs.",
-    "explanation": ""
+    "explanation": "",
+    "slots": {
+     "ref": {
+      "type_id": "reference_model",
+      "params": {}
+     }
+    }
+   },
+   {
+    "action": "note",
+    "instruction": "The DPO Trainer box already holds its frozen reference copy. Click ▸ on the trainer to see it.",
+    "explanation": "Inside one training job the trainer loads these from the same starting model, so they are not separate parts."
    },
    {
     "ref": "evp",
@@ -1328,21 +1280,6 @@
     "explanation": ""
    },
    {
-    "ref": "ref",
-    "action": "add",
-    "type_id": "reference_model",
-    "connect_from": [
-     {
-      "ref": "base",
-      "to_port": "in_model",
-      "from_port": "out_model"
-     }
-    ],
-    "params": {},
-    "instruction": "Freeze a reference copy.",
-    "explanation": ""
-   },
-   {
     "ref": "prompts",
     "action": "add",
     "type_id": "prompt_dataset",
@@ -1408,16 +1345,22 @@
       "ref": "comb",
       "to_port": "in_judge",
       "from_port": "out_reward"
-     },
-     {
-      "ref": "ref",
-      "to_port": "in_ref",
-      "from_port": "out_ref"
      }
     ],
     "params": {},
     "instruction": "Add the Online DPO Trainer.",
-    "explanation": "Two answers are sampled per prompt and the judge picks the winner on the spot."
+    "explanation": "Two answers are sampled per prompt and the judge picks the winner on the spot.",
+    "slots": {
+     "ref": {
+      "type_id": "reference_model",
+      "params": {}
+     }
+    }
+   },
+   {
+    "action": "note",
+    "instruction": "The Online DPO Trainer box already holds its frozen reference copy. Click ▸ on the trainer to see it.",
+    "explanation": "Inside one training job the trainer loads these from the same starting model, so they are not separate parts."
    },
    {
     "ref": "evp",
@@ -1706,21 +1649,6 @@
     "explanation": "Runs in a sandbox; reward is the share of tests passed."
    },
    {
-    "ref": "ref",
-    "action": "add",
-    "type_id": "reference_model",
-    "connect_from": [
-     {
-      "ref": "base",
-      "to_port": "in_model",
-      "from_port": "out_model"
-     }
-    ],
-    "params": {},
-    "instruction": "Freeze a reference copy.",
-    "explanation": "RLOO in TRL uses beta 0.05 by default, so the reference is loaded."
-   },
-   {
     "ref": "rloo",
     "action": "add",
     "type_id": "rloo_trainer",
@@ -1739,18 +1667,24 @@
       "ref": "tests",
       "to_port": "in_reward",
       "from_port": "out_reward"
-     },
-     {
-      "ref": "ref",
-      "to_port": "in_ref",
-      "from_port": "out_ref"
      }
     ],
     "params": {
      "num_generations": 4
     },
     "instruction": "Add the RLOO Trainer.",
-    "explanation": "Each answer's baseline is the mean reward of the other 3 answers to the same problem."
+    "explanation": "Each answer's baseline is the mean reward of the other 3 answers to the same problem.",
+    "slots": {
+     "ref": {
+      "type_id": "reference_model",
+      "params": {}
+     }
+    }
+   },
+   {
+    "action": "note",
+    "instruction": "The RLOO Trainer box already holds its frozen reference copy. Click ▸ on the trainer to see it.",
+    "explanation": "Inside one training job the trainer loads these from the same starting model, so they are not separate parts."
    },
    {
     "ref": "evp",
@@ -2045,21 +1979,6 @@
     "explanation": ""
    },
    {
-    "ref": "ref",
-    "action": "add",
-    "type_id": "reference_model",
-    "connect_from": [
-     {
-      "ref": "base",
-      "to_port": "in_model",
-      "from_port": "out_model"
-     }
-    ],
-    "params": {},
-    "instruction": "Freeze a reference copy.",
-    "explanation": ""
-   },
-   {
     "ref": "dpo",
     "action": "add",
     "type_id": "dpo_trainer",
@@ -2073,16 +1992,22 @@
       "ref": "pairs",
       "to_port": "in_pairs",
       "from_port": "out_pairs"
-     },
-     {
-      "ref": "ref",
-      "to_port": "in_ref",
-      "from_port": "out_ref"
      }
     ],
     "params": {},
     "instruction": "Train with DPO.",
-    "explanation": "Then sample again from the new policy and repeat."
+    "explanation": "Then sample again from the new policy and repeat.",
+    "slots": {
+     "ref": {
+      "type_id": "reference_model",
+      "params": {}
+     }
+    }
+   },
+   {
+    "action": "note",
+    "instruction": "The DPO Trainer box already holds its frozen reference copy. Click ▸ on the trainer to see it.",
+    "explanation": "Inside one training job the trainer loads these from the same starting model, so they are not separate parts."
    },
    {
     "ref": "evp",

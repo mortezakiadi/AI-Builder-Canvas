@@ -117,7 +117,7 @@ def lesson(what, when, math="", pitfalls=(), papers=()):
 COMPONENTS: list[dict] = []
 
 
-def comp(id, name, group, desc, ports, stage, params=(), related=(), teach=None, method=None, glyph="gear"):
+def comp(id, name, group, desc, ports, stage, params=(), related=(), teach=None, method=None, glyph="gear", internal=False):
     c = {
         "id": id, "display_name": name, "category": group, "description": desc,
         "icon": f"icons/{id}.svg", "ports": ports, "related": list(related),
@@ -127,6 +127,8 @@ def comp(id, name, group, desc, ports, stage, params=(), related=(), teach=None,
         c["teach"] = teach
     if method:
         c["method"] = method
+    if internal:
+        c["internal"] = True  # lives only inside a trainer box, never in the palette
     COMPONENTS.append(c)
     return c
 
@@ -386,7 +388,10 @@ comp("constitution", "Constitution / Principles", R,
 comp("rollout_engine", "Rollout Engine (vLLM / SGLang)", S,
      "Generates completions from the current policy. Online trainers can run this internally; drop it when you need rollouts outside a trainer.",
      [pin("model", "model", True), pin("prompts", "prompts", True), pout("rollouts", "rollouts")], "rollout",
-     [choice("engine", "Engine", "vLLM", ["vLLM", "SGLang", "HF generate"]), integer("n", "Samples per prompt", 4, 1, 256),
+     [choice("engine", "Engine", "vLLM", ["vLLM", "SGLang", "HF generate"]),
+      choice("vllm_mode", "vLLM mode", "colocate", ["colocate", "server"], "colocate: vLLM shares the training GPUs. server: a separate vLLM server.", "trl", "vllm_mode"),
+      num("gpu_memory_utilization", "GPU memory share for vLLM (colocate)", 0.3, 0.05, 0.95, src="trl", trl="vllm_gpu_memory_utilization"),
+      integer("n", "Samples per prompt", 4, 1, 256),
       num("temperature", "Temperature", 1.0, 0, 2, [0.7, 1.2]), num("top_p", "Top-p", 1.0, 0.01, 1), integer("max_new_tokens", "Max new tokens", 512, 1, 65536)],
      ["best_of_n", "rejection_sampler", "pair_builder"], glyph="dice")
 
@@ -670,6 +675,76 @@ comp("serve_policy", "Serve Policy (vLLM / SGLang)", X,
      "Deploys the trained policy behind an API.", [pin("model", "model", True), pout("metrics", "metric")], "deploy",
      [choice("engine", "Engine", "vLLM", ["vLLM", "SGLang"]), integer("replicas", "Replicas", 1, 1, 1000)], ["model_registry_rl"], glyph="rocket")
 
+
+# ---------------------------------------------------------------------------
+# Parts that live only inside a trainer box
+# ---------------------------------------------------------------------------
+comp("policy_slot", "Policy (trainable copy)", M,
+     "The copy of the starting model that this trainer loads and updates. Its weights change at every step.",
+     [], "optimize", [], ["base_model"], glyph="brain", internal=True)
+comp("ref_precomputed", "Precomputed reference log-probs", M,
+     "Runs the frozen reference once over the whole dataset before training and stores its log-probabilities, so the reference model is not kept in GPU memory during training.",
+     [], "optimize", [], ["reference_model"], glyph="lock", internal=True)
+comp("ref_checkpoint", "Reference from another checkpoint", M,
+     "Uses a different saved model as the frozen reference, instead of a copy of the policy's starting point.",
+     [], "optimize", [text("model_id", "Reference model id", "path or model id of the reference")], ["reference_model"], glyph="lock", internal=True)
+comp("ref_refreshed", "Refreshed reference (TR-DPO)", M,
+     "A reference that is moved part of the way toward the current policy every few hundred steps, so the KL or DPO term measures distance from a recent point instead of the start.",
+     [], "optimize",
+     [integer("sync_steps", "Refresh every N steps", 512, 1, 100000, src="trl", trl="ref_model_sync_steps"),
+      num("mixup_alpha", "Mix alpha (share of the current policy)", 0.6, 0, 1, src="trl", trl="ref_model_mixup_alpha")],
+     ["reference_model"], glyph="lock", internal=True)
+
+# ---------------------------------------------------------------------------
+# Trainer boxes: what one training job holds in memory.
+#   role: trainable (weights change), frozen (never change), synced (gets a copy of the policy's weights)
+#   allowed: what the user may swap into the slot
+#   active_when: the slot is used only when a trainer setting says so
+#   relations: lines drawn inside the box
+#   port_slots: an input port that the box already satisfies; a part wired into
+#               that port from outside replaces the slot
+# ---------------------------------------------------------------------------
+_POLICY = {"ref": "policy", "type_id": "policy_slot", "role": "trainable", "allowed": ["policy_slot"],
+           "why": "Loaded from the model input. This is the copy that learns."}
+_ROLLOUT = {"ref": "rollout", "type_id": "rollout_engine", "role": "synced", "allowed": ["rollout_engine"],
+            "params": {"engine": "HF generate"}, "show": ["engine", "vllm_mode", "gpu_memory_utilization"],
+            "why": "Writes the answers that get scored. After every update it receives the policy's new weights."}
+_REF_ALL = ["reference_model", "ref_precomputed", "ref_checkpoint", "ref_refreshed"]
+
+
+def _ref(allowed, active_when=None):
+    r = {"ref": "ref", "type_id": "reference_model", "role": "frozen", "allowed": allowed,
+         "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it."}
+    if active_when:
+        r["active_when"] = active_when
+    return r
+
+
+_REL_COPY = {"from": "policy", "to": "ref", "kind": "copy", "label": "frozen copy at the start"}
+_REL_SYNC = {"from": "policy", "to": "rollout", "kind": "sync", "label": "weights copied after each update"}
+BETA_ON = {"param": "beta", "op": ">", "value": 0}
+
+TRAINER_BOXES = {
+    "ppo_trainer": {"children": [_POLICY, _ref(["reference_model"]),
+                                 {"ref": "critic", "type_id": "value_model", "role": "trainable", "allowed": ["value_model"], "show": ["init_from"],
+                                  "why": "Predicts the reward still to come at each token. Trained alongside the policy."},
+                                 _ROLLOUT],
+                    "relations": [_REL_COPY, _REL_SYNC, {"from": "policy", "to": "critic", "kind": "init", "label": "trained alongside"}],
+                    "port_slots": {"in_ref": "ref", "in_critic": "critic"}},
+    "grpo_trainer": {"children": [_POLICY, _ref(["reference_model", "ref_refreshed"], BETA_ON), _ROLLOUT],
+                     "relations": [_REL_COPY, _REL_SYNC], "port_slots": {"in_ref": "ref"}},
+    "rloo_trainer": {"children": [_POLICY, _ref(["reference_model"], BETA_ON), _ROLLOUT],
+                     "relations": [_REL_COPY, _REL_SYNC], "port_slots": {"in_ref": "ref"}},
+    "reinforce_pp_trainer": {"children": [_POLICY, _ref(["reference_model"]), _ROLLOUT],
+                             "relations": [_REL_COPY, _REL_SYNC], "port_slots": {"in_ref": "ref"}},
+    "online_dpo_trainer": {"children": [_POLICY, _ref(["reference_model", "ref_checkpoint"]), _ROLLOUT],
+                           "relations": [_REL_COPY, _REL_SYNC], "port_slots": {"in_ref": "ref"}},
+    "dpo_trainer": {"children": [_POLICY, _ref(_REF_ALL)], "relations": [_REL_COPY], "port_slots": {"in_ref": "ref"}},
+    "ipo_trainer": {"children": [_POLICY, _ref(_REF_ALL)], "relations": [_REL_COPY], "port_slots": {"in_ref": "ref"}},
+    "kto_trainer": {"children": [_POLICY, _ref(_REF_ALL)], "relations": [_REL_COPY], "port_slots": {"in_ref": "ref"}},
+}
+for _cid in TRAINER_BOXES:
+    next(c for c in COMPONENTS if c["id"] == _cid)["is_container"] = True
 
 # ---------------------------------------------------------------------------
 # Frameworks: which trainer methods each one runs (from each project's docs,

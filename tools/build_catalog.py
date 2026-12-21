@@ -82,6 +82,61 @@ def fail(msg):
     sys.exit(1)
 
 
+def absorb_into_boxes(sc, ref_type, edges, steps_out, by_id, allow):
+    """A reference or critic made from the same model the trainer starts from, and
+    a vLLM add-on, already live inside the trainer's box. Remove them as separate
+    parts, record the slot settings on the trainer, and turn their guided steps
+    into notes that point at the box."""
+    src_of = lambda ref, port: next((e["from"] for e in edges if e["to"] == ref and e["to_port"] == port), None)
+    absorbed, slots, notes, owner = set(), {}, {}, {}
+    for e in list(edges):
+        t = e["to"]
+        box = rc.TRAINER_BOXES.get(ref_type.get(t))
+        if not box:
+            continue
+        s, stype = e["from"], ref_type[e["from"]]
+        slot = box["port_slots"].get(e["to_port"])
+        if slot and stype in ("reference_model", "value_model") and src_of(s, "in_model") == src_of(t, "in_model") \
+                and all(x["to"] == t for x in edges if x["from"] == s):
+            absorbed.add(s); owner[s] = t
+            slots.setdefault(t, {})[slot] = {"type_id": stype, "params": next(st for st in sc["steps"] if st.get("ref") == s)["params"]}
+            what = "frozen reference copy" if stype == "reference_model" else "critic (value model)"
+            notes[s] = (f"The {by_id[ref_type[t]]['display_name']} box already holds its {what}. Click ▸ on the trainer to see it.",
+                        "Inside one training job the trainer loads these from the same starting model, so they are not separate parts.")
+        if stype == "vllm_colocate" and e["to_port"] == "in_addons" and "rollout" in {c["ref"] for c in box["children"]}:
+            absorbed.add(s); owner[s] = t
+            st = next(x for x in sc["steps"] if x.get("ref") == s)
+            gpu = src_of(s, "in_compute")
+            slots.setdefault(t, {})["rollout"] = {"type_id": "rollout_engine", "params": {"engine": "vLLM", "vllm_mode": st["params"].get("mode", "colocate"),
+                                                                                           **({"gpu_memory_utilization": st["params"]["gpu_memory_utilization"]} if "gpu_memory_utilization" in st["params"] else {})}}
+            notes[s] = (f"Set the {by_id[ref_type[t]]['display_name']} box's rollout engine to vLLM (colocate). Click ▸ on the trainer to see it.",
+                        "Generation is most of the time in GRPO; vLLM makes it several times faster.")
+            if gpu:  # the GPUs now plug straight into the trainer
+                edges.append({"from": gpu, "from_port": "out_compute", "to": t, "to_port": "in_addons"})
+                steps_out.append({"action": "connect", "from": gpu, "to": t, "from_port": "out_compute", "to_port": "in_addons",
+                                  "instruction": f"Connect {by_id[ref_type[gpu]]['display_name']} to {by_id[ref_type[t]]['display_name']}.",
+                                  "explanation": "Plugged into the trainer's add-ons port."})
+    if not absorbed:
+        return
+    edges[:] = [e for e in edges if e["from"] not in absorbed and e["to"] not in absorbed]
+    out = []
+    for st in steps_out:
+        if st.get("action") == "add" and st["ref"] in absorbed:
+            continue
+        if st.get("action") == "connect" and (st["from"] in absorbed or st["to"] in absorbed):
+            continue
+        if st.get("action") == "add":
+            st["connect_from"] = [c for c in st["connect_from"] if c["ref"] not in absorbed]
+        out.append(st)
+        if st.get("action") == "add" and st["ref"] in slots:
+            st["slots"] = slots[st["ref"]]
+            for r in sorted(absorbed):
+                if owner[r] == st["ref"]:
+                    out.append({"action": "note", "instruction": notes[r][0], "explanation": notes[r][1]})
+    steps_out[:] = out
+    sc["_absorbed"], sc["_slots"] = absorbed, slots
+
+
 def build_lessons(by_id, patterns):
     """Resolve each lesson's pieces and add where the part sits in the scenarios."""
     out = {}
@@ -113,8 +168,20 @@ def build_lessons(by_id, patterns):
             a, b = types[e["from"]], types[e["to"]]
             feeds[a][(b, e["to_port"])] += 1
             fed_by[b][(a, e["to_port"])] += 1
+    inside = defaultdict(list)  # part -> trainers whose box can hold it
+    for tid, box in rc.TRAINER_BOXES.items():
+        for ch in box["children"]:
+            for t in ch["allowed"]:
+                inside[t].append(tid)
     for cid in [c["id"] for c in rc.COMPONENTS]:
         lesson = out.setdefault(cid, {"parts": {}, "order": []})
+        if cid in rc.TRAINER_BOXES:
+            box = rc.TRAINER_BOXES[cid]
+            lesson["box"] = [{"ref": ch["ref"], "type_id": ch["type_id"], "role": ch["role"], "why": ch["why"],
+                              "allowed": ch["allowed"], "active_when": ch.get("active_when"),
+                              "relation": next((r["label"] for r in box["relations"] if r["to"] == ch["ref"]), None)} for ch in box["children"]]
+        if inside.get(cid):
+            lesson["inside_of"] = sorted(set(inside[cid]))
         lesson["where"] = {
             "group": by_id[cid]["category"],
             "after": [{"id": a, "port": port, "n": n} for (a, port), n in sorted(fed_by[cid].items(), key=lambda kv: -kv[1])],
@@ -177,6 +244,21 @@ def main():
 
     # containers / composites / paths from the base, minus removed items
     containers = {k: v for k, v in load("containers.json").items() if k not in REMOVED}
+    for tid, box in rc.TRAINER_BOXES.items():
+        for ch in box["children"]:
+            for t in ch["allowed"]:
+                if t not in by_id:
+                    fail(f"box {tid}: slot {ch['ref']} allows unknown {t}")
+            for k in ch.get("params", {}):
+                if k not in {p["key"] for p in by_id[ch["type_id"]]["params"]}:
+                    fail(f"box {tid}: {ch['type_id']} has no param {k}")
+        for port in box["port_slots"]:
+            if port not in {p["name"] for p in by_id[tid]["ports"]}:
+                fail(f"box {tid}: no port {port}")
+        containers[tid] = {"display_name": by_id[tid]["display_name"], "rl": True,
+                           "children": [{**ch, "dx": 0, "dy": i * 40} for i, ch in enumerate(box["children"])],
+                           "edges": [], "relations": box["relations"], "port_slots": box["port_slots"],
+                           "slots": [{"name": ch["ref"], "allowed_types": ch["allowed"]} for ch in box["children"] if len(ch["allowed"]) > 1]}
     base_composites = {k: v for k, v in load("composites.json").items()
                        if not ({n["type_id"] for n in v["nodes"]} & REMOVED)}
     base_paths = [p for p in load("guided_paths.json") if not ({s.get("type_id") for s in p["steps"]} & REMOVED)]
@@ -234,12 +316,14 @@ def main():
                               "instruction": f"Connect {by_id[ref_type[src]]['display_name']} to {by_id[ref_type[dst]]['display_name']}.",
                               "explanation": "Plugged into the trainer's add-ons port."})
 
+        absorb_into_boxes(sc, ref_type, edges, steps_out, by_id, allow)
+
         # layout: column = longest path depth, rows stacked per column
         depth = {}
         preds = defaultdict(list)
         for e in edges:
             preds[e["to"]].append(e["from"])
-        order = [st["ref"] for st in sc["steps"] if not st.get("note")]
+        order = [st["ref"] for st in sc["steps"] if not st.get("note") and st["ref"] not in sc.get("_absorbed", set())]
         for r in order:
             depth[r] = 0
         for _ in range(len(order)):
@@ -249,10 +333,11 @@ def main():
         rows = defaultdict(int)
         nodes = []
         for st in sc["steps"]:
-            if st.get("note"):
+            if st.get("note") or st["ref"] in sc.get("_absorbed", set()):
                 continue
             col = depth[st["ref"]]
-            nodes.append({"ref": st["ref"], "type_id": st["type_id"], "dx": col * 230, "dy": rows[col] * 92, "params": st["params"]})
+            nodes.append({"ref": st["ref"], "type_id": st["type_id"], "dx": col * 230, "dy": rows[col] * 92, "params": st["params"],
+                          **({"slots": sc["_slots"][st["ref"]]} if st["ref"] in sc.get("_slots", {}) else {})})
             rows[col] += 1
         pid = "pattern_" + sc["id"]
         patterns[pid] = {"display_name": sc["title"], "scenario": sc["id"], "nodes": nodes, "edges": edges}

@@ -174,20 +174,6 @@
     "params": {}
    },
    {
-    "ref": "ref",
-    "type_id": "reference_model",
-    "dx": 460,
-    "dy": 92,
-    "params": {}
-   },
-   {
-    "ref": "critic",
-    "type_id": "value_model",
-    "dx": 460,
-    "dy": 184,
-    "params": {}
-   },
-   {
     "ref": "prompts",
     "type_id": "prompt_dataset",
     "dx": 0,
@@ -201,7 +187,17 @@
     "type_id": "ppo_trainer",
     "dx": 920,
     "dy": 0,
-    "params": {}
+    "params": {},
+    "slots": {
+     "ref": {
+      "type_id": "reference_model",
+      "params": {}
+     },
+     "critic": {
+      "type_id": "value_model",
+      "params": {}
+     }
+    }
    },
    {
     "ref": "evp",
@@ -273,18 +269,6 @@
    {
     "from": "sft",
     "from_port": "out_model",
-    "to": "ref",
-    "to_port": "in_model"
-   },
-   {
-    "from": "sft",
-    "from_port": "out_model",
-    "to": "critic",
-    "to_port": "in_model"
-   },
-   {
-    "from": "sft",
-    "from_port": "out_model",
     "to": "ppo",
     "to_port": "in_model"
    },
@@ -299,18 +283,6 @@
     "from_port": "out_reward",
     "to": "ppo",
     "to_port": "in_reward"
-   },
-   {
-    "from": "ref",
-    "from_port": "out_ref",
-    "to": "ppo",
-    "to_port": "in_ref"
-   },
-   {
-    "from": "critic",
-    "from_port": "out_critic",
-    "to": "ppo",
-    "to_port": "in_critic"
    },
    {
     "from": "ppo",
@@ -376,13 +348,6 @@
     "params": {}
    },
    {
-    "ref": "ref",
-    "type_id": "reference_model",
-    "dx": 460,
-    "dy": 0,
-    "params": {}
-   },
-   {
     "ref": "pairs",
     "type_id": "preference_dataset",
     "dx": 0,
@@ -392,9 +357,15 @@
    {
     "ref": "dpo",
     "type_id": "dpo_trainer",
-    "dx": 690,
+    "dx": 460,
     "dy": 0,
-    "params": {}
+    "params": {},
+    "slots": {
+     "ref": {
+      "type_id": "reference_model",
+      "params": {}
+     }
+    }
    },
    {
     "ref": "anchor",
@@ -415,7 +386,7 @@
    {
     "ref": "win",
     "type_id": "win_rate_eval",
-    "dx": 920,
+    "dx": 690,
     "dy": 0,
     "params": {}
    },
@@ -446,12 +417,6 @@
    {
     "from": "sft",
     "from_port": "out_model",
-    "to": "ref",
-    "to_port": "in_model"
-   },
-   {
-    "from": "sft",
-    "from_port": "out_model",
     "to": "dpo",
     "to_port": "in_model"
    },
@@ -460,12 +425,6 @@
     "from_port": "out_pairs",
     "to": "dpo",
     "to_port": "in_pairs"
-   },
-   {
-    "from": "ref",
-    "from_port": "out_ref",
-    "to": "dpo",
-    "to_port": "in_ref"
    },
    {
     "from": "dpo",
@@ -547,6 +506,15 @@
     "params": {
      "num_generations": 8,
      "beta": 0.0
+    },
+    "slots": {
+     "rollout": {
+      "type_id": "rollout_engine",
+      "params": {
+       "engine": "vLLM",
+       "vllm_mode": "colocate"
+      }
+     }
     }
    },
    {
@@ -561,13 +529,6 @@
     "type_id": "gpu_pool",
     "dx": 0,
     "dy": 460,
-    "params": {}
-   },
-   {
-    "ref": "vllm",
-    "type_id": "vllm_colocate",
-    "dx": 230,
-    "dy": 184,
     "params": {}
    },
    {
@@ -646,12 +607,6 @@
     "to_port": "in_reward"
    },
    {
-    "from": "gpu",
-    "from_port": "out_compute",
-    "to": "vllm",
-    "to_port": "in_compute"
-   },
-   {
     "from": "grpo",
     "from_port": "out_model",
     "to": "bench",
@@ -688,14 +643,14 @@
     "to_port": "in_addons"
    },
    {
-    "from": "vllm",
-    "from_port": "out_compute",
+    "from": "seeds",
+    "from_port": "out_seeds",
     "to": "grpo",
     "to_port": "in_addons"
    },
    {
-    "from": "seeds",
-    "from_port": "out_seeds",
+    "from": "gpu",
+    "from_port": "out_compute",
     "to": "grpo",
     "to_port": "in_addons"
    }
@@ -713,13 +668,6 @@
     "params": {}
    },
    {
-    "ref": "ref",
-    "type_id": "reference_model",
-    "dx": 230,
-    "dy": 0,
-    "params": {}
-   },
-   {
     "ref": "logs",
     "type_id": "binary_feedback_dataset",
     "dx": 0,
@@ -731,10 +679,16 @@
    {
     "ref": "kto",
     "type_id": "kto_trainer",
-    "dx": 460,
+    "dx": 230,
     "dy": 0,
     "params": {
      "desirable_weight": 2.5
+    },
+    "slots": {
+     "ref": {
+      "type_id": "reference_model",
+      "params": {}
+     }
     }
    },
    {
@@ -747,7 +701,7 @@
    {
     "ref": "win",
     "type_id": "win_rate_eval",
-    "dx": 690,
+    "dx": 460,
     "dy": 0,
     "params": {}
    },
@@ -763,12 +717,6 @@
    {
     "from": "base",
     "from_port": "out_model",
-    "to": "ref",
-    "to_port": "in_model"
-   },
-   {
-    "from": "base",
-    "from_port": "out_model",
     "to": "kto",
     "to_port": "in_model"
    },
@@ -777,12 +725,6 @@
     "from_port": "out_labels",
     "to": "kto",
     "to_port": "in_labels"
-   },
-   {
-    "from": "ref",
-    "from_port": "out_ref",
-    "to": "kto",
-    "to_port": "in_ref"
    },
    {
     "from": "kto",
@@ -954,18 +896,17 @@
     "params": {}
    },
    {
-    "ref": "ref",
-    "type_id": "reference_model",
-    "dx": 230,
-    "dy": 92,
-    "params": {}
-   },
-   {
     "ref": "dpo",
     "type_id": "dpo_trainer",
     "dx": 690,
     "dy": 0,
-    "params": {}
+    "params": {},
+    "slots": {
+     "ref": {
+      "type_id": "reference_model",
+      "params": {}
+     }
+    }
    },
    {
     "ref": "evp",
@@ -1024,12 +965,6 @@
    {
     "from": "base",
     "from_port": "out_model",
-    "to": "ref",
-    "to_port": "in_model"
-   },
-   {
-    "from": "base",
-    "from_port": "out_model",
     "to": "dpo",
     "to_port": "in_model"
    },
@@ -1038,12 +973,6 @@
     "from_port": "out_pairs",
     "to": "dpo",
     "to_port": "in_pairs"
-   },
-   {
-    "from": "ref",
-    "from_port": "out_ref",
-    "to": "dpo",
-    "to_port": "in_ref"
    },
    {
     "from": "dpo",
@@ -1089,13 +1018,6 @@
     "params": {}
    },
    {
-    "ref": "ref",
-    "type_id": "reference_model",
-    "dx": 230,
-    "dy": 0,
-    "params": {}
-   },
-   {
     "ref": "prompts",
     "type_id": "prompt_dataset",
     "dx": 0,
@@ -1120,7 +1042,7 @@
     "ref": "comb",
     "type_id": "reward_combiner",
     "dx": 230,
-    "dy": 92,
+    "dy": 0,
     "params": {}
    },
    {
@@ -1128,7 +1050,13 @@
     "type_id": "online_dpo_trainer",
     "dx": 460,
     "dy": 0,
-    "params": {}
+    "params": {},
+    "slots": {
+     "ref": {
+      "type_id": "reference_model",
+      "params": {}
+     }
+    }
    },
    {
     "ref": "evp",
@@ -1170,12 +1098,6 @@
   ],
   "edges": [
    {
-    "from": "base",
-    "from_port": "out_model",
-    "to": "ref",
-    "to_port": "in_model"
-   },
-   {
     "from": "judge",
     "from_port": "out_reward",
     "to": "comb",
@@ -1204,12 +1126,6 @@
     "from_port": "out_reward",
     "to": "odpo",
     "to_port": "in_judge"
-   },
-   {
-    "from": "ref",
-    "from_port": "out_ref",
-    "to": "odpo",
-    "to_port": "in_ref"
    },
    {
     "from": "odpo",
@@ -1406,19 +1322,18 @@
     "params": {}
    },
    {
-    "ref": "ref",
-    "type_id": "reference_model",
-    "dx": 230,
-    "dy": 0,
-    "params": {}
-   },
-   {
     "ref": "rloo",
     "type_id": "rloo_trainer",
-    "dx": 460,
+    "dx": 230,
     "dy": 0,
     "params": {
      "num_generations": 4
+    },
+    "slots": {
+     "ref": {
+      "type_id": "reference_model",
+      "params": {}
+     }
     }
    },
    {
@@ -1431,7 +1346,7 @@
    {
     "ref": "bench",
     "type_id": "benchmark_eval",
-    "dx": 690,
+    "dx": 460,
     "dy": 0,
     "params": {
      "k": 1
@@ -1440,14 +1355,14 @@
    {
     "ref": "trk",
     "type_id": "experiment_tracker",
-    "dx": 920,
+    "dx": 690,
     "dy": 0,
     "params": {}
    },
    {
     "ref": "mon",
     "type_id": "reward_hacking_monitor",
-    "dx": 1150,
+    "dx": 920,
     "dy": 0,
     "params": {}
    },
@@ -1460,12 +1375,6 @@
    }
   ],
   "edges": [
-   {
-    "from": "base",
-    "from_port": "out_model",
-    "to": "ref",
-    "to_port": "in_model"
-   },
    {
     "from": "base",
     "from_port": "out_model",
@@ -1483,12 +1392,6 @@
     "from_port": "out_reward",
     "to": "rloo",
     "to_port": "in_reward"
-   },
-   {
-    "from": "ref",
-    "from_port": "out_ref",
-    "to": "rloo",
-    "to_port": "in_ref"
    },
    {
     "from": "rloo",
@@ -1670,18 +1573,17 @@
     "params": {}
    },
    {
-    "ref": "ref",
-    "type_id": "reference_model",
-    "dx": 230,
-    "dy": 92,
-    "params": {}
-   },
-   {
     "ref": "dpo",
     "type_id": "dpo_trainer",
     "dx": 690,
     "dy": 0,
-    "params": {}
+    "params": {},
+    "slots": {
+     "ref": {
+      "type_id": "reference_model",
+      "params": {}
+     }
+    }
    },
    {
     "ref": "evp",
@@ -1733,12 +1635,6 @@
    {
     "from": "base",
     "from_port": "out_model",
-    "to": "ref",
-    "to_port": "in_model"
-   },
-   {
-    "from": "base",
-    "from_port": "out_model",
     "to": "dpo",
     "to_port": "in_model"
    },
@@ -1747,12 +1643,6 @@
     "from_port": "out_pairs",
     "to": "dpo",
     "to_port": "in_pairs"
-   },
-   {
-    "from": "ref",
-    "from_port": "out_ref",
-    "to": "dpo",
-    "to_port": "in_ref"
    },
    {
     "from": "dpo",

@@ -21,11 +21,11 @@
 
   async function loadData() {
     const get = (f) => fetch(`data/${f}`, { cache: "no-store" }).then(r => r.json());
-    const [components, compat, rules, frameworks, stages, sc, gp, wz, ls, pg] = await Promise.all([
+    const [components, compat, rules, frameworks, stages, sc, gp, wz, ls, pg, cont] = await Promise.all([
       get("components.json"), get("compatibility.json"), get("must_have_rules.json"), get("frameworks.json"),
-      get("stages.json"), get("scenarios.json"), get("guided_paths.json"), get("wizard.json"), get("lessons.json"), get("palette_groups.json")]);
+      get("stages.json"), get("scenarios.json"), get("guided_paths.json"), get("wizard.json"), get("lessons.json"), get("palette_groups.json"), get("containers.json")]);
     lessons = ls; groups = pg;
-    cat = { components: Object.fromEntries(components.map(c => [c.id, c])), allow: compat.allow, rules, frameworks, stages };
+    cat = { components: Object.fromEntries(components.map(c => [c.id, c])), allow: compat.allow, rules, frameworks, stages, containers: cont };
     scenarios = sc; paths = gp; wizard = wz;
   }
 
@@ -234,6 +234,11 @@
       ${chips ? `${sec(++n, "Each piece, one at a time", "#a78bfa")}<div class="piece-chips">${chips}</div><div class="piece-box" id="piece-box"></div>` : ""}
       ${L.example ? `${sec(++n, "Worked example", "#34d399")}<p>${RLLesson.renderWords(L.example, parts)}</p>` : ""}
       ${L.note ? `<p class="dim">${esc(L.note)}</p>` : ""}
+      ${(L.box || []).length ? `${sec(++n, "What's inside the box", "#22d3ee")}<p>One training job of this trainer holds these models in GPU memory at the same time. Click ▸ on the trainer to open its box.</p>
+        <div class="box-list">${L.box.map(b => `<div class="box-item"><img src="icons/${b.type_id}.svg" alt=""><div><b>${esc(nameOf(b.type_id))}</b> <span class="role ${b.role}">${{ trainable: "trainable", frozen: "🔒 frozen", synced: "⟳ synced" }[b.role]}</span>
+          ${b.relation ? `<span class="dim"> · ${esc(b.relation)}</span>` : ""}<div class="dim">${esc(b.why)}${b.active_when ? ` Loaded only when ${esc(b.active_when.param)} ${esc(b.active_when.op)} ${esc(b.active_when.value)}.` : ""}</div>
+          ${b.allowed.length > 1 ? `<div class="dim">Can be swapped for: ${b.allowed.filter(a => a !== b.type_id).map(a => esc(nameOf(a))).join(", ")}.</div>` : ""}</div></div>`).join("")}</div>` : ""}
+      ${(L.inside_of || []).length ? `${sec(++n, "Lives inside a trainer box", "#22d3ee")}<p>This part is usually not a separate icon. It sits inside the box of: ${L.inside_of.map(id => `<b>${esc(nameOf(id))}</b>`).join(", ")}. Open a trainer's box (▸) to see or swap it.</p>` : ""}
       ${sec(++n, "Where it sits in a pipeline", "#f472b6")}${flow}${whereText}
       ${t.when ? `<p><b>Use it when:</b> ${esc(t.when)}</p>` : ""}
       ${usedIn.length ? `<p><b>Used in scenarios:</b> ${usedIn.map(s => `<a href="#" data-sc="${s.id}">${esc(s.title)}</a>`).join(", ")}</p>` : ""}

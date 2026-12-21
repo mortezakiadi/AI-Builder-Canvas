@@ -14,7 +14,7 @@ const comps = load("components.json");
 const cat = {
   components: Object.fromEntries(comps.map(c => [c.id, c])),
   allow: load("compatibility.json").allow, rules: load("must_have_rules.json"),
-  frameworks: load("frameworks.json"), stages: load("stages.json"),
+  frameworks: load("frameworks.json"), stages: load("stages.json"), containers: load("containers.json"),
 };
 const composites = load("composites.json");
 const scenarios = load("scenarios.json");
@@ -22,15 +22,22 @@ const paths = load("guided_paths.json");
 
 // Build a design graph the way the editor does when a pattern is dropped.
 let seq = 1;
-function nodeOf(type_id, params = {}) {
-  const ct = cat.components[type_id];
-  const p = {}; (ct.params || []).forEach(x => { p[x.key] = x.default; });
-  return { id: "n" + seq++, type_id, x: 0, y: 0, params: { ...p, ...params } };
+const defaultsOf = (tid, extra) => { const p = {}; (cat.components[tid].params || []).forEach(x => { p[x.key] = x.default; }); return { ...p, ...(extra || {}) }; };
+// Same as the editor: a trainer with a box gets its slots filled with the ready-made parts.
+function nodeOf(type_id, params = {}, slotOverrides = {}) {
+  const n = { id: "n" + seq++, type_id, x: 0, y: 0, params: defaultsOf(type_id, params) };
+  const spec = cat.containers[type_id];
+  if (spec && spec.rl) {
+    n.container = { rl: true, expanded: false, slots: {}, params: {} };
+    spec.children.forEach(ch => { n.container.slots[ch.ref] = ch.type_id; n.container.params[ch.ref] = defaultsOf(ch.type_id, ch.params); });
+    Object.entries(slotOverrides).forEach(([ref, s]) => { n.container.slots[ref] = s.type_id; n.container.params[ref] = defaultsOf(s.type_id, { ...((spec.children.find(c => c.ref === ref) || {}).params || {}), ...(s.params || {}) }); });
+  }
+  return n;
 }
 function fromPattern(pid) {
   const sp = composites[pid];
   const ref = {}, nodes = [], edges = [];
-  sp.nodes.forEach(n => { const nd = nodeOf(n.type_id, n.params || {}); ref[n.ref] = nd.id; nodes.push(nd); });
+  sp.nodes.forEach(n => { const nd = nodeOf(n.type_id, n.params || {}, n.slots || {}); ref[n.ref] = nd.id; nodes.push(nd); });
   sp.edges.forEach(e => edges.push({ id: "e" + seq++, source: { node: ref[e.from], port: e.from_port }, target: { node: ref[e.to], port: e.to_port } }));
   return { name: sp.display_name, nodes, edges };
 }
@@ -79,14 +86,41 @@ test("GRPO with group size 1 is an error", () => {
   assert.ok(A.validate(graph, cat).issues.some(i => i.rule_id === "group_size" && i.severity === "error"));
 });
 
-test("GRPO needs a reference model only when beta > 0", () => {
+test("the GRPO box loads its frozen reference only when beta > 0", () => {
   const graph = fromPattern("pattern_grpo_rlvr");
   const t = graph.nodes.find(n => n.type_id === "grpo_trainer");
-  assert.equal(A.missingInputsOf(graph, cat).length, 0);
+  const ref = () => A.boxSlots(graph, cat, t).find(s => s.ref === "ref");
+  assert.equal(ref().active, false);
   t.params.beta = 0.04;
-  const miss = A.missingInputsOf(graph, cat);
-  assert.equal(miss.length, 1);
-  assert.equal(miss[0].port.name, "in_ref");
+  assert.equal(ref().active, true);
+  assert.equal(A.missingInputsOf(graph, cat).length, 0, "the box satisfies the reference input");
+  // a bare GRPO node without its box still asks for a reference when beta > 0
+  const bare = { ...nodeOf("grpo_trainer", { beta: 0.04 }) }; delete bare.container;
+  assert.ok(A.missingInputsOf(g([bare], []), cat).some(m => m.port.name === "in_ref"));
+});
+
+test("trainer boxes replace the separate reference, critic and vLLM parts in the scenarios", () => {
+  const ppo = composites.pattern_classic_rlhf_ppo, grpo = composites.pattern_grpo_rlvr;
+  assert.ok(!ppo.nodes.some(n => ["reference_model", "value_model"].includes(n.type_id)));
+  assert.deepEqual(Object.keys(ppo.nodes.find(n => n.type_id === "ppo_trainer").slots).sort(), ["critic", "ref"]);
+  assert.ok(!grpo.nodes.some(n => n.type_id === "vllm_colocate"));
+  assert.equal(grpo.nodes.find(n => n.type_id === "grpo_trainer").slots.rollout.params.engine, "vLLM");
+  // the memory estimate still counts what is inside the PPO box
+  const graph = fromPattern("pattern_classic_rlhf_ppo");
+  const gpu = nodeOf("gpu_pool", { gpu: "L4 24GB", count: 1 }); graph.nodes.push(gpu);
+  const w = A.validate(graph, cat).issues.find(i => i.rule_id === "memory_estimate" && /^PPO/.test(i.message));
+  assert.ok(w && /reference/.test(w.message) && /critic/.test(w.message), w && w.message);
+});
+
+test("swapping the reference slot changes the export", () => {
+  const graph = fromPattern("pattern_sft_then_dpo");
+  const dpo = graph.nodes.find(n => n.type_id === "dpo_trainer");
+  dpo.container.slots.ref = "ref_precomputed";
+  assert.match(R.trlScript(R.build(graph, cat)), /precompute_ref_log_probs=True/);
+  dpo.container.slots.ref = "ref_refreshed"; dpo.container.params.ref = defaultsOf("ref_refreshed");
+  assert.match(R.trlScript(R.build(graph, cat)), /sync_ref_model=True,\n\s+ref_model_sync_steps=512/);
+  dpo.container.slots.ref = "ref_checkpoint"; dpo.container.params.ref = { model_id: "my-org/ref-7b" };
+  assert.match(R.trlScript(R.build(graph, cat)), /DPOTrainer\(model="stage1-sft", ref_model=ref_model_2/);
 });
 
 test("evaluating on training prompts is an error", () => {
@@ -126,7 +160,9 @@ test("a framework that lacks the method is an error", () => {
 test("missing analysis names the component that fills an empty input", () => {
   const graph = g([nodeOf("ppo_trainer")], []);
   const refs = A.analyzeMissing(graph, cat).items.map(i => i.ref);
-  for (const r of ["base_model", "prompt_dataset", "reward_trainer", "reference_model", "value_model"]) assert.ok(refs.includes(r), `expected ${r} in ${refs}`);
+  for (const r of ["base_model", "prompt_dataset", "reward_trainer"]) assert.ok(refs.includes(r), `expected ${r} in ${refs}`);
+  // the PPO box already holds its reference and critic, so they are not asked for
+  for (const r of ["reference_model", "value_model"]) assert.ok(!refs.includes(r), `${r} should come from the box`);
 });
 
 test("suggestions prefer an existing node that can fill the gap", () => {
