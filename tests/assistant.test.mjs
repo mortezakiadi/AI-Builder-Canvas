@@ -190,3 +190,19 @@ test("exported scripts carry the trial-run switches and the metrics callback", (
   assert.match(dpo, /SFTTrainer\(model=rlc_model\("Qwen/);
   assert.match(dpo, /DPOTrainer\(model="stage1-sft"/);
 });
+
+test("every lesson formula renders in KaTeX and every piece is explained", () => {
+  const katex = require("../vendor/katex/katex.min.js");
+  const LS = require("../host/lesson.js");
+  const lessons = load("lessons.json");
+  for (const c of comps.filter(c => !c.general)) assert.ok(lessons[c.id] && lessons[c.id].where, `${c.id} has a lesson`);
+  for (const [id, l] of Object.entries(lessons)) {
+    const html = LS.renderFormula(katex, l);
+    html.forEach(h => assert.doesNotMatch(h, /katex-error/, id));
+    for (const pid of l.order) {
+      assert.ok(l.parts[pid].what || l.parts[pid].name, `${id}.${pid}`);
+      if (l.tex && l.tex.join(" ").includes(`[[${pid}]]`)) assert.ok(html.join("").includes(`fp-${pid}`), `${id}: ${pid} is clickable`);
+    }
+    if (l.tex) assert.ok(l.plain, `${id} has a plain-English reading`);
+  }
+});

@@ -26,6 +26,8 @@ sys.path.insert(0, HERE)
 
 import rl_catalog as rc  # noqa: E402
 import rl_scenarios as rs  # noqa: E402
+import rl_lessons as rlz  # noqa: E402
+import re  # noqa: E402
 
 BASE = os.path.join(HERE, "base")
 OUT = os.path.join(ROOT, "data")
@@ -78,6 +80,48 @@ def write(name, obj):
 def fail(msg):
     print("BUILD FAILED:", msg)
     sys.exit(1)
+
+
+def build_lessons(by_id, patterns):
+    """Resolve each lesson's pieces and add where the part sits in the scenarios."""
+    out = {}
+    marker = re.compile(r"\[\[(\w+)\]\]|\{\{(\w+):")
+    for cid, ls in rlz.L.items():
+        if cid not in by_id:
+            fail(f"lesson for unknown component {cid}")
+        text = " ".join(ls.get("tex", []) + [ls.get("plain", ""), ls.get("example", "")])
+        ids = []
+        for m in marker.finditer(text):
+            pid = m.group(1) or m.group(2)
+            if pid not in ids:
+                ids.append(pid)
+        parts = {}
+        for pid in ids:
+            base = dict(rlz.PIECES.get(pid, {}))
+            base.update(ls.get("parts", {}).get(pid, {}))
+            if "tex" not in base or "color" not in base or "name" not in base:
+                fail(f"lesson {cid}: piece {pid} needs tex, color and name")
+            parts[pid] = base
+        out[cid] = {k: ls[k] for k in ("tex", "plain", "example", "role", "note") if k in ls} | {"parts": parts, "order": ids}
+    # where each RL part sits: what feeds it and what it feeds, across all scenarios
+    feeds, fed_by, used_in = defaultdict(lambda: defaultdict(int)), defaultdict(lambda: defaultdict(int)), defaultdict(set)
+    for pid, p in patterns.items():
+        types = {n["ref"]: n["type_id"] for n in p["nodes"]}
+        for t in types.values():
+            used_in[t].add(p["scenario"])
+        for e in p["edges"]:
+            a, b = types[e["from"]], types[e["to"]]
+            feeds[a][(b, e["to_port"])] += 1
+            fed_by[b][(a, e["to_port"])] += 1
+    for cid in [c["id"] for c in rc.COMPONENTS]:
+        lesson = out.setdefault(cid, {"parts": {}, "order": []})
+        lesson["where"] = {
+            "group": by_id[cid]["category"],
+            "after": [{"id": a, "port": port, "n": n} for (a, port), n in sorted(fed_by[cid].items(), key=lambda kv: -kv[1])],
+            "before": [{"id": b, "port": port, "n": n} for (b, port), n in sorted(feeds[cid].items(), key=lambda kv: -kv[1])],
+            "scenarios": sorted(used_in[cid]),
+        }
+    return out
 
 
 def main():
@@ -244,6 +288,7 @@ def main():
     write("stages.json", rc.STAGES)
     write("scenarios.json", scenarios_out)
     write("wizard.json", rs.WIZARD)
+    write("lessons.json", build_lessons(by_id, patterns))
     print(f"OK: {len(rl_components)} RL components, {len(base_components)} general, {len(patterns)} scenarios/patterns, "
           f"{len(base_composites)} general composites, {len(groups)} palette groups")
 

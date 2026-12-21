@@ -215,7 +215,7 @@
       lb.addEventListener("dragstart", (e) => { e.preventDefault(); e.stopPropagation(); });
       lb.addEventListener("click", (e) => {
         e.stopPropagation(); e.preventDefault();
-        toast(`Preparing a lesson on ${ct.display_name}…`, "ok");
+        toast(`Opening the lesson on ${ct.display_name}.`, "ok");
         post({ type: "request_teach", type_id: ct.id });
       });
     }
@@ -1360,6 +1360,12 @@
     // learning description (Req 20.4 / 4)
     body.appendChild(sectionLabel("About"));
     const d = document.createElement("div"); d.className = "desc"; d.textContent = ct.description || "No description available."; body.appendChild(d);
+    if (!ct.general) {
+      const lb = document.createElement("button"); lb.className = "tb primary"; lb.style = "margin:8px 0;width:100%";
+      lb.textContent = "Open the full lesson (formula, pieces, where it sits)";
+      lb.onclick = () => post({ type: "request_teach", type_id: ct.id });
+      body.appendChild(lb);
+    }
     if (ct.teach) renderLesson(body, ct.teach);
     if (ct.related && ct.related.length) {
       const rel = document.createElement("div"); rel.className = "related";

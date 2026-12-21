@@ -1,0 +1,3648 @@
+{
+ "sft_trainer": {
+  "tex": [
+   "[[L]]_{\\mathrm{SFT}}([[theta]]) = -\\frac{1}{|[[y]]|}[[sum]]_{t=1}^{|[[y]]|} [[log]]\\, [[pi]]\\big([[yt]] \\mid [[x]], [[yprev]]\\big)"
+  ],
+  "plain": "Go through {{yt:the good answer}} one token at a time. For each token, ask {{pi:the model}} how likely it thought that token was, given {{x:the prompt}} and {{yprev:the words so far}}. Take the {{log:log}}, flip the sign, and {{sum:average}} it. Training pushes that number down, which means pushing the probability of every correct token up.",
+  "example": "If the model gives the next correct token probability 0.25, that token adds −log(0.25) = 1.39 to the loss. At probability 0.9 it adds only 0.11.",
+  "role": "Usually the first training stage. It teaches the format and the basic behaviour that later preference or RL stages start from.",
+  "parts": {
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "theta": {
+    "tex": "\\theta",
+    "color": "#fb923c",
+    "name": "The model's weights",
+    "say": "theta: \"THAY-tuh\"",
+    "what": "θ (theta) stands for all the numbers inside the model that training changes."
+   },
+   "y": {
+    "tex": "y",
+    "color": "#cbd5e1",
+    "name": "An answer",
+    "what": "One completion the model wrote (or that is in the dataset) for prompt x."
+   },
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "yt": {
+    "tex": "y_t",
+    "color": "#4ade80",
+    "name": "The t-th token of the good answer",
+    "say": "\"y sub t\"",
+    "what": "One word-piece of the demonstration answer, at position t."
+   },
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "yprev": {
+    "tex": "y_{<t}",
+    "color": "#cbd5e1",
+    "name": "Every token before it",
+    "say": "\"y before t\"",
+    "what": "The part of the answer already written. The model predicts the next token given the prompt and this prefix."
+   }
+  },
+  "order": [
+   "L",
+   "theta",
+   "y",
+   "sum",
+   "log",
+   "pi",
+   "yt",
+   "x",
+   "yprev"
+  ],
+  "where": {
+   "group": "RL · Trainers",
+   "after": [
+    {
+     "id": "base_model",
+     "port": "in_model",
+     "n": 3
+    },
+    {
+     "id": "seed_replicates",
+     "port": "in_addons",
+     "n": 2
+    },
+    {
+     "id": "sft_dataset",
+     "port": "in_demos",
+     "n": 2
+    },
+    {
+     "id": "lora_adapter",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "chat_template",
+     "port": "in_demos",
+     "n": 1
+    },
+    {
+     "id": "rejection_sampler",
+     "port": "in_demos",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "benchmark_eval",
+     "port": "in_model",
+     "n": 2
+    },
+    {
+     "id": "reference_model",
+     "port": "in_model",
+     "n": 2
+    },
+    {
+     "id": "experiment_tracker",
+     "port": "in_metrics",
+     "n": 1
+    },
+    {
+     "id": "reward_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "value_model",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "ppo_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "dpo_trainer",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "classic_rlhf_ppo",
+    "rejection_sampling_ft",
+    "sft_baseline",
+    "sft_then_dpo"
+   ]
+  }
+ },
+ "reward_trainer": {
+  "tex": [
+   "[[L]]_{\\mathrm{RM}} = -[[log]]\\, [[sigma]]\\Big([[rphi]]([[x]], [[yw]]) - [[rphi]]([[x]], [[yl]])\\Big)"
+  ],
+  "plain": "Score {{yw:the chosen answer}} and {{yl:the rejected answer}} with {{rphi:the reward model}}. {{sigma:The sigmoid}} turns the difference of the two scores into the probability that the chosen one wins. Training makes that probability high, so the reward model learns to score answers the way the labellers chose.",
+  "example": "Scores 1.2 (chosen) and 0.3 (rejected): difference 0.9, σ(0.9) = 0.71, loss = −log 0.71 = 0.34. If the scores were reversed the loss would be −log σ(−0.9) = 1.24.",
+  "role": "Classic RLHF stage 2. It comes after SFT (it usually starts from the SFT model) and its scores feed PPO or Best-of-N.",
+  "parts": {
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "sigma": {
+    "tex": "\\sigma",
+    "color": "#f472b6",
+    "name": "The sigmoid function",
+    "say": "sigma: \"SIG-muh\"",
+    "what": "Here σ (sigma) is a squashing function. It turns any number into a value between 0 and 1: big positive numbers become nearly 1, big negative numbers nearly 0, and 0 becomes exactly 0.5. Read σ(z) as \"the probability that the first one wins\"."
+   },
+   "rphi": {
+    "tex": "r_\\phi",
+    "color": "#facc15",
+    "name": "The reward model's score",
+    "say": "r sub phi: phi is \"fye\" (or \"fee\")",
+    "what": "The reward model's output: one number for how good an answer is. φ (phi) stands for the reward model's own weights, which this stage trains."
+   },
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "yw": {
+    "tex": "y_w",
+    "color": "#4ade80",
+    "name": "The chosen answer",
+    "say": "y sub w (w for win)",
+    "what": "The answer people (or a judge) preferred for this prompt."
+   },
+   "yl": {
+    "tex": "y_l",
+    "color": "#f87171",
+    "name": "The rejected answer",
+    "say": "y sub l (l for lose)",
+    "what": "The answer that lost the comparison for this prompt."
+   }
+  },
+  "order": [
+   "L",
+   "log",
+   "sigma",
+   "rphi",
+   "x",
+   "yw",
+   "yl"
+  ],
+  "where": {
+   "group": "RL · Trainers",
+   "after": [
+    {
+     "id": "sft_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "preference_dataset",
+     "port": "in_pairs",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "reward_normalizer",
+     "port": "in_reward",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "classic_rlhf_ppo"
+   ]
+  }
+ },
+ "ppo_trainer": {
+  "tex": [
+   "[[L]]^{\\mathrm{CLIP}}([[theta]]) = -[[E]]_t\\Big[[[min]]\\big([[rho]]_t [[A]]_t,\\; [[clipf]]([[rho]]_t, 1-[[eps]], 1+[[eps]])\\, [[A]]_t\\big)\\Big]",
+   "[[rho]]_t = \\frac{[[pi]](y_t \\mid s_t)}{[[old]](y_t \\mid s_t)}, \\qquad [[r]]_t = [[r]]([[x]],[[y]])\\,\\mathbb{1}[t=T] - [[beta]]\\,[[log]]\\frac{[[pi]](y_t \\mid s_t)}{[[ref]](y_t \\mid s_t)}"
+  ],
+  "plain": "For every token, look at {{A:the advantage}} (was this better or worse than {{V:the critic}} expected?) and at {{rho:how much the update changes that token's probability}}. Move the probability in the direction of the advantage, but {{clipf:stop counting}} once it has moved more than {{eps:ε}}. The {{r:reward}} itself is the reward-model score at the end of the answer, minus {{beta:a penalty}} on every token for drifting from {{ref:the frozen reference}}.",
+  "example": "Advantage +2, ε = 0.2. If the update would make a token 1.5× more likely (ρ = 1.5), the clipped term caps it at 1.2 × 2 = 2.4 instead of 3.0, so the update gets no extra credit for overshooting.",
+  "role": "Classic RLHF stage 3. It needs four models: the policy, the frozen reference, the critic (value model) and the reward model.",
+  "parts": {
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "theta": {
+    "tex": "\\theta",
+    "color": "#fb923c",
+    "name": "The model's weights",
+    "say": "theta: \"THAY-tuh\"",
+    "what": "θ (theta) stands for all the numbers inside the model that training changes."
+   },
+   "E": {
+    "tex": "\\mathbb{E}",
+    "color": "#94a3b8",
+    "name": "Expected value: the average",
+    "say": "\"expected value of\"",
+    "what": "The blackboard-bold E means \"take the average over many examples\". In practice it is the average over the batch."
+   },
+   "min": {
+    "tex": "\\min",
+    "color": "#f472b6",
+    "name": "Minimum",
+    "what": "Take the smaller of the two. Here it makes the update pessimistic: it never takes credit for more change than the clip allows."
+   },
+   "rho": {
+    "tex": "\\rho",
+    "color": "#22d3ee",
+    "name": "The probability ratio",
+    "say": "rho: \"row\"",
+    "what": "ρ (rho) = new probability ÷ old probability for the same token. 1 means unchanged, 1.3 means the update made that token 30% more likely."
+   },
+   "A": {
+    "tex": "\\hat{A}",
+    "color": "#34d399",
+    "name": "The advantage: better or worse than expected?",
+    "say": "\"A hat\"",
+    "what": "A positive advantage means this answer did better than expected, so make it more likely. Negative means worse than expected, so make it less likely. The hat ^ means it is an estimate."
+   },
+   "clipf": {
+    "tex": "\\operatorname{clip}",
+    "color": "#22d3ee",
+    "name": "Clip",
+    "what": "clip(z, a, b) keeps z between a and b: anything below a becomes a, anything above b becomes b."
+   },
+   "eps": {
+    "tex": "\\epsilon",
+    "color": "#22d3ee",
+    "name": "Epsilon: the clip range",
+    "say": "epsilon: \"EP-sih-lon\"",
+    "what": "ε (epsilon) sets how much one update may change any answer's probability. With ε = 0.2, the new probability may be at most 20% higher or lower than the old one before the update stops counting."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "old": {
+    "tex": "\\pi_{\\mathrm{old}}",
+    "color": "#a78bfa",
+    "name": "The policy before this update",
+    "say": "pi sub old: \"pie old\"",
+    "what": "The model's probabilities at the moment the answers were sampled, a few steps ago. It is used to measure how much one update changes the model."
+   },
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "y": {
+    "tex": "y",
+    "color": "#cbd5e1",
+    "name": "An answer",
+    "what": "One completion the model wrote (or that is in the dataset) for prompt x."
+   },
+   "beta": {
+    "tex": "\\beta",
+    "color": "#38bdf8",
+    "name": "KL coefficient (kl_coef in TRL)",
+    "say": "beta: \"BAY-tuh\"",
+    "what": "How much each token pays for drifting away from the reference. TRL's default is 0.05."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "ref": {
+    "tex": "\\pi_{\\mathrm{ref}}",
+    "color": "#a78bfa",
+    "name": "The reference model: a frozen copy of the policy",
+    "say": "pi sub ref: \"pie ref\"",
+    "what": "The same kind of probability as π_θ, but from a copy of the model that was frozen at the start of this stage and never changes. Comparing against it measures how far training has moved the model."
+   },
+   "V": {
+    "tex": "V",
+    "color": "#c084fc",
+    "name": "The value estimate",
+    "what": "The critic's guess of how much reward is still to come from this point in the answer."
+   }
+  },
+  "order": [
+   "L",
+   "theta",
+   "E",
+   "min",
+   "rho",
+   "A",
+   "clipf",
+   "eps",
+   "pi",
+   "old",
+   "r",
+   "x",
+   "y",
+   "beta",
+   "log",
+   "ref",
+   "V"
+  ],
+  "where": {
+   "group": "RL · Trainers",
+   "after": [
+    {
+     "id": "sft_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "prompt_dataset",
+     "port": "in_prompts",
+     "n": 1
+    },
+    {
+     "id": "reward_normalizer",
+     "port": "in_reward",
+     "n": 1
+    },
+    {
+     "id": "reference_model",
+     "port": "in_ref",
+     "n": 1
+    },
+    {
+     "id": "value_model",
+     "port": "in_critic",
+     "n": 1
+    },
+    {
+     "id": "seed_replicates",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "win_rate_eval",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "experiment_tracker",
+     "port": "in_metrics",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "classic_rlhf_ppo"
+   ]
+  }
+ },
+ "grpo_trainer": {
+  "tex": [
+   "[[A]]_i = \\frac{[[r]]_i - \\operatorname{mean}([[r]]_1, \\dots, [[r]]_{[[G]]})}{\\operatorname{std}([[r]]_1, \\dots, [[r]]_{[[G]]})}",
+   "J([[theta]]) = [[E]]\\Big[\\frac{1}{[[G]]}[[sum]]_{i=1}^{[[G]]}\\frac{1}{|o_i|}[[sum]]_{t}[[min]]\\big([[rho]]_{i,t}[[A]]_i,\\; [[clipf]]([[rho]]_{i,t},1-[[eps]],1+[[eps]])[[A]]_i\\big)\\Big] - [[beta]]\\, [[KL]]\\big([[pi]] \\,\\|\\, [[ref]]\\big)"
+  ],
+  "plain": "Sample {{G:G answers}} to the same prompt and score each with {{r:the reward}}. An answer's {{A:advantage}} is how far its reward is above the group's average, in units of the group's spread. Then make above-average answers more likely and below-average ones less likely, with the same {{clipf:clip}} as PPO. There is no critic: the other answers in the group play that role.",
+  "example": "G = 4 answers with rewards 1, 0, 0, 1. Mean 0.5, standard deviation 0.577. Advantages: +0.87, −0.87, −0.87, +0.87. If all four had reward 1, every advantage would be 0 and that prompt would teach nothing.",
+  "role": "Online RL for tasks a program can check (math, code, format). It takes prompts and a reward signal; it generates its own answers.",
+  "note": "TRL's default loss_type 'dapo' averages over all tokens in the batch instead of the 1/|o_i| per answer shown here, which removes a length bias.",
+  "parts": {
+   "A": {
+    "tex": "\\hat{A}",
+    "color": "#34d399",
+    "name": "The advantage: better or worse than expected?",
+    "say": "\"A hat\"",
+    "what": "A positive advantage means this answer did better than expected, so make it more likely. Negative means worse than expected, so make it less likely. The hat ^ means it is an estimate."
+   },
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "G": {
+    "tex": "G",
+    "color": "#fde68a",
+    "name": "Group size",
+    "what": "How many answers are sampled for the same prompt. They are compared with each other."
+   },
+   "theta": {
+    "tex": "\\theta",
+    "color": "#fb923c",
+    "name": "The model's weights",
+    "say": "theta: \"THAY-tuh\"",
+    "what": "θ (theta) stands for all the numbers inside the model that training changes."
+   },
+   "E": {
+    "tex": "\\mathbb{E}",
+    "color": "#94a3b8",
+    "name": "Expected value: the average",
+    "say": "\"expected value of\"",
+    "what": "The blackboard-bold E means \"take the average over many examples\". In practice it is the average over the batch."
+   },
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   },
+   "min": {
+    "tex": "\\min",
+    "color": "#f472b6",
+    "name": "Minimum",
+    "what": "Take the smaller of the two. Here it makes the update pessimistic: it never takes credit for more change than the clip allows."
+   },
+   "rho": {
+    "tex": "\\rho",
+    "color": "#22d3ee",
+    "name": "The probability ratio",
+    "say": "rho: \"row\"",
+    "what": "ρ (rho) = new probability ÷ old probability for the same token. 1 means unchanged, 1.3 means the update made that token 30% more likely."
+   },
+   "clipf": {
+    "tex": "\\operatorname{clip}",
+    "color": "#22d3ee",
+    "name": "Clip",
+    "what": "clip(z, a, b) keeps z between a and b: anything below a becomes a, anything above b becomes b."
+   },
+   "eps": {
+    "tex": "\\epsilon",
+    "color": "#22d3ee",
+    "name": "Epsilon: the clip range",
+    "say": "epsilon: \"EP-sih-lon\"",
+    "what": "ε (epsilon) sets how much one update may change any answer's probability. With ε = 0.2, the new probability may be at most 20% higher or lower than the old one before the update stops counting."
+   },
+   "beta": {
+    "tex": "\\beta",
+    "color": "#38bdf8",
+    "name": "KL coefficient beta",
+    "say": "beta: \"BAY-tuh\"",
+    "what": "How much to penalise drifting from the reference. TRL's default is 0.0, which turns the penalty off and skips loading the reference model."
+   },
+   "KL": {
+    "tex": "D_{\\mathrm{KL}}",
+    "color": "#38bdf8",
+    "name": "KL divergence: how different two models are",
+    "say": "\"K L\", after Kullback and Leibler",
+    "what": "A single number for how differently two models assign probabilities. 0 means identical. It grows as the policy drifts from the reference."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "ref": {
+    "tex": "\\pi_{\\mathrm{ref}}",
+    "color": "#a78bfa",
+    "name": "The reference model: a frozen copy of the policy",
+    "say": "pi sub ref: \"pie ref\"",
+    "what": "The same kind of probability as π_θ, but from a copy of the model that was frozen at the start of this stage and never changes. Comparing against it measures how far training has moved the model."
+   }
+  },
+  "order": [
+   "A",
+   "r",
+   "G",
+   "theta",
+   "E",
+   "sum",
+   "min",
+   "rho",
+   "clipf",
+   "eps",
+   "beta",
+   "KL",
+   "pi",
+   "ref"
+  ],
+  "where": {
+   "group": "RL · Trainers",
+   "after": [
+    {
+     "id": "base_model",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "curriculum_filter",
+     "port": "in_prompts",
+     "n": 1
+    },
+    {
+     "id": "reward_combiner",
+     "port": "in_reward",
+     "n": 1
+    },
+    {
+     "id": "fw_trl",
+     "port": "in_addons",
+     "n": 1
+    },
+    {
+     "id": "vllm_colocate",
+     "port": "in_addons",
+     "n": 1
+    },
+    {
+     "id": "seed_replicates",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "benchmark_eval",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "experiment_tracker",
+     "port": "in_metrics",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "grpo_rlvr"
+   ]
+  }
+ },
+ "rloo_trainer": {
+  "tex": [
+   "[[A]]_i = [[r]]_i - \\frac{1}{k-1}[[sum]]_{j \\neq i}[[r]]_j"
+  ],
+  "plain": "For each answer, the baseline is {{sum:the average reward of the other answers}} to the same prompt, leaving this one out. The {{A:advantage}} is {{r:its reward}} minus that baseline.",
+  "example": "Rewards 1, 0, 0, 1. For answer 1 the others average (0 + 0 + 1) / 3 = 0.33, so its advantage is 1 − 0.33 = +0.67. For answer 2: 0 − 0.67 = −0.67.",
+  "role": "Online RL like GRPO, and it works with as few as 2 samples per prompt.",
+  "parts": {
+   "A": {
+    "tex": "\\hat{A}",
+    "color": "#34d399",
+    "name": "The advantage: better or worse than expected?",
+    "say": "\"A hat\"",
+    "what": "A positive advantage means this answer did better than expected, so make it more likely. Negative means worse than expected, so make it less likely. The hat ^ means it is an estimate."
+   },
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   }
+  },
+  "order": [
+   "A",
+   "r",
+   "sum"
+  ],
+  "where": {
+   "group": "RL · Trainers",
+   "after": [
+    {
+     "id": "base_model",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "prompt_dataset",
+     "port": "in_prompts",
+     "n": 1
+    },
+    {
+     "id": "unit_test_reward",
+     "port": "in_reward",
+     "n": 1
+    },
+    {
+     "id": "reference_model",
+     "port": "in_ref",
+     "n": 1
+    },
+    {
+     "id": "seed_replicates",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "benchmark_eval",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "experiment_tracker",
+     "port": "in_metrics",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "rloo_code"
+   ]
+  }
+ },
+ "reinforce_pp_trainer": {
+  "tex": [
+   "[[A]]_t = [[sum]]_{s \\ge t}\\Big([[r]]_s - [[beta]]\\,[[log]]\\frac{[[pi]](y_s \\mid \\cdot)}{[[ref]](y_s \\mid \\cdot)}\\Big), \\qquad \\tilde{A}_t = \\frac{[[A]]_t - [[mu]]_{\\mathrm{batch}}}{[[std]]_{\\mathrm{batch}}}"
+  ],
+  "plain": "Each token's {{A:advantage}} is {{sum:the reward still to come}} minus {{beta:a per-token penalty}} for drifting from {{ref:the reference}}. Then it is normalised with {{mu:the mean}} and {{std:spread}} of the whole batch, not of one group.",
+  "role": "Critic-free online RL in OpenRLHF and veRL.",
+  "parts": {
+   "A": {
+    "tex": "\\hat{A}",
+    "color": "#34d399",
+    "name": "The advantage: better or worse than expected?",
+    "say": "\"A hat\"",
+    "what": "A positive advantage means this answer did better than expected, so make it more likely. Negative means worse than expected, so make it less likely. The hat ^ means it is an estimate."
+   },
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   },
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "beta": {
+    "tex": "\\beta",
+    "color": "#38bdf8",
+    "name": "Beta: how strongly to stay close to the reference",
+    "say": "beta: \"BAY-tuh\"",
+    "what": "A dial. A bigger β (beta) means \"change the model less, stay near the frozen copy\". A smaller β lets the model move further to fit the data."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "ref": {
+    "tex": "\\pi_{\\mathrm{ref}}",
+    "color": "#a78bfa",
+    "name": "The reference model: a frozen copy of the policy",
+    "say": "pi sub ref: \"pie ref\"",
+    "what": "The same kind of probability as π_θ, but from a copy of the model that was frozen at the start of this stage and never changes. Comparing against it measures how far training has moved the model."
+   },
+   "mu": {
+    "tex": "\\mu",
+    "color": "#94a3b8",
+    "name": "Mu: the mean",
+    "say": "mu: \"myoo\"",
+    "what": "μ (mu) is the average."
+   },
+   "std": {
+    "tex": "\\sigma",
+    "color": "#94a3b8",
+    "name": "Sigma: the standard deviation",
+    "say": "sigma: \"SIG-muh\"",
+    "what": "Here σ (sigma) is the standard deviation: how spread out the numbers are. Small σ means they are all close together."
+   }
+  },
+  "order": [
+   "A",
+   "sum",
+   "r",
+   "beta",
+   "log",
+   "pi",
+   "ref",
+   "mu",
+   "std"
+  ],
+  "where": {
+   "group": "RL · Trainers",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "dpo_trainer": {
+  "tex": [
+   "[[L]]_{\\mathrm{DPO}} = -[[log]]\\,[[sigma]]\\!\\left([[beta]][[log]]\\frac{[[pi]]([[yw]] \\mid [[x]])}{[[ref]]([[yw]] \\mid [[x]])} - [[beta]][[log]]\\frac{[[pi]]([[yl]] \\mid [[x]])}{[[ref]]([[yl]] \\mid [[x]])}\\right)"
+  ],
+  "plain": "For {{yw:the chosen answer}}, measure how much more likely {{pi:the model}} makes it than {{ref:the frozen copy}} does. Do the same for {{yl:the rejected answer}}. Training pushes the first number above the second. {{beta:β}} scales the gap, and {{sigma:the sigmoid}} turns it into a win probability.",
+  "example": "Chosen log-ratio +0.4, rejected −0.6, β = 0.1: σ(0.1 × 1.0) = σ(0.1) = 0.525, loss = −log 0.525 = 0.644. As training widens the gap the loss falls toward 0.",
+  "role": "Offline preference learning. It usually comes after SFT, and the reference is the SFT model.",
+  "parts": {
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "sigma": {
+    "tex": "\\sigma",
+    "color": "#f472b6",
+    "name": "The sigmoid function",
+    "say": "sigma: \"SIG-muh\"",
+    "what": "Here σ (sigma) is a squashing function. It turns any number into a value between 0 and 1: big positive numbers become nearly 1, big negative numbers nearly 0, and 0 becomes exactly 0.5. Read σ(z) as \"the probability that the first one wins\"."
+   },
+   "beta": {
+    "tex": "\\beta",
+    "color": "#38bdf8",
+    "name": "Beta: how strongly to stay close to the reference",
+    "say": "beta: \"BAY-tuh\"",
+    "what": "A dial. A bigger β (beta) means \"change the model less, stay near the frozen copy\". A smaller β lets the model move further to fit the data."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "yw": {
+    "tex": "y_w",
+    "color": "#4ade80",
+    "name": "The chosen answer",
+    "say": "y sub w (w for win)",
+    "what": "The answer people (or a judge) preferred for this prompt."
+   },
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "ref": {
+    "tex": "\\pi_{\\mathrm{ref}}",
+    "color": "#a78bfa",
+    "name": "The reference model: a frozen copy of the policy",
+    "say": "pi sub ref: \"pie ref\"",
+    "what": "The same kind of probability as π_θ, but from a copy of the model that was frozen at the start of this stage and never changes. Comparing against it measures how far training has moved the model."
+   },
+   "yl": {
+    "tex": "y_l",
+    "color": "#f87171",
+    "name": "The rejected answer",
+    "say": "y sub l (l for lose)",
+    "what": "The answer that lost the comparison for this prompt."
+   }
+  },
+  "order": [
+   "L",
+   "log",
+   "sigma",
+   "beta",
+   "pi",
+   "yw",
+   "x",
+   "ref",
+   "yl"
+  ],
+  "where": {
+   "group": "RL · Trainers",
+   "after": [
+    {
+     "id": "reference_model",
+     "port": "in_ref",
+     "n": 3
+    },
+    {
+     "id": "base_model",
+     "port": "in_model",
+     "n": 2
+    },
+    {
+     "id": "seed_replicates",
+     "port": "in_addons",
+     "n": 2
+    },
+    {
+     "id": "sft_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "preference_dataset",
+     "port": "in_pairs",
+     "n": 1
+    },
+    {
+     "id": "nll_anchor",
+     "port": "in_addons",
+     "n": 1
+    },
+    {
+     "id": "ablation_sweep",
+     "port": "in_addons",
+     "n": 1
+    },
+    {
+     "id": "ai_labeler",
+     "port": "in_pairs",
+     "n": 1
+    },
+    {
+     "id": "pair_builder",
+     "port": "in_pairs",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "win_rate_eval",
+     "port": "in_model",
+     "n": 3
+    },
+    {
+     "id": "safety_eval",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "iterative_dpo",
+    "rlaif_constitutional",
+    "sft_then_dpo"
+   ]
+  }
+ },
+ "ipo_trainer": {
+  "tex": [
+   "[[L]]_{\\mathrm{IPO}} = \\left(h - \\frac{1}{2[[tau]]}\\right)^{2}, \\qquad h = [[log]]\\frac{[[pi]]([[yw]]\\mid[[x]])\\,[[ref]]([[yl]]\\mid[[x]])}{[[pi]]([[yl]]\\mid[[x]])\\,[[ref]]([[yw]]\\mid[[x]])}"
+  ],
+  "plain": "Compute the same chosen-versus-rejected gap h as DPO. Instead of pushing it ever higher, pull it toward {{tau:a fixed target}} with a squared error. That stops the model from overfitting when the preferences are noisy.",
+  "example": "τ = 0.1 makes the target gap 1/(2 × 0.1) = 5. A gap of 3 gives loss (3 − 5)² = 4; a gap of 8 gives (8 − 5)² = 9, so overshooting is penalised too.",
+  "role": "Drop-in alternative to DPO, after SFT.",
+  "parts": {
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "tau": {
+    "tex": "\\tau",
+    "color": "#38bdf8",
+    "name": "Tau: the regularisation strength",
+    "say": "tau: \"tow\" (rhymes with \"cow\")",
+    "what": "τ (tau) sets the target gap 1/(2τ). In TRL it is DPO's beta with loss_type 'ipo'."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "yw": {
+    "tex": "y_w",
+    "color": "#4ade80",
+    "name": "The chosen answer",
+    "say": "y sub w (w for win)",
+    "what": "The answer people (or a judge) preferred for this prompt."
+   },
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "ref": {
+    "tex": "\\pi_{\\mathrm{ref}}",
+    "color": "#a78bfa",
+    "name": "The reference model: a frozen copy of the policy",
+    "say": "pi sub ref: \"pie ref\"",
+    "what": "The same kind of probability as π_θ, but from a copy of the model that was frozen at the start of this stage and never changes. Comparing against it measures how far training has moved the model."
+   },
+   "yl": {
+    "tex": "y_l",
+    "color": "#f87171",
+    "name": "The rejected answer",
+    "say": "y sub l (l for lose)",
+    "what": "The answer that lost the comparison for this prompt."
+   }
+  },
+  "order": [
+   "L",
+   "tau",
+   "log",
+   "pi",
+   "yw",
+   "x",
+   "ref",
+   "yl"
+  ],
+  "where": {
+   "group": "RL · Trainers",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "simpo_trainer": {
+  "tex": [
+   "[[L]]_{\\mathrm{SimPO}} = -[[log]]\\,[[sigma]]\\!\\left(\\frac{[[beta]]}{|[[yw]]|}[[log]]\\,[[pi]]([[yw]]\\mid[[x]]) - \\frac{[[beta]]}{|[[yl]]|}[[log]]\\,[[pi]]([[yl]]\\mid[[x]]) - [[gamma]]\\right)"
+  ],
+  "plain": "Like DPO, but with no reference model. It compares {{pi:the model's}} average log-probability per token (divided by the answer length) of {{yw:the chosen}} and {{yl:the rejected}} answer, and asks the chosen one to win by at least {{gamma:a margin γ}}.",
+  "role": "Preference learning when memory is tight: no reference model is loaded.",
+  "parts": {
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "sigma": {
+    "tex": "\\sigma",
+    "color": "#f472b6",
+    "name": "The sigmoid function",
+    "say": "sigma: \"SIG-muh\"",
+    "what": "Here σ (sigma) is a squashing function. It turns any number into a value between 0 and 1: big positive numbers become nearly 1, big negative numbers nearly 0, and 0 becomes exactly 0.5. Read σ(z) as \"the probability that the first one wins\"."
+   },
+   "beta": {
+    "tex": "\\beta",
+    "color": "#38bdf8",
+    "name": "Beta: how strongly to stay close to the reference",
+    "say": "beta: \"BAY-tuh\"",
+    "what": "A dial. A bigger β (beta) means \"change the model less, stay near the frozen copy\". A smaller β lets the model move further to fit the data."
+   },
+   "yw": {
+    "tex": "y_w",
+    "color": "#4ade80",
+    "name": "The chosen answer",
+    "say": "y sub w (w for win)",
+    "what": "The answer people (or a judge) preferred for this prompt."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "yl": {
+    "tex": "y_l",
+    "color": "#f87171",
+    "name": "The rejected answer",
+    "say": "y sub l (l for lose)",
+    "what": "The answer that lost the comparison for this prompt."
+   },
+   "gamma": {
+    "tex": "\\gamma",
+    "color": "#38bdf8",
+    "name": "Gamma: the target margin",
+    "say": "gamma: \"GAM-uh\"",
+    "what": "γ (gamma) is how far the chosen answer must beat the rejected one before the loss is satisfied. In TRL it is simpo_gamma."
+   }
+  },
+  "order": [
+   "L",
+   "log",
+   "sigma",
+   "beta",
+   "yw",
+   "pi",
+   "x",
+   "yl",
+   "gamma"
+  ],
+  "where": {
+   "group": "RL · Trainers",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "orpo_trainer": {
+  "tex": [
+   "[[L]]_{\\mathrm{ORPO}} = [[L]]_{\\mathrm{SFT}}([[yw]]) - [[lam]]\\,[[log]]\\,[[sigma]]\\!\\left([[log]]\\frac{\\operatorname{odds}_\\theta([[yw]]\\mid[[x]])}{\\operatorname{odds}_\\theta([[yl]]\\mid[[x]])}\\right)",
+   "\\operatorname{odds}_\\theta(y\\mid x) = \\frac{P_\\theta(y\\mid x)}{1 - P_\\theta(y\\mid x)}"
+  ],
+  "plain": "Two jobs in one loss: plain SFT on {{yw:the chosen answer}}, plus a term that makes the odds of the chosen answer higher than the odds of {{yl:the rejected answer}}. {{lam:λ}} balances the two. No reference model and no separate SFT stage.",
+  "role": "A single stage straight from a base model with preference pairs.",
+  "parts": {
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "yw": {
+    "tex": "y_w",
+    "color": "#4ade80",
+    "name": "The chosen answer",
+    "say": "y sub w (w for win)",
+    "what": "The answer people (or a judge) preferred for this prompt."
+   },
+   "lam": {
+    "tex": "\\lambda",
+    "color": "#38bdf8",
+    "name": "Lambda: weight of the preference term",
+    "say": "lambda: \"LAM-duh\"",
+    "what": "How much the chosen-versus-rejected part counts next to the SFT part. In TRL this is beta (default 0.1)."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "sigma": {
+    "tex": "\\sigma",
+    "color": "#f472b6",
+    "name": "The sigmoid function",
+    "say": "sigma: \"SIG-muh\"",
+    "what": "Here σ (sigma) is a squashing function. It turns any number into a value between 0 and 1: big positive numbers become nearly 1, big negative numbers nearly 0, and 0 becomes exactly 0.5. Read σ(z) as \"the probability that the first one wins\"."
+   },
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "yl": {
+    "tex": "y_l",
+    "color": "#f87171",
+    "name": "The rejected answer",
+    "say": "y sub l (l for lose)",
+    "what": "The answer that lost the comparison for this prompt."
+   }
+  },
+  "order": [
+   "L",
+   "yw",
+   "lam",
+   "log",
+   "sigma",
+   "x",
+   "yl"
+  ],
+  "where": {
+   "group": "RL · Trainers",
+   "after": [
+    {
+     "id": "qlora_adapter",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "preference_dataset",
+     "port": "in_pairs",
+     "n": 1
+    },
+    {
+     "id": "seed_replicates",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "win_rate_eval",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "model_merge",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "orpo_single_stage"
+   ]
+  }
+ },
+ "kto_trainer": {
+  "tex": [
+   "[[L]]_{\\mathrm{KTO}} = [[E]]_{x,y}\\big[[[lam]]_y - v(x,y)\\big], \\qquad r_\\theta = [[log]]\\frac{[[pi]](y\\mid x)}{[[ref]](y\\mid x)}",
+   "v(x,y)=\\begin{cases}[[lamD]]\\,[[sigma]]\\big([[beta]](r_\\theta - [[z0]])\\big) & \\text{if } y \\text{ is good}\\\\[2pt] [[lamU]]\\,[[sigma]]\\big([[beta]]([[z0]] - r_\\theta)\\big) & \\text{if } y \\text{ is bad}\\end{cases}"
+  ],
+  "plain": "Each example is a single answer marked good or bad, with no pair. Good answers should become more likely than {{ref:the reference}} makes them, by more than {{z0:the typical drift}}; bad answers less likely. {{lamD:The weight on good answers}} and {{lamU:the weight on bad answers}} balance the two kinds when you have more of one.",
+  "example": "250 good rows and 750 bad: with λ_D = 3 and λ_U = 1, the weighted counts are 750 : 750, a 1:1 ratio, inside the 1:1 to 4:3 range the TRL docs ask for.",
+  "role": "Offline alignment from thumbs-up/down logs.",
+  "parts": {
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "E": {
+    "tex": "\\mathbb{E}",
+    "color": "#94a3b8",
+    "name": "Expected value: the average",
+    "say": "\"expected value of\"",
+    "what": "The blackboard-bold E means \"take the average over many examples\". In practice it is the average over the batch."
+   },
+   "lam": {
+    "tex": "\\lambda_y",
+    "color": "#38bdf8",
+    "name": "The weight for this example's label",
+    "say": "lambda: \"LAM-duh\"",
+    "what": "λ_D for a good example, λ_U for a bad one."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "ref": {
+    "tex": "\\pi_{\\mathrm{ref}}",
+    "color": "#a78bfa",
+    "name": "The reference model: a frozen copy of the policy",
+    "say": "pi sub ref: \"pie ref\"",
+    "what": "The same kind of probability as π_θ, but from a copy of the model that was frozen at the start of this stage and never changes. Comparing against it measures how far training has moved the model."
+   },
+   "lamD": {
+    "tex": "\\lambda_D",
+    "color": "#4ade80",
+    "name": "Desirable weight",
+    "say": "lambda sub D",
+    "what": "How much good (thumbs-up) examples count. desirable_weight in TRL."
+   },
+   "sigma": {
+    "tex": "\\sigma",
+    "color": "#f472b6",
+    "name": "The sigmoid function",
+    "say": "sigma: \"SIG-muh\"",
+    "what": "Here σ (sigma) is a squashing function. It turns any number into a value between 0 and 1: big positive numbers become nearly 1, big negative numbers nearly 0, and 0 becomes exactly 0.5. Read σ(z) as \"the probability that the first one wins\"."
+   },
+   "beta": {
+    "tex": "\\beta",
+    "color": "#38bdf8",
+    "name": "Beta: how strongly to stay close to the reference",
+    "say": "beta: \"BAY-tuh\"",
+    "what": "A dial. A bigger β (beta) means \"change the model less, stay near the frozen copy\". A smaller β lets the model move further to fit the data."
+   },
+   "z0": {
+    "tex": "z_0",
+    "color": "#a78bfa",
+    "name": "The reference point",
+    "say": "\"z naught\"",
+    "what": "An estimate of how far the policy has drifted from the reference overall. Good answers should rise above it, bad ones fall below it."
+   },
+   "lamU": {
+    "tex": "\\lambda_U",
+    "color": "#f87171",
+    "name": "Undesirable weight",
+    "say": "lambda sub U",
+    "what": "How much bad (thumbs-down) examples count. undesirable_weight in TRL."
+   }
+  },
+  "order": [
+   "L",
+   "E",
+   "lam",
+   "log",
+   "pi",
+   "ref",
+   "lamD",
+   "sigma",
+   "beta",
+   "z0",
+   "lamU"
+  ],
+  "where": {
+   "group": "RL · Trainers",
+   "after": [
+    {
+     "id": "base_model",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "binary_feedback_dataset",
+     "port": "in_labels",
+     "n": 1
+    },
+    {
+     "id": "reference_model",
+     "port": "in_ref",
+     "n": 1
+    },
+    {
+     "id": "seed_replicates",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "win_rate_eval",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "kto_thumbs"
+   ]
+  }
+ },
+ "online_dpo_trainer": {
+  "tex": [
+   "y_1, y_2 \\sim [[pi]](\\cdot \\mid [[x]]), \\qquad ([[yw]], [[yl]]) = \\operatorname{judge}(y_1, y_2)",
+   "[[L]] = -[[log]]\\,[[sigma]]\\!\\left([[beta]][[log]]\\frac{[[pi]]([[yw]]\\mid[[x]])}{[[ref]]([[yw]]\\mid[[x]])} - [[beta]][[log]]\\frac{[[pi]]([[yl]]\\mid[[x]])}{[[ref]]([[yl]]\\mid[[x]])}\\right)"
+  ],
+  "plain": "At every step, {{pi:the current model}} writes two answers, a judge picks {{yw:the winner}} and {{yl:the loser}}, and the DPO loss is applied to that fresh pair. The pairs are always written by the model being trained.",
+  "role": "Online alternative to DPO when you have a judge or reward model but no fixed preference set.",
+  "parts": {
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "yw": {
+    "tex": "y_w",
+    "color": "#4ade80",
+    "name": "The chosen answer",
+    "say": "y sub w (w for win)",
+    "what": "The answer people (or a judge) preferred for this prompt."
+   },
+   "yl": {
+    "tex": "y_l",
+    "color": "#f87171",
+    "name": "The rejected answer",
+    "say": "y sub l (l for lose)",
+    "what": "The answer that lost the comparison for this prompt."
+   },
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "sigma": {
+    "tex": "\\sigma",
+    "color": "#f472b6",
+    "name": "The sigmoid function",
+    "say": "sigma: \"SIG-muh\"",
+    "what": "Here σ (sigma) is a squashing function. It turns any number into a value between 0 and 1: big positive numbers become nearly 1, big negative numbers nearly 0, and 0 becomes exactly 0.5. Read σ(z) as \"the probability that the first one wins\"."
+   },
+   "beta": {
+    "tex": "\\beta",
+    "color": "#38bdf8",
+    "name": "Beta: how strongly to stay close to the reference",
+    "say": "beta: \"BAY-tuh\"",
+    "what": "A dial. A bigger β (beta) means \"change the model less, stay near the frozen copy\". A smaller β lets the model move further to fit the data."
+   },
+   "ref": {
+    "tex": "\\pi_{\\mathrm{ref}}",
+    "color": "#a78bfa",
+    "name": "The reference model: a frozen copy of the policy",
+    "say": "pi sub ref: \"pie ref\"",
+    "what": "The same kind of probability as π_θ, but from a copy of the model that was frozen at the start of this stage and never changes. Comparing against it measures how far training has moved the model."
+   }
+  },
+  "order": [
+   "pi",
+   "x",
+   "yw",
+   "yl",
+   "L",
+   "log",
+   "sigma",
+   "beta",
+   "ref"
+  ],
+  "where": {
+   "group": "RL · Trainers",
+   "after": [
+    {
+     "id": "base_model",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "prompt_dataset",
+     "port": "in_prompts",
+     "n": 1
+    },
+    {
+     "id": "reward_combiner",
+     "port": "in_judge",
+     "n": 1
+    },
+    {
+     "id": "reference_model",
+     "port": "in_ref",
+     "n": 1
+    },
+    {
+     "id": "seed_replicates",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "win_rate_eval",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "experiment_tracker",
+     "port": "in_metrics",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "online_dpo_judge"
+   ]
+  }
+ },
+ "reference_model": {
+  "tex": [
+   "[[KL]]\\big([[pi]] \\,\\|\\, [[ref]]\\big) = [[E]]_{y \\sim [[pi]]}\\Big[[[log]]\\,[[pi]](y\\mid x) - [[log]]\\,[[ref]](y\\mid x)\\Big]"
+  ],
+  "plain": "Sample answers from {{pi:the policy}} and, for each one, compare how likely {{pi:the policy}} and {{ref:the frozen copy}} find it. {{E:The average}} gap is the {{KL:KL divergence}}: zero when the two models agree, larger as the policy drifts.",
+  "role": "A frozen copy of the model at the start of a stage. It feeds the KL penalty in PPO and GRPO, and the loss of DPO, IPO, KTO and Online DPO.",
+  "parts": {
+   "KL": {
+    "tex": "D_{\\mathrm{KL}}",
+    "color": "#38bdf8",
+    "name": "KL divergence: how different two models are",
+    "say": "\"K L\", after Kullback and Leibler",
+    "what": "A single number for how differently two models assign probabilities. 0 means identical. It grows as the policy drifts from the reference."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "ref": {
+    "tex": "\\pi_{\\mathrm{ref}}",
+    "color": "#a78bfa",
+    "name": "The reference model: a frozen copy of the policy",
+    "say": "pi sub ref: \"pie ref\"",
+    "what": "The same kind of probability as π_θ, but from a copy of the model that was frozen at the start of this stage and never changes. Comparing against it measures how far training has moved the model."
+   },
+   "E": {
+    "tex": "\\mathbb{E}",
+    "color": "#94a3b8",
+    "name": "Expected value: the average",
+    "say": "\"expected value of\"",
+    "what": "The blackboard-bold E means \"take the average over many examples\". In practice it is the average over the batch."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   }
+  },
+  "order": [
+   "KL",
+   "pi",
+   "ref",
+   "E",
+   "log"
+  ],
+  "where": {
+   "group": "RL · Models",
+   "after": [
+    {
+     "id": "base_model",
+     "port": "in_model",
+     "n": 5
+    },
+    {
+     "id": "sft_trainer",
+     "port": "in_model",
+     "n": 2
+    }
+   ],
+   "before": [
+    {
+     "id": "dpo_trainer",
+     "port": "in_ref",
+     "n": 3
+    },
+    {
+     "id": "ppo_trainer",
+     "port": "in_ref",
+     "n": 1
+    },
+    {
+     "id": "kto_trainer",
+     "port": "in_ref",
+     "n": 1
+    },
+    {
+     "id": "online_dpo_trainer",
+     "port": "in_ref",
+     "n": 1
+    },
+    {
+     "id": "rloo_trainer",
+     "port": "in_ref",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "classic_rlhf_ppo",
+    "iterative_dpo",
+    "kto_thumbs",
+    "online_dpo_judge",
+    "rlaif_constitutional",
+    "rloo_code",
+    "sft_then_dpo"
+   ]
+  }
+ },
+ "value_model": {
+  "tex": [
+   "[[delta]]_t = r_t + [[gamma]]\\,[[V]](s_{t+1}) - [[V]](s_t)",
+   "[[A]]_t = [[sum]]_{l=0}^{\\infty}([[gamma]][[lam]])^{l}\\,[[delta]]_{t+l}"
+  ],
+  "plain": "At each token {{V:the critic}} guesses the reward still to come. {{delta:δ}} is the surprise: what came next minus what it expected. {{A:The advantage}} adds up those surprises, giving less weight to ones further in the future.",
+  "role": "Only PPO uses a critic. It is usually initialised from the reward model.",
+  "parts": {
+   "delta": {
+    "tex": "\\delta",
+    "color": "#c084fc",
+    "name": "Delta: the surprise at one step",
+    "say": "delta: \"DEL-tuh\"",
+    "what": "δ (delta) = what actually happened at this step minus what the critic expected."
+   },
+   "gamma": {
+    "tex": "\\gamma",
+    "color": "#38bdf8",
+    "name": "Gamma: the discount",
+    "say": "gamma: \"GAM-uh\"",
+    "what": "How much future reward counts compared with reward now. For LLM training it is usually 1."
+   },
+   "V": {
+    "tex": "V",
+    "color": "#c084fc",
+    "name": "The value estimate",
+    "what": "The critic's guess of how much reward is still to come from this point in the answer."
+   },
+   "A": {
+    "tex": "\\hat{A}",
+    "color": "#34d399",
+    "name": "The advantage: better or worse than expected?",
+    "say": "\"A hat\"",
+    "what": "A positive advantage means this answer did better than expected, so make it more likely. Negative means worse than expected, so make it less likely. The hat ^ means it is an estimate."
+   },
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   },
+   "lam": {
+    "tex": "\\lambda",
+    "color": "#38bdf8",
+    "name": "Lambda: the GAE smoothing",
+    "say": "lambda: \"LAM-duh\"",
+    "what": "Trades off bias and noise in the advantage. Around 0.95 is common."
+   }
+  },
+  "order": [
+   "delta",
+   "gamma",
+   "V",
+   "A",
+   "sum",
+   "lam"
+  ],
+  "where": {
+   "group": "RL · Models",
+   "after": [
+    {
+     "id": "sft_trainer",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "ppo_trainer",
+     "port": "in_critic",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "classic_rlhf_ppo"
+   ]
+  }
+ },
+ "kl_penalty": {
+  "tex": [
+   "[[r]]_{\\text{total}} = [[r]] - [[beta]]\\,k, \\qquad k_1 = [[log]]\\frac{[[pi]](y\\mid x)}{[[ref]](y\\mid x)}, \\qquad k_3 = \\frac{[[ref]](y\\mid x)}{[[pi]](y\\mid x)} - 1 - [[log]]\\frac{[[ref]](y\\mid x)}{[[pi]](y\\mid x)}"
+  ],
+  "plain": "Take the {{r:reward}} and subtract {{beta:β}} times how far {{pi:the policy}} has moved from {{ref:the reference}} on this answer. k1 and k3 are two ways of estimating that distance from samples; k3 is never negative.",
+  "role": "Plugs into an online trainer's add-ons port, with the reference model as its input.",
+  "parts": {
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "beta": {
+    "tex": "\\beta",
+    "color": "#38bdf8",
+    "name": "Beta: how strongly to stay close to the reference",
+    "say": "beta: \"BAY-tuh\"",
+    "what": "A dial. A bigger β (beta) means \"change the model less, stay near the frozen copy\". A smaller β lets the model move further to fit the data."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "ref": {
+    "tex": "\\pi_{\\mathrm{ref}}",
+    "color": "#a78bfa",
+    "name": "The reference model: a frozen copy of the policy",
+    "say": "pi sub ref: \"pie ref\"",
+    "what": "The same kind of probability as π_θ, but from a copy of the model that was frozen at the start of this stage and never changes. Comparing against it measures how far training has moved the model."
+   }
+  },
+  "order": [
+   "r",
+   "beta",
+   "log",
+   "pi",
+   "ref"
+  ],
+  "where": {
+   "group": "RL · Objective & Regularization",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "entropy_bonus": {
+  "tex": [
+   "H = -[[sum]]_{v}[[pi]](v\\mid s)\\,[[log]]\\,[[pi]](v\\mid s), \\qquad [[L]] = [[L]]_{\\text{policy}} - c\\,H"
+  ],
+  "plain": "{{sum:Add up}} over every possible next token how spread out {{pi:the model's}} choices are. Subtracting c × H from the loss rewards keeping options open, which delays collapse to one answer.",
+  "role": "An add-on for online trainers.",
+  "parts": {
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   }
+  },
+  "order": [
+   "sum",
+   "pi",
+   "log",
+   "L"
+  ],
+  "where": {
+   "group": "RL · Objective & Regularization",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "nll_anchor": {
+  "tex": [
+   "[[L]] = [[L]]_{\\mathrm{DPO}} + [[alpha]]\\,[[L]]_{\\mathrm{SFT}}([[yw]])"
+  ],
+  "plain": "Add a little ordinary SFT loss on {{yw:the chosen answer}} to DPO, weighted by {{alpha:α}}. DPO alone can lower the probability of both answers while widening the gap; this keeps the chosen answer likely.",
+  "role": "An add-on for the DPO Trainer.",
+  "parts": {
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "alpha": {
+    "tex": "\\alpha",
+    "color": "#38bdf8",
+    "name": "Alpha: weight of the SFT term",
+    "say": "alpha: \"AL-fuh\"",
+    "what": "How much the plain next-token loss on the chosen answer counts next to the DPO loss."
+   },
+   "yw": {
+    "tex": "y_w",
+    "color": "#4ade80",
+    "name": "The chosen answer",
+    "say": "y sub w (w for win)",
+    "what": "The answer people (or a judge) preferred for this prompt."
+   }
+  },
+  "order": [
+   "L",
+   "alpha",
+   "yw"
+  ],
+  "where": {
+   "group": "RL · Objective & Regularization",
+   "after": [],
+   "before": [
+    {
+     "id": "dpo_trainer",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "sft_then_dpo"
+   ]
+  }
+ },
+ "lora_adapter": {
+  "tex": [
+   "h = [[W0]]\\,x + \\frac{[[alpha]]}{[[rk]]}\\,[[B]][[Am]]\\,x, \\qquad [[B]] \\in \\mathbb{R}^{d \\times [[rk]]},\\; [[Am]] \\in \\mathbb{R}^{[[rk]] \\times k}"
+  ],
+  "plain": "Keep {{W0:the original weights}} frozen and add a small correction {{B:B}}·{{Am:A}}, scaled by {{alpha:α}} / {{rk:r}}. Only the two small matrices are trained.",
+  "example": "A 4096 × 4096 layer has 16.8 million weights. With r = 16, B and A together have 2 × 4096 × 16 = 131,072, about 0.8%.",
+  "role": "Sits between the starting model and a trainer. It works with every trainer here.",
+  "parts": {
+   "W0": {
+    "tex": "W_0",
+    "color": "#a78bfa",
+    "name": "The frozen original weights",
+    "say": "\"W naught\"",
+    "what": "The model's original weight matrix. LoRA never changes it."
+   },
+   "alpha": {
+    "tex": "\\alpha",
+    "color": "#38bdf8",
+    "name": "Alpha: the adapter's scale",
+    "say": "alpha: \"AL-fuh\"",
+    "what": "Scales the adapter's output. α / r is what actually multiplies it."
+   },
+   "rk": {
+    "tex": "r",
+    "color": "#fde68a",
+    "name": "Rank r",
+    "what": "How many columns B has. r = 16 on a 4096 × 4096 matrix trains 131k numbers instead of 16.8 million."
+   },
+   "B": {
+    "tex": "B",
+    "color": "#fb923c",
+    "name": "Small trainable matrix B",
+    "what": "Starts at zero, so at step 0 the adapter changes nothing."
+   },
+   "Am": {
+    "tex": "A",
+    "color": "#fb923c",
+    "name": "Small trainable matrix A",
+    "what": "Together, B × A is a cheap low-rank update to W_0."
+   }
+  },
+  "order": [
+   "W0",
+   "alpha",
+   "rk",
+   "B",
+   "Am"
+  ],
+  "where": {
+   "group": "RL · Models",
+   "after": [
+    {
+     "id": "base_model",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "sft_trainer",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "sft_baseline"
+   ]
+  }
+ },
+ "qlora_adapter": {
+  "tex": [
+   "h = \\operatorname{dequant}\\big([[W0]]^{\\mathrm{NF4}}\\big)\\,x + \\frac{\\alpha}{r}\\,BA\\,x"
+  ],
+  "plain": "LoRA, but {{W0:the frozen weights}} are stored in 4 bits. A 7B model then needs about 4 GB for its weights instead of 14 GB.",
+  "role": "Same place as LoRA: between the starting model and a trainer.",
+  "parts": {
+   "W0": {
+    "tex": "W_0",
+    "color": "#a78bfa",
+    "name": "The frozen weights, stored in 4 bits",
+    "what": "Stored in 4-bit NF4 to save memory and turned back into 16-bit numbers just in time for each multiplication."
+   }
+  },
+  "order": [
+   "W0"
+  ],
+  "where": {
+   "group": "RL · Models",
+   "after": [
+    {
+     "id": "base_model",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "orpo_trainer",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "orpo_single_stage"
+   ]
+  }
+ },
+ "answer_verifier": {
+  "tex": [
+   "[[r]]([[x]],[[y]]) = [[ind]]\\big[\\operatorname{extract}([[y]]) = [[astar]]([[x]])\\big]"
+  ],
+  "plain": "Pull the final answer out of {{y:the completion}}, compare it with the reference answer for {{x:the prompt}}, and give {{r:reward}} 1 if they match and 0 if not.",
+  "role": "A reward signal. It feeds GRPO, RLOO or a reward combiner, and also the rejection sampler.",
+  "parts": {
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "y": {
+    "tex": "y",
+    "color": "#cbd5e1",
+    "name": "An answer",
+    "what": "One completion the model wrote (or that is in the dataset) for prompt x."
+   },
+   "ind": {
+    "tex": "\\mathbb{1}",
+    "color": "#f472b6",
+    "name": "Indicator: 1 if true, else 0",
+    "say": "\"indicator of\"",
+    "what": "The double-struck 1 is a yes/no switch: it equals 1 when the condition in the brackets is true and 0 when it is false."
+   },
+   "astar": {
+    "tex": "a^*",
+    "color": "#4ade80",
+    "name": "The reference answer"
+   }
+  },
+  "order": [
+   "r",
+   "x",
+   "y",
+   "ind",
+   "astar"
+  ],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [],
+   "before": [
+    {
+     "id": "reward_combiner",
+     "port": "in_rewards",
+     "n": 1
+    },
+    {
+     "id": "rejection_sampler",
+     "port": "in_scorer",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "grpo_rlvr",
+    "rejection_sampling_ft"
+   ]
+  }
+ },
+ "format_reward": {
+  "tex": [
+   "[[r]]_{\\text{fmt}} = w \\cdot [[ind]]\\big[[[y]] \\text{ matches the pattern}\\big]"
+  ],
+  "plain": "{{r:Reward}} w when {{y:the answer}} has the required shape (for example, reasoning then a tagged answer), 0 otherwise.",
+  "role": "Combined with a correctness reward so answers land where the verifier looks.",
+  "parts": {
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "ind": {
+    "tex": "\\mathbb{1}",
+    "color": "#f472b6",
+    "name": "Indicator: 1 if true, else 0",
+    "say": "\"indicator of\"",
+    "what": "The double-struck 1 is a yes/no switch: it equals 1 when the condition in the brackets is true and 0 when it is false."
+   },
+   "y": {
+    "tex": "y",
+    "color": "#cbd5e1",
+    "name": "An answer",
+    "what": "One completion the model wrote (or that is in the dataset) for prompt x."
+   }
+  },
+  "order": [
+   "r",
+   "ind",
+   "y"
+  ],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [],
+   "before": [
+    {
+     "id": "reward_combiner",
+     "port": "in_rewards",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "grpo_rlvr"
+   ]
+  }
+ },
+ "length_penalty": {
+  "tex": [
+   "[[r]]_{\\text{len}} = -c \\cdot \\frac{\\max\\big(0,\\; |[[y]]| - L_{\\text{target}}\\big)}{100}"
+  ],
+  "plain": "No penalty up to the target length. Past it, subtract c for every 100 extra tokens.",
+  "example": "Target 512, c = 0.05, answer 812 tokens: penalty −0.05 × 300 / 100 = −0.15.",
+  "role": "Combined with a judge or reward model, which tend to reward long answers.",
+  "parts": {
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "y": {
+    "tex": "y",
+    "color": "#cbd5e1",
+    "name": "An answer",
+    "what": "One completion the model wrote (or that is in the dataset) for prompt x."
+   }
+  },
+  "order": [
+   "r",
+   "y"
+  ],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [],
+   "before": [
+    {
+     "id": "reward_combiner",
+     "port": "in_rewards",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "online_dpo_judge"
+   ]
+  }
+ },
+ "llm_judge_reward": {
+  "tex": [
+   "[[r]]([[x]],[[y]]) = \\frac{s_{\\text{judge}}([[x]],[[y]])}{s_{\\max}}"
+  ],
+  "plain": "A judge model reads {{x:the prompt}} and {{y:the answer}}, gives a score on its scale, and the score divided by the top of the scale is {{r:the reward}}.",
+  "role": "A reward signal for open-ended tasks; feeds Online DPO, GRPO or a reward combiner.",
+  "parts": {
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "y": {
+    "tex": "y",
+    "color": "#cbd5e1",
+    "name": "An answer",
+    "what": "One completion the model wrote (or that is in the dataset) for prompt x."
+   }
+  },
+  "order": [
+   "r",
+   "x",
+   "y"
+  ],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [],
+   "before": [
+    {
+     "id": "reward_combiner",
+     "port": "in_rewards",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "online_dpo_judge"
+   ]
+  }
+ },
+ "reward_combiner": {
+  "tex": [
+   "[[r]] = [[sum]]_{k} w_k\\, [[r]]_k"
+  ],
+  "plain": "{{sum:Add up}} each reward signal times its weight.",
+  "example": "Correctness 1 (weight 1.0) plus format 1 (weight 0.2) gives 1.2. Wrong but well formatted gives 0.2.",
+  "role": "Between several reward signals and a trainer's reward input.",
+  "parts": {
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   }
+  },
+  "order": [
+   "r",
+   "sum"
+  ],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [
+    {
+     "id": "answer_verifier",
+     "port": "in_rewards",
+     "n": 1
+    },
+    {
+     "id": "format_reward",
+     "port": "in_rewards",
+     "n": 1
+    },
+    {
+     "id": "llm_judge_reward",
+     "port": "in_rewards",
+     "n": 1
+    },
+    {
+     "id": "length_penalty",
+     "port": "in_rewards",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_reward",
+     "n": 1
+    },
+    {
+     "id": "online_dpo_trainer",
+     "port": "in_judge",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "grpo_rlvr",
+    "online_dpo_judge"
+   ]
+  }
+ },
+ "reward_normalizer": {
+  "tex": [
+   "\\tilde{[[r]]} = [[clipf]]\\!\\left(\\frac{[[r]] - [[mu]]}{[[std]]},\\; -c,\\; c\\right)"
+  ],
+  "plain": "Subtract {{mu:the average reward}}, divide by {{std:its spread}}, then {{clipf:cap}} extreme values at ±c.",
+  "role": "Between a learned reward model and PPO.",
+  "parts": {
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "clipf": {
+    "tex": "\\operatorname{clip}",
+    "color": "#22d3ee",
+    "name": "Clip",
+    "what": "clip(z, a, b) keeps z between a and b: anything below a becomes a, anything above b becomes b."
+   },
+   "mu": {
+    "tex": "\\mu",
+    "color": "#94a3b8",
+    "name": "Mu: the mean",
+    "say": "mu: \"myoo\"",
+    "what": "μ (mu) is the average."
+   },
+   "std": {
+    "tex": "\\sigma",
+    "color": "#94a3b8",
+    "name": "Sigma: the standard deviation",
+    "say": "sigma: \"SIG-muh\"",
+    "what": "Here σ (sigma) is the standard deviation: how spread out the numbers are. Small σ means they are all close together."
+   }
+  },
+  "order": [
+   "r",
+   "clipf",
+   "mu",
+   "std"
+  ],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [
+    {
+     "id": "reward_trainer",
+     "port": "in_reward",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "ppo_trainer",
+     "port": "in_reward",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "classic_rlhf_ppo"
+   ]
+  }
+ },
+ "process_reward_model": {
+  "tex": [
+   "R(y) = \\min_{s} p_s \\quad\\text{or}\\quad [[prod]]_{s} p_s \\quad\\text{or}\\quad p_{S}"
+  ],
+  "plain": "The PRM gives each reasoning step s a probability p_s that it is correct. The answer's score is the weakest step (min), all steps {{prod:multiplied}} (product), or only the last step.",
+  "example": "Steps 0.9, 0.8, 0.95: min 0.8, product 0.684, last 0.95.",
+  "role": "A scorer for Best-of-N or search, or a step-level reward for RL.",
+  "parts": {
+   "prod": {
+    "tex": "\\prod",
+    "color": "#94a3b8",
+    "name": "Product: multiply them all",
+    "say": "capital pi: \"pie\", read as \"the product of\"",
+    "what": "Capital Π (pi) means multiply the things after it together, one per step s."
+   }
+  },
+  "order": [
+   "prod"
+  ],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [],
+   "before": [
+    {
+     "id": "best_of_n",
+     "port": "in_scorer",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "best_of_n_prm"
+   ]
+  }
+ },
+ "best_of_n": {
+  "tex": [
+   "y^{*} = \\arg\\max_{i \\in \\{1,\\dots,N\\}} R([[x]], y_i), \\qquad y_i \\sim [[pi]](\\cdot \\mid [[x]])"
+  ],
+  "plain": "Let {{pi:the model}} write N answers to {{x:the prompt}}, score each, and keep the one with the highest score.",
+  "role": "After a rollout engine, with a reward model as the scorer; its winners go to an independent final checker.",
+  "parts": {
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   }
+  },
+  "order": [
+   "x",
+   "pi"
+  ],
+  "where": {
+   "group": "RL · Rollout & Sampling",
+   "after": [
+    {
+     "id": "rollout_engine",
+     "port": "in_rollouts",
+     "n": 1
+    },
+    {
+     "id": "process_reward_model",
+     "port": "in_scorer",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "final_checker",
+     "port": "in_rollouts",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "best_of_n_prm"
+   ]
+  }
+ },
+ "rejection_sampler": {
+  "tex": [
+   "\\mathcal{D}_{\\text{new}} = \\big\\{([[x]], y_i) : [[r]]([[x]], y_i) \\ge [[tau]]\\big\\}"
+  ],
+  "plain": "Keep every sampled answer whose {{r:reward}} reaches {{tau:the threshold}}; the kept answers become new SFT data.",
+  "role": "Between a rollout engine and an SFT Trainer (expert iteration).",
+  "parts": {
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "tau": {
+    "tex": "\\tau",
+    "color": "#38bdf8",
+    "name": "Tau: the keep threshold",
+    "say": "tau: \"tow\"",
+    "what": "Answers scoring at least τ (tau) are kept."
+   }
+  },
+  "order": [
+   "x",
+   "r",
+   "tau"
+  ],
+  "where": {
+   "group": "RL · Rollout & Sampling",
+   "after": [
+    {
+     "id": "rollout_engine",
+     "port": "in_rollouts",
+     "n": 1
+    },
+    {
+     "id": "answer_verifier",
+     "port": "in_scorer",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "sft_trainer",
+     "port": "in_demos",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "rejection_sampling_ft"
+   ]
+  }
+ },
+ "curriculum_filter": {
+  "tex": [
+   "\\hat{p}([[x]]) = \\frac{1}{K}[[sum]]_{k=1}^{K}[[ind]]\\big[[[r]]([[x]], y_k) = 1\\big], \\qquad \\text{keep } [[x]] \\text{ if } p_{\\min} < \\hat{p}([[x]]) < p_{\\max}"
+  ],
+  "plain": "Try each {{x:prompt}} K times, count how often it is solved, and keep only prompts solved sometimes but not always.",
+  "example": "With K = 8: solved 0/8 or 8/8 is dropped; 3/8 = 0.375 is kept.",
+  "role": "Between the prompt dataset and GRPO or RLOO.",
+  "parts": {
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   },
+   "ind": {
+    "tex": "\\mathbb{1}",
+    "color": "#f472b6",
+    "name": "Indicator: 1 if true, else 0",
+    "say": "\"indicator of\"",
+    "what": "The double-struck 1 is a yes/no switch: it equals 1 when the condition in the brackets is true and 0 when it is false."
+   },
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   }
+  },
+  "order": [
+   "x",
+   "sum",
+   "ind",
+   "r"
+  ],
+  "where": {
+   "group": "RL · Data & Feedback",
+   "after": [
+    {
+     "id": "prompt_dataset",
+     "port": "in_prompts",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_prompts",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "grpo_rlvr"
+   ]
+  }
+ },
+ "benchmark_eval": {
+  "tex": [
+   "\\operatorname{pass@}k = [[E]]_{[[x]]}\\left[1 - \\frac{\\binom{n-c}{k}}{\\binom{n}{k}}\\right]"
+  ],
+  "plain": "Sample n answers per prompt, c of them correct. pass@k is the chance that at least one of k answers picked at random is correct, {{E:averaged}} over prompts.",
+  "example": "n = 10, c = 3, k = 1: 1 − 7/10 = 0.3.",
+  "role": "After a trainer, on held-out prompts.",
+  "parts": {
+   "E": {
+    "tex": "\\mathbb{E}",
+    "color": "#94a3b8",
+    "name": "Expected value: the average",
+    "say": "\"expected value of\"",
+    "what": "The blackboard-bold E means \"take the average over many examples\". In practice it is the average over the batch."
+   },
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   }
+  },
+  "order": [
+   "E",
+   "x"
+  ],
+  "where": {
+   "group": "RL · Evaluation & Ablation",
+   "after": [
+    {
+     "id": "eval_prompt_set",
+     "port": "in_prompts",
+     "n": 4
+    },
+    {
+     "id": "sft_trainer",
+     "port": "in_model",
+     "n": 2
+    },
+    {
+     "id": "grpo_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "rloo_trainer",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "experiment_tracker",
+     "port": "in_metrics",
+     "n": 3
+    }
+   ],
+   "scenarios": [
+    "grpo_rlvr",
+    "rejection_sampling_ft",
+    "rloo_code",
+    "sft_baseline"
+   ]
+  }
+ },
+ "win_rate_eval": {
+  "tex": [
+   "\\mathrm{WR} = \\frac{1}{N}[[sum]]_{j=1}^{N}\\Big([[ind]][\\text{new wins}] + \\tfrac{1}{2}\\,[[ind]][\\text{tie}]\\Big)"
+  ],
+  "plain": "For each held-out prompt a judge compares the new model's answer with the baseline's. Wins count 1, ties ½.",
+  "role": "After a trainer, on held-out prompts, with a different judge from training.",
+  "parts": {
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   },
+   "ind": {
+    "tex": "\\mathbb{1}",
+    "color": "#f472b6",
+    "name": "Indicator: 1 if true, else 0",
+    "say": "\"indicator of\"",
+    "what": "The double-struck 1 is a yes/no switch: it equals 1 when the condition in the brackets is true and 0 when it is false."
+   }
+  },
+  "order": [
+   "sum",
+   "ind"
+  ],
+  "where": {
+   "group": "RL · Evaluation & Ablation",
+   "after": [
+    {
+     "id": "eval_prompt_set",
+     "port": "in_prompts",
+     "n": 7
+    },
+    {
+     "id": "dpo_trainer",
+     "port": "in_model",
+     "n": 3
+    },
+    {
+     "id": "ppo_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "kto_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "orpo_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "online_dpo_trainer",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "experiment_tracker",
+     "port": "in_metrics",
+     "n": 2
+    }
+   ],
+   "scenarios": [
+    "classic_rlhf_ppo",
+    "iterative_dpo",
+    "kto_thumbs",
+    "online_dpo_judge",
+    "orpo_single_stage",
+    "rlaif_constitutional",
+    "sft_then_dpo"
+   ]
+  }
+ },
+ "pair_builder": {
+  "tex": [
+   "[[yw]] = \\arg\\max_i [[r]](y_i), \\quad [[yl]] = \\arg\\min_i [[r]](y_i), \\quad \\text{keep if } [[r]]([[yw]]) - [[r]]([[yl]]) \\ge m"
+  ],
+  "plain": "Among several answers to one prompt, {{yw:the best-scored}} becomes the chosen answer and {{yl:the worst}} the rejected one, if the gap is at least m.",
+  "role": "Between a rollout engine and a DPO Trainer (iterative DPO).",
+  "parts": {
+   "yw": {
+    "tex": "y_w",
+    "color": "#4ade80",
+    "name": "The chosen answer",
+    "say": "y sub w (w for win)",
+    "what": "The answer people (or a judge) preferred for this prompt."
+   },
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "yl": {
+    "tex": "y_l",
+    "color": "#f87171",
+    "name": "The rejected answer",
+    "say": "y sub l (l for lose)",
+    "what": "The answer that lost the comparison for this prompt."
+   }
+  },
+  "order": [
+   "yw",
+   "r",
+   "yl"
+  ],
+  "where": {
+   "group": "RL · Data & Feedback",
+   "after": [
+    {
+     "id": "rollout_engine",
+     "port": "in_rollouts",
+     "n": 1
+    },
+    {
+     "id": "reward_model_pretrained",
+     "port": "in_reward",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "dpo_trainer",
+     "port": "in_pairs",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "iterative_dpo"
+   ]
+  }
+ },
+ "rollout_engine": {
+  "tex": [
+   "p(v) = \\frac{\\exp(z_v / [[T]])}{[[sum]]_{u}\\exp(z_u / [[T]])}"
+  ],
+  "plain": "The model gives every possible next token v a score z_v. Dividing by {{T:the temperature}} and normalising turns the scores into probabilities to sample from.",
+  "example": "Scores 2 and 1: at T = 1 the probabilities are 0.73 and 0.27; at T = 0.5 they become 0.88 and 0.12.",
+  "role": "Takes the current model and prompts; its answers feed scoring, Best-of-N, rejection sampling or pair building.",
+  "parts": {
+   "T": {
+    "tex": "T",
+    "color": "#38bdf8",
+    "name": "Temperature",
+    "what": "Divides the scores before they turn into probabilities. T below 1 makes the model pick its favourite word more often; T above 1 spreads choices out."
+   },
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   }
+  },
+  "order": [
+   "T",
+   "sum"
+  ],
+  "where": {
+   "group": "RL · Rollout & Sampling",
+   "after": [
+    {
+     "id": "base_model",
+     "port": "in_model",
+     "n": 4
+    },
+    {
+     "id": "prompt_dataset",
+     "port": "in_prompts",
+     "n": 3
+    },
+    {
+     "id": "eval_prompt_set",
+     "port": "in_prompts",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "ai_labeler",
+     "port": "in_rollouts",
+     "n": 1
+    },
+    {
+     "id": "rejection_sampler",
+     "port": "in_rollouts",
+     "n": 1
+    },
+    {
+     "id": "best_of_n",
+     "port": "in_rollouts",
+     "n": 1
+    },
+    {
+     "id": "pair_builder",
+     "port": "in_rollouts",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "best_of_n_prm",
+    "iterative_dpo",
+    "rejection_sampling_ft",
+    "rlaif_constitutional"
+   ]
+  }
+ },
+ "chat_template": {
+  "tex": [
+   "[[L]] = -\\frac{[[sum]]_t m_t\\,[[log]]\\,[[pi]](y_t\\mid \\cdot)}{[[sum]]_t m_t}, \\qquad m_t = [[ind]][\\text{token } t \\text{ is written by the assistant}]"
+  ],
+  "plain": "Only tokens the assistant wrote count toward the loss; the mask m_t is 0 on the user's tokens.",
+  "role": "Between the demonstration dataset and the SFT Trainer.",
+  "parts": {
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "ind": {
+    "tex": "\\mathbb{1}",
+    "color": "#f472b6",
+    "name": "Indicator: 1 if true, else 0",
+    "say": "\"indicator of\"",
+    "what": "The double-struck 1 is a yes/no switch: it equals 1 when the condition in the brackets is true and 0 when it is false."
+   }
+  },
+  "order": [
+   "L",
+   "sum",
+   "log",
+   "pi",
+   "ind"
+  ],
+  "where": {
+   "group": "RL · Data & Feedback",
+   "after": [
+    {
+     "id": "sft_dataset",
+     "port": "in_demos",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "sft_trainer",
+     "port": "in_demos",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "sft_baseline"
+   ]
+  }
+ },
+ "data_mixer": {
+  "tex": [
+   "P(\\text{dataset } i) = \\frac{w_i}{[[sum]]_j w_j}"
+  ],
+  "plain": "Each training example is drawn from dataset i with probability equal to its weight over the total weight.",
+  "role": "Between several demonstration sets and the SFT Trainer.",
+  "parts": {
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   }
+  },
+  "order": [
+   "sum"
+  ],
+  "where": {
+   "group": "RL · Data & Feedback",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "model_merge": {
+  "tex": [
+   "[[theta]]_{\\text{merged}} = [[sum]]_i w_i\\,[[theta]]_i"
+  ],
+  "plain": "A weighted average of several checkpoints' weights (linear soup). Merging a LoRA adapter is the special case W = W₀ + (α/r)BA.",
+  "role": "After training, before registering or serving.",
+  "parts": {
+   "theta": {
+    "tex": "\\theta",
+    "color": "#fb923c",
+    "name": "The model's weights",
+    "say": "theta: \"THAY-tuh\"",
+    "what": "θ (theta) stands for all the numbers inside the model that training changes."
+   },
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   }
+  },
+  "order": [
+   "theta",
+   "sum"
+  ],
+  "where": {
+   "group": "RL · Models",
+   "after": [
+    {
+     "id": "orpo_trainer",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "before": [],
+   "scenarios": [
+    "orpo_single_stage"
+   ]
+  }
+ },
+ "seed_replicates": {
+  "tex": [
+   "\\bar{m} \\pm \\frac{s}{\\sqrt{n}}"
+  ],
+  "plain": "Run n seeds, report the mean metric and its standard error (the spread s divided by √n).",
+  "example": "Accuracies 0.61, 0.58, 0.64: mean 0.61, s = 0.03, standard error 0.017.",
+  "role": "An add-on on a trainer.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Evaluation & Ablation",
+   "after": [],
+   "before": [
+    {
+     "id": "sft_trainer",
+     "port": "in_addons",
+     "n": 2
+    },
+    {
+     "id": "dpo_trainer",
+     "port": "in_addons",
+     "n": 2
+    },
+    {
+     "id": "ppo_trainer",
+     "port": "in_addons",
+     "n": 1
+    },
+    {
+     "id": "grpo_trainer",
+     "port": "in_addons",
+     "n": 1
+    },
+    {
+     "id": "kto_trainer",
+     "port": "in_addons",
+     "n": 1
+    },
+    {
+     "id": "orpo_trainer",
+     "port": "in_addons",
+     "n": 1
+    },
+    {
+     "id": "online_dpo_trainer",
+     "port": "in_addons",
+     "n": 1
+    },
+    {
+     "id": "rloo_trainer",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "classic_rlhf_ppo",
+    "grpo_rlvr",
+    "iterative_dpo",
+    "kto_thumbs",
+    "online_dpo_judge",
+    "orpo_single_stage",
+    "rejection_sampling_ft",
+    "rlaif_constitutional",
+    "rloo_code",
+    "sft_baseline"
+   ]
+  }
+ },
+ "ablation_sweep": {
+  "tex": [
+   "\\Delta = \\bar{m}_{\\text{variant}} - \\bar{m}_{\\text{baseline}}"
+  ],
+  "plain": "The effect of one change is the variant's mean minus the baseline's mean, each over several seeds.",
+  "role": "An add-on on a trainer.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Evaluation & Ablation",
+   "after": [],
+   "before": [
+    {
+     "id": "dpo_trainer",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "sft_then_dpo"
+   ]
+  }
+ },
+ "reward_hacking_monitor": {
+  "tex": [
+   "\\text{alert if } \\Delta [[r]]_{\\text{train}} > 0 \\;\\wedge\\; \\Delta m_{\\text{held-out}} \\le 0 \\quad\\text{or}\\quad [[KL]] > \\kappa"
+  ],
+  "plain": "Alarm when {{r:the training reward}} keeps rising while the held-out metric does not, or when {{KL:the drift}} passes a limit.",
+  "role": "After the experiment tracker.",
+  "parts": {
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "KL": {
+    "tex": "D_{\\mathrm{KL}}",
+    "color": "#38bdf8",
+    "name": "KL divergence: how different two models are",
+    "say": "\"K L\", after Kullback and Leibler",
+    "what": "A single number for how differently two models assign probabilities. 0 means identical. It grows as the policy drifts from the reference."
+   }
+  },
+  "order": [
+   "r",
+   "KL"
+  ],
+  "where": {
+   "group": "RL · Evaluation & Ablation",
+   "after": [
+    {
+     "id": "experiment_tracker",
+     "port": "in_metrics",
+     "n": 4
+    }
+   ],
+   "before": [],
+   "scenarios": [
+    "classic_rlhf_ppo",
+    "grpo_rlvr",
+    "online_dpo_judge",
+    "rloo_code"
+   ]
+  }
+ },
+ "tool_environment": {
+  "tex": [
+   "R = [[sum]]_{t=1}^{T_{\\text{turns}}} [[r]]_t"
+  ],
+  "plain": "In a multi-turn task the episode's return is the {{sum:sum}} of {{r:the rewards}} the environment gives at each turn (often only at the end).",
+  "role": "Plugs into the GRPO Trainer's add-ons port and also provides its reward.",
+  "parts": {
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   },
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   }
+  },
+  "order": [
+   "sum",
+   "r"
+  ],
+  "where": {
+   "group": "RL · Rollout & Sampling",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "prompt_dataset": {
+  "plain": "A list of prompts. Online trainers write their own answers to these and score them.",
+  "role": "The start of every online RL pipeline.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Data & Feedback",
+   "after": [],
+   "before": [
+    {
+     "id": "rollout_engine",
+     "port": "in_prompts",
+     "n": 3
+    },
+    {
+     "id": "ppo_trainer",
+     "port": "in_prompts",
+     "n": 1
+    },
+    {
+     "id": "curriculum_filter",
+     "port": "in_prompts",
+     "n": 1
+    },
+    {
+     "id": "online_dpo_trainer",
+     "port": "in_prompts",
+     "n": 1
+    },
+    {
+     "id": "rloo_trainer",
+     "port": "in_prompts",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "classic_rlhf_ppo",
+    "grpo_rlvr",
+    "iterative_dpo",
+    "online_dpo_judge",
+    "rejection_sampling_ft",
+    "rlaif_constitutional",
+    "rloo_code"
+   ]
+  }
+ },
+ "sft_dataset": {
+  "plain": "Prompts with the answers you want the model to copy.",
+  "role": "Feeds the SFT Trainer, often through the chat template.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Data & Feedback",
+   "after": [],
+   "before": [
+    {
+     "id": "sft_trainer",
+     "port": "in_demos",
+     "n": 2
+    },
+    {
+     "id": "chat_template",
+     "port": "in_demos",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "classic_rlhf_ppo",
+    "sft_baseline",
+    "sft_then_dpo"
+   ]
+  }
+ },
+ "preference_dataset": {
+  "plain": "For each prompt, a chosen and a rejected answer.",
+  "role": "Feeds DPO, IPO, SimPO, ORPO and the reward-model trainer.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Data & Feedback",
+   "after": [],
+   "before": [
+    {
+     "id": "reward_trainer",
+     "port": "in_pairs",
+     "n": 1
+    },
+    {
+     "id": "dpo_trainer",
+     "port": "in_pairs",
+     "n": 1
+    },
+    {
+     "id": "orpo_trainer",
+     "port": "in_pairs",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "classic_rlhf_ppo",
+    "orpo_single_stage",
+    "sft_then_dpo"
+   ]
+  }
+ },
+ "binary_feedback_dataset": {
+  "plain": "Single answers marked good or bad.",
+  "role": "Feeds the KTO Trainer.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Data & Feedback",
+   "after": [],
+   "before": [
+    {
+     "id": "kto_trainer",
+     "port": "in_labels",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "kto_thumbs"
+   ]
+  }
+ },
+ "base_model": {
+  "plain": "The checkpoint you start from. It becomes the policy.",
+  "role": "The first part of every pipeline. Often goes through LoRA first.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Models",
+   "after": [],
+   "before": [
+    {
+     "id": "reference_model",
+     "port": "in_model",
+     "n": 5
+    },
+    {
+     "id": "rollout_engine",
+     "port": "in_model",
+     "n": 4
+    },
+    {
+     "id": "sft_trainer",
+     "port": "in_model",
+     "n": 3
+    },
+    {
+     "id": "dpo_trainer",
+     "port": "in_model",
+     "n": 2
+    },
+    {
+     "id": "lora_adapter",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "grpo_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "kto_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "qlora_adapter",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "online_dpo_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "rloo_trainer",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "best_of_n_prm",
+    "classic_rlhf_ppo",
+    "grpo_rlvr",
+    "iterative_dpo",
+    "kto_thumbs",
+    "online_dpo_judge",
+    "orpo_single_stage",
+    "rejection_sampling_ft",
+    "rlaif_constitutional",
+    "rloo_code",
+    "sft_baseline",
+    "sft_then_dpo"
+   ]
+  }
+ },
+ "teacher_model": {
+  "plain": "A stronger model that writes or judges, and is never trained here.",
+  "role": "Feeds the synthetic data generator.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Models",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "constitution": {
+  "plain": "The written rules the AI labeler applies when it picks a winner.",
+  "role": "Feeds the AI Preference Labeler.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [],
+   "before": [
+    {
+     "id": "ai_labeler",
+     "port": "in_principles",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "rlaif_constitutional"
+   ]
+  }
+ },
+ "ai_labeler": {
+  "plain": "An LLM compares two answers using the principles and labels the winner. It judges both orders and keeps the pair only if they agree.",
+  "role": "Between a rollout engine and a DPO or reward-model trainer.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Data & Feedback",
+   "after": [
+    {
+     "id": "rollout_engine",
+     "port": "in_rollouts",
+     "n": 1
+    },
+    {
+     "id": "constitution",
+     "port": "in_principles",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "dpo_trainer",
+     "port": "in_pairs",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "rlaif_constitutional"
+   ]
+  }
+ },
+ "human_labeling": {
+  "plain": "People compare two of the model's answers and pick one.",
+  "role": "Between a rollout engine and a DPO or reward-model trainer.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Data & Feedback",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "decontaminator": {
+  "plain": "Drops training prompts that share a long run of words with an evaluation prompt.",
+  "role": "Between the prompt dataset and training.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Data & Feedback",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "synthetic_generator": {
+  "plain": "A teacher model writes demonstrations for your prompts.",
+  "role": "Between a teacher model plus prompts, and the SFT Trainer.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Data & Feedback",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "eval_prompt_set": {
+  "plain": "Prompts never used in training. All comparisons are made here.",
+  "role": "Feeds every evaluator.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Evaluation & Ablation",
+   "after": [],
+   "before": [
+    {
+     "id": "win_rate_eval",
+     "port": "in_prompts",
+     "n": 7
+    },
+    {
+     "id": "benchmark_eval",
+     "port": "in_prompts",
+     "n": 4
+    },
+    {
+     "id": "safety_eval",
+     "port": "in_prompts",
+     "n": 1
+    },
+    {
+     "id": "rollout_engine",
+     "port": "in_prompts",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "best_of_n_prm",
+    "classic_rlhf_ppo",
+    "grpo_rlvr",
+    "iterative_dpo",
+    "kto_thumbs",
+    "online_dpo_judge",
+    "orpo_single_stage",
+    "rejection_sampling_ft",
+    "rlaif_constitutional",
+    "rloo_code",
+    "sft_baseline",
+    "sft_then_dpo"
+   ]
+  }
+ },
+ "final_checker": {
+  "plain": "Scores selected answers with a checker that took no part in picking them.",
+  "role": "After Best-of-N.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Evaluation & Ablation",
+   "after": [
+    {
+     "id": "best_of_n",
+     "port": "in_rollouts",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "experiment_tracker",
+     "port": "in_metrics",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "best_of_n_prm"
+   ]
+  }
+ },
+ "experiment_tracker": {
+  "plain": "Logs every metric and config so runs can be compared.",
+  "role": "Receives metrics from trainers and evaluators.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Evaluation & Ablation",
+   "after": [
+    {
+     "id": "benchmark_eval",
+     "port": "in_metrics",
+     "n": 3
+    },
+    {
+     "id": "win_rate_eval",
+     "port": "in_metrics",
+     "n": 2
+    },
+    {
+     "id": "sft_trainer",
+     "port": "in_metrics",
+     "n": 1
+    },
+    {
+     "id": "ppo_trainer",
+     "port": "in_metrics",
+     "n": 1
+    },
+    {
+     "id": "grpo_trainer",
+     "port": "in_metrics",
+     "n": 1
+    },
+    {
+     "id": "online_dpo_trainer",
+     "port": "in_metrics",
+     "n": 1
+    },
+    {
+     "id": "rloo_trainer",
+     "port": "in_metrics",
+     "n": 1
+    },
+    {
+     "id": "final_checker",
+     "port": "in_metrics",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "reward_hacking_monitor",
+     "port": "in_metrics",
+     "n": 4
+    }
+   ],
+   "scenarios": [
+    "best_of_n_prm",
+    "classic_rlhf_ppo",
+    "grpo_rlvr",
+    "online_dpo_judge",
+    "rloo_code",
+    "sft_baseline"
+   ]
+  }
+ },
+ "human_eval": {
+  "plain": "People rate answers on a sample of held-out prompts.",
+  "role": "After a trainer.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Evaluation & Ablation",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "safety_eval": {
+  "plain": "Measures how often the model complies with harmful requests and how often it refuses harmless ones.",
+  "role": "After a trainer.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Evaluation & Ablation",
+   "after": [
+    {
+     "id": "dpo_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "eval_prompt_set",
+     "port": "in_prompts",
+     "n": 1
+    }
+   ],
+   "before": [],
+   "scenarios": [
+    "rlaif_constitutional"
+   ]
+  }
+ },
+ "unit_test_reward": {
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [],
+   "before": [
+    {
+     "id": "rloo_trainer",
+     "port": "in_reward",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "rloo_code"
+   ]
+  }
+ },
+ "reward_model_pretrained": {
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [],
+   "before": [
+    {
+     "id": "pair_builder",
+     "port": "in_reward",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "iterative_dpo"
+   ]
+  }
+ },
+ "fw_trl": {
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Frameworks & Infra",
+   "after": [],
+   "before": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "grpo_rlvr"
+   ]
+  }
+ },
+ "fw_openrlhf": {
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Frameworks & Infra",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "fw_verl": {
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Frameworks & Infra",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "gpu_pool": {
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Frameworks & Infra",
+   "after": [],
+   "before": [
+    {
+     "id": "vllm_colocate",
+     "port": "in_compute",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "grpo_rlvr"
+   ]
+  }
+ },
+ "deepspeed_zero": {
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Frameworks & Infra",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "vllm_colocate": {
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Frameworks & Infra",
+   "after": [
+    {
+     "id": "gpu_pool",
+     "port": "in_compute",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "grpo_rlvr"
+   ]
+  }
+ },
+ "model_registry_rl": {
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Deploy",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "serve_policy": {
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Deploy",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ }
+}

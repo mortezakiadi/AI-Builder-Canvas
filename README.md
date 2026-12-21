@@ -20,7 +20,7 @@ It started as a copy of a general "AI Builder Canvas" (a canvas for model archit
 - **Undo and redo** for every change (toolbar buttons, ⌘Z / ⇧⌘Z, Ctrl+Z / Ctrl+Y).
 - **Run.** With the included runner, the *Run* button starts the exported script on your machine and streams its log. A *trial run* (on by default) uses 5 steps per stage, 32 training rows, a small model and no vLLM, to prove the pipeline works before you spend GPU time.
 - **Results on the canvas.** While a run goes, each trainer shows a strip with its main number (reward for online RL, the chosen-vs-rejected margin for DPO-style methods, loss for SFT), a trend arrow and a small chart. Click the trainer for every metric. Warnings appear when most GRPO groups have identical rewards, answers double in length, KL climbs past 10, a value turns NaN, or DPO's chosen and rejected rewards both fall. You can also import results from a run made elsewhere: a Hugging Face `trainer_state.json` or the `metrics.jsonl` the script writes.
-- **Lessons.** The *Learn* button on any RL part opens how it works, when to use it, the formula, pitfalls and papers.
+- **Lessons.** The *Learn* button on any RL part (or *Open the full lesson* in its properties) shows the formula in LaTeX, a plain-English reading, and every piece of the formula in its own colour. Click a piece, a coloured word or a chip to highlight it everywhere and read what it means and how to say it (β is "BAY-tuh"). Each concept keeps one colour in every lesson: the policy is always orange, the frozen reference always violet. The lesson also shows where the part sits in a pipeline (what usually feeds it and what it feeds, taken from the scenarios), a worked example with real numbers, and pitfalls. 40 RL parts have a formula; the rest have the plain reading and the pipeline position. Formulas are drawn with KaTeX, stored in the repo so it works offline.
 
 | Scenarios | Hyperparameters | Which method? |
 |---|---|---|
@@ -69,6 +69,9 @@ To run on a GPU machine instead, copy the exported script there and set the same
 | `data/` | Generated catalog JSON. Do not edit by hand. |
 | `tools/rl_catalog.py` | Source of truth for the RL parts, ports, hyperparameters, lessons and framework support. |
 | `tools/rl_scenarios.py` | Source of truth for the scenarios and the method picker. |
+| `tools/rl_lessons.py` | Source of truth for the lesson formulas, plain readings and formula pieces. |
+| `host/lesson.js` | Turns lesson formulas into coloured, clickable KaTeX. |
+| `vendor/katex/` | KaTeX 0.19.1 (MIT licence), so formulas render without internet. |
 | `tools/build_catalog.py` | Builds `data/` and fails on any illegal connection, unknown part or bad default. |
 | `tools/build_icons.py` | Draws the RL icons. |
 | `tests/assistant.test.mjs` | Every scenario validates clean and covers its stages; each check fires on a crafted bad design; export uses the documented TRL classes and wires the metrics callback. |

@@ -8,7 +8,7 @@
   const frame = $("editor");
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const AUTOSAVE = "rlc_autosave_v1", STORE = "rlc_designs_v1";
-  let cat = null, scenarios = [], paths = [], wizard = null;
+  let cat = null, scenarios = [], paths = [], wizard = null, lessons = {}, groups = [];
   let graph = { nodes: [], edges: [] };
   let editorReady = false, pending = [];
   let demoScenario = null;
@@ -21,9 +21,10 @@
 
   async function loadData() {
     const get = (f) => fetch(`data/${f}`, { cache: "no-store" }).then(r => r.json());
-    const [components, compat, rules, frameworks, stages, sc, gp, wz] = await Promise.all([
+    const [components, compat, rules, frameworks, stages, sc, gp, wz, ls, pg] = await Promise.all([
       get("components.json"), get("compatibility.json"), get("must_have_rules.json"), get("frameworks.json"),
-      get("stages.json"), get("scenarios.json"), get("guided_paths.json"), get("wizard.json")]);
+      get("stages.json"), get("scenarios.json"), get("guided_paths.json"), get("wizard.json"), get("lessons.json"), get("palette_groups.json")]);
+    lessons = ls; groups = pg;
     cat = { components: Object.fromEntries(components.map(c => [c.id, c])), allow: compat.allow, rules, frameworks, stages };
     scenarios = sc; paths = gp; wizard = wz;
   }
@@ -197,22 +198,69 @@
   // ------------------------------------------------------------ lessons
   function showLesson(typeId) {
     const ct = cat.components[typeId]; if (!ct) return;
-    const t = ct.teach || {};
+    const t = ct.teach || {}, L = lessons[typeId] || { parts: {}, order: [] };
+    const parts = L.parts || {};
+    const gcolor = (g) => (groups.find(x => x.name === g) || {}).color || "#94a3b8";
+    const nameOf = (id) => (cat.components[id] || {}).display_name || id;
+    const portWord = (p) => esc(String(p || "").replace(/^in_/, "").replace("addons", "add-ons"));
+    let formulaHtml = "";
+    if ((L.tex || []).length && window.katex) {
+      try { formulaHtml = RLLesson.renderFormula(katex, L).join(""); } catch (e) { formulaHtml = `<pre>${esc(L.tex.join("\n"))}</pre>`; }
+    }
+    const chips = (L.order || []).filter(id => parts[id]).map(id => `<button class="piece-chip" data-piece="${id}" style="border-color:${parts[id].color}">
+        <span class="pc-sym">${window.katex ? RLLesson.pieceTex(katex, parts[id]) : esc(parts[id].tex)}</span><span class="pc-name">${esc(parts[id].name)}</span></button>`).join("");
+    const w = L.where || { after: [], before: [], scenarios: [] };
+    const flowChip = (id, sub) => `<span class="flow-chip" style="border-color:${gcolor((cat.components[id] || {}).category)}" title="${esc((cat.components[id] || {}).description || "")}">${esc(nameOf(id))}${sub ? `<small>${sub}</small>` : ""}</span>`;
+    const after = (w.after || []).slice(0, 4), before = (w.before || []).slice(0, 4);
+    const isAddon = (w.before || []).length && (w.before || []).every(b => b.port === "in_addons");
+    let whereText = `<p>It lives in the <b style="color:${gcolor(ct.category)}">${esc(ct.category)}</b> palette.`;
+    if (after.length) whereText += ` It usually comes after ${after.map(a => `<b>${esc(nameOf(a.id))}</b> (into its ${portWord(a.port)} input)`).join(", ")}.`;
+    if (before.length) whereText += isAddon ? ` It plugs into the add-ons port of ${before.map(b => `<b>${esc(nameOf(b.id))}</b>`).join(", ")}.`
+      : ` Its output usually goes into ${before.map(b => `<b>${esc(nameOf(b.id))}</b> (as its ${portWord(b.port)} input)`).join(", ")}.`;
+    whereText += "</p>";
+    if (L.role) whereText += `<p>${esc(L.role)}</p>`;
+    const flow = `<div class="flow"><div class="flow-col">${after.map(a => flowChip(a.id, "→ " + portWord(a.port))).join("") || '<span class="dim">no inputs</span>'}</div>
+        <div class="flow-arrow">→</div><div class="flow-col"><span class="flow-chip me" style="border-color:${gcolor(ct.category)};background:${gcolor(ct.category)}22">${esc(ct.display_name)}</span></div>
+        <div class="flow-arrow">→</div><div class="flow-col">${before.map(b => flowChip(b.id, portWord(b.port))).join("") || '<span class="dim">ends here</span>'}</div></div>`;
+    const usedIn = (w.scenarios || []).map(id => scenarios.find(s => s.id === id)).filter(Boolean);
     const ports = (ct.ports || []).map(p => `<li>${p.direction === "in" ? "Input" : "Output"}: <b>${esc(p.label || p.name.replace(/^(in|out)_/, ""))}</b> (${esc(p.port_type)})${p.direction === "in" ? (p.required ? (p.required === true ? ", required" : `, required when ${esc(p.required.param)} ${esc(p.required.op)} ${esc(p.required.value)}`) : ", optional") : ""}</li>`).join("");
     const params = (ct.params || []).map(p => `<li><b>${esc(p.label)}</b>: default ${esc(p.default)}${p.rec ? `, usual ${p.rec[0]} to ${p.rec[1]}` : ""} <span class="dim">(${p.src === "trl" ? "TRL default" : "typical starting point"})</span>${p.hint ? ". " + esc(p.hint) : ""}</li>`).join("");
-    const used = scenarios.filter(s => paths.find(p => p.id === s.id).steps.some(x => x.type_id === typeId));
-    modal(ct.display_name, `<div class="detail">
-      <p>${esc(ct.description)}</p>
-      ${t.what ? `<p><b>How it works:</b> ${esc(t.what)}</p>` : ""}
+    const sec = (n, title, color) => `<div class="ls-sec"><span class="ls-num" style="background:${color}">${n}</span>${title}</div>`;
+    let n = 0;
+    const html = `<div class="lesson-x">
+      <p class="ls-desc">${esc(ct.description)}</p>
+      ${formulaHtml ? `${sec(++n, "The formula", "#FF9900")}<div class="ls-formula">${formulaHtml}</div><div class="ls-hint">Click any coloured piece of the formula, a coloured word, or a chip below.</div>` : ""}
+      ${L.plain || t.what ? `${sec(++n, "In plain English", "#38bdf8")}<p class="ls-plain">${L.plain ? RLLesson.renderWords(L.plain, parts) : esc(t.what)}</p>` : ""}
+      ${chips ? `${sec(++n, "Each piece, one at a time", "#a78bfa")}<div class="piece-chips">${chips}</div><div class="piece-box" id="piece-box"></div>` : ""}
+      ${L.example ? `${sec(++n, "Worked example", "#34d399")}<p>${RLLesson.renderWords(L.example, parts)}</p>` : ""}
+      ${L.note ? `<p class="dim">${esc(L.note)}</p>` : ""}
+      ${sec(++n, "Where it sits in a pipeline", "#f472b6")}${flow}${whereText}
       ${t.when ? `<p><b>Use it when:</b> ${esc(t.when)}</p>` : ""}
-      ${t.math ? `<p><b>The math:</b></p><pre>${esc(t.math)}</pre>` : ""}
-      ${(t.pitfalls || []).length ? `<p><b>Watch out:</b></p><ul>${t.pitfalls.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
-      ${ports ? `<p><b>Connections:</b></p><ul>${ports}</ul>` : ""}
-      ${params ? `<p><b>Hyperparameters:</b></p><ul>${params}</ul>` : ""}
-      ${(t.papers || []).length ? `<p><b>Read:</b> ${t.papers.map(esc).join("; ")}</p>` : ""}
-      ${used.length ? `<p><b>Used in scenarios:</b> ${used.map(s => `<a href="#" data-sc="${s.id}">${esc(s.title)}</a>`).join(", ")}</p>` : ""}
-      </div>`, true);
-    $("modal-body").querySelectorAll("[data-sc]").forEach(a => a.onclick = (e) => { e.preventDefault(); showScenarioDetail(a.dataset.sc); });
+      ${usedIn.length ? `<p><b>Used in scenarios:</b> ${usedIn.map(s => `<a href="#" data-sc="${s.id}">${esc(s.title)}</a>`).join(", ")}</p>` : ""}
+      ${(t.pitfalls || []).length ? `${sec(++n, "Watch out", "#f87171")}<ul>${t.pitfalls.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+      ${params ? `<details><summary>Hyperparameters</summary><ul>${params}</ul></details>` : ""}
+      ${ports ? `<details><summary>Connections</summary><ul>${ports}</ul></details>` : ""}
+      ${(t.papers || []).length ? `<p class="dim"><b>Read:</b> ${t.papers.map(esc).join("; ")}</p>` : ""}
+      </div>`;
+    modal(ct.display_name, html, true);
+    const body = $("modal-body");
+    const focus = (pid) => {
+      const p = parts[pid]; if (!p) return;
+      body.querySelectorAll(".fp, .fw, .piece-chip").forEach(el => el.classList.remove("on"));
+      body.querySelectorAll(`.fp-${pid}, .piece-chip[data-piece="${pid}"]`).forEach(el => el.classList.add("on"));
+      const f = body.querySelector(".ls-formula"); if (f) f.classList.add("focus");
+      const box = $("piece-box");
+      if (box) box.innerHTML = `<div class="pb-sym" style="border-color:${p.color}">${window.katex ? RLLesson.pieceTex(katex, p) : esc(p.tex)}</div>
+        <div class="pb-text"><div class="pb-name" style="color:${p.color}">${esc(p.name)}</div>
+        ${p.say ? `<div class="pb-say">🔊 Say it: <b>${esc(p.say)}</b></div>` : ""}
+        <div class="pb-what">${esc(p.what || "")}</div></div>`;
+    };
+    body.querySelectorAll(".fp, .fw, .piece-chip").forEach(el => el.addEventListener("click", (e) => {
+      const pid = el.dataset.piece || [...el.classList].find(c => c.startsWith("fp-")).slice(3);
+      e.stopPropagation(); focus(pid);
+    }));
+    if ((L.order || []).length) focus(L.order[0]);
+    body.querySelectorAll("[data-sc]").forEach(a => a.onclick = (e) => { e.preventDefault(); showScenarioDetail(a.dataset.sc); });
   }
 
   // ------------------------------------------------------------ save / open / export
