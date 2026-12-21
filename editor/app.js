@@ -325,6 +325,7 @@
       const chipW = Math.min(200, 14 + label.length * 7);
       const chip = rect(minX + 10, minY - 11, chipW, 22, "group-chip");
       chip.setAttribute("rx", 7); chip.dataset.group = gr.id;
+      const ct = document.createElementNS(svg.namespaceURI, "title"); ct.textContent = "Click to select this box (then Delete removes it with everything inside). Drag to move it."; chip.appendChild(ct);
       const t = text(minX + 10 + chipW / 2, minY + 4, label, "group-chip-txt", "middle");
       t.dataset.group = gr.id;
       g.appendChild(chip); g.appendChild(t);
@@ -812,11 +813,17 @@
     // pan + selection background
     svg.addEventListener("mousedown", onSceneMouseDown);
     svg.addEventListener("wheel", onWheel, { passive: false });
+    // Double-click empty space inside a box to select the whole box.
+    svg.addEventListener("dblclick", (e) => {
+      if (e.target.closest(".node") || e.target.closest("[data-edge]") || e.target.closest(".port")) return;
+      const w = screenToWorld(e.clientX, e.clientY); const g = groupAt(w.x, w.y);
+      if (g) { selectGroup(g.id); toast(`Selected the box “${g.label || "box"}”. Press Delete to remove it with everything inside.`, "ok"); }
+    });
     // delegated interactions
     nodesLayer.addEventListener("mousedown", onNodeLayerDown);
     groupsLayer.addEventListener("mousedown", (e) => {
       const gEl = e.target.closest("[data-group]");
-      if (gEl) { selectGroup(gEl.dataset.group); e.stopPropagation(); }
+      if (gEl) { selectGroup(gEl.dataset.group); e.stopPropagation(); startGroupDrag(gEl.dataset.group, e); }
     });
     calloutsLayer.addEventListener("mousedown", (e) => {
       const cEl = e.target.closest("[data-callout]");
@@ -1109,8 +1116,8 @@
 
   function deleteSelection() {
     if (selectedGroup) {
-      // Deleting a group removes the box only, never its member components.
-      design.groups = (design.groups || []).filter(g => g.id !== selectedGroup);
+      // Deleting a box removes everything inside it: its parts and every line touching them.
+      return deleteGroup(selectedGroup, true);
     } else if (selectedCallout) {
       design.callouts = (design.callouts || []).filter(c => c.id !== selectedCallout);
     } else if (selectedEdge) {
@@ -1290,9 +1297,52 @@
     }
     body.innerHTML = '<p class="muted">Select a component or connection. Drag empty space to move the whole diagram. To group: click <b>Group ×N</b> in the toolbar, then drag a box around the components.</p>'; // Req 20.5
   }
+  function deleteGroup(groupId, withContents) {
+    const gr = (design.groups || []).find(g => g.id === groupId); if (!gr) return;
+    const ids = new Set(gr.node_ids || []);
+    design.groups = design.groups.filter(g => g.id !== groupId);
+    if (withContents) {
+      const nEdges = design.edges.filter(e => ids.has(e.source.node) || ids.has(e.target.node)).length;
+      design.nodes = design.nodes.filter(n => !ids.has(n.id));
+      design.edges = design.edges.filter(e => !ids.has(e.source.node) && !ids.has(e.target.node));
+      (design.groups || []).forEach(g => { g.node_ids = (g.node_ids || []).filter(id => !ids.has(id)); });
+      design.callouts = (design.callouts || []).filter(c => !ids.has(c.node_id));
+      toast(`Deleted “${gr.label || "box"}”: ${ids.size} parts and ${nEdges} lines. Undo brings it back.`, "ok");
+    } else toast(`Removed the box “${gr.label || "box"}”. Its ${ids.size} parts stay.`, "ok");
+    design.nodes.forEach(n => delete n.__issue);
+    clearSelection(); render(); emitChange();
+  }
+  // Dragging a box's title tab moves the box with everything inside it.
+  function startGroupDrag(groupId, e) {
+    const gr = (design.groups || []).find(g => g.id === groupId); if (!gr || readonly) return;
+    const w0 = screenToWorld(e.clientX, e.clientY);
+    const origins = {}; (gr.node_ids || []).forEach(id => { const n = nodeById(id); if (n) origins[id] = { x: n.x, y: n.y }; });
+    const ids = new Set(Object.keys(origins));
+    const wps = design.edges.filter(ed => ids.has(ed.source.node) && ids.has(ed.target.node) && ed.waypoints).map(ed => ({ ed, orig: ed.waypoints.map(p => ({ ...p })) }));
+    let moved = false;
+    const mv = (ev) => {
+      const w = screenToWorld(ev.clientX, ev.clientY), dx = w.x - w0.x, dy = w.y - w0.y;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+      moved = true;
+      Object.entries(origins).forEach(([id, o]) => { const n = nodeById(id); if (n) { n.x = Math.round(o.x + dx); n.y = Math.round(o.y + dy); } });
+      wps.forEach(({ ed, orig }) => { ed.waypoints = orig.map(p => ({ x: p.x + dx, y: p.y + dy })); });
+      render();
+    };
+    const up = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); if (moved) emitChange(); };
+    window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+  }
   function renderGroupProps(body, gr) {
     if (!gr) { body.innerHTML = ""; return; }
     body.innerHTML = "";
+    if (!readonly) {
+      const n = (gr.node_ids || []).length;
+      const all = document.createElement("button"); all.className = "tb danger"; all.style = "display:block;width:100%;margin-bottom:6px";
+      all.textContent = `Delete box and its ${n} parts (Delete key)`; all.onclick = () => deleteGroup(gr.id, true);
+      body.appendChild(all);
+      const only = document.createElement("button"); only.className = "tb"; only.style = "display:block;width:100%;margin-bottom:10px";
+      only.textContent = "Remove the box only, keep the parts"; only.onclick = () => deleteGroup(gr.id, false);
+      body.appendChild(only);
+    }
     body.appendChild(sectionLabel("Group box"));
     body.appendChild(fieldText("Label", gr.label || "×N Layers", (v, errEl) => {
       if (v.length > LABEL_MAX) { errEl.textContent = "Too long"; return false; }
@@ -1306,11 +1356,9 @@
     add.textContent = "+ Add components to this box";
     add.onclick = () => addToGroup(gr.id);
     body.appendChild(add);
-    const del = document.createElement("button");
-    del.className = "tb"; del.style = "display:block;width:100%";
-    del.textContent = "Delete group box (keeps components)";
-    del.onclick = () => deleteSelection();
-    body.appendChild(del);
+    const tip = document.createElement("p"); tip.className = "muted"; tip.style = "font-size:11px";
+    tip.textContent = "Drag the box's title tab to move everything inside it.";
+    body.appendChild(tip);
   }
   function renderCalloutProps(body, c) {
     if (!c) { body.innerHTML = ""; return; }
@@ -1340,6 +1388,12 @@
     if (!node) { body.innerHTML = ""; return; }
     const ct = comp(node.type_id); body.innerHTML = "";
     deleteButton(body, "Delete this part");
+    const owner = (design.groups || []).find(g => (g.node_ids || []).includes(node.id));
+    if (owner && !readonly) {
+      const sb = document.createElement("button"); sb.className = "tb"; sb.style = "width:100%;margin-bottom:10px";
+      sb.textContent = `Select its box “${owner.label || "box"}”`; sb.onclick = () => selectGroup(owner.id);
+      body.appendChild(sb);
+    }
     body.appendChild(fieldText("Label", node.label, (v, errEl) => {
       if (v.length < 1 || v.length > LABEL_MAX) { errEl.textContent = `Label must be 1–${LABEL_MAX} characters.`; return false; } // Req 1.8
       node.label = v; render(); emitChange(); return true;

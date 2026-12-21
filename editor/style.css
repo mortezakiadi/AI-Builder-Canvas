@@ -133,7 +133,7 @@ html, body { margin: 0; height: 100%; background: var(--bg-primary); color: var(
 /* "×N Layers" group boxes */
 .group-box { fill: rgba(96,165,250,.12); stroke: #60a5fa; stroke-width: 1.8; stroke-dasharray: 7 5; pointer-events: none; }
 .group-box.selected { stroke: var(--accent); stroke-width: 2; }
-.group-chip { fill: #1e3a5f; stroke: #60a5fa; stroke-width: 1; cursor: pointer; }
+.group-chip { fill: #1e3a5f; stroke: #60a5fa; stroke-width: 1; cursor: grab; }
 .group-chip-txt { fill: #dbeafe; font-size: 11px; font-weight: 700; cursor: pointer; pointer-events: none; }
 #scene.diagram-look .group-box { fill: rgba(37,99,235,.05); stroke: #2563eb; }
 #scene.diagram-look .group-chip { fill: #dbeafe; stroke: #2563eb; }
@@ -311,3 +311,4 @@ html, body { margin: 0; height: 100%; background: var(--bg-primary); color: var(
 .res-v { font-variant-numeric: tabular-nums; }
 .res-chart path { fill: none; stroke: #FF9900; stroke-width: 1.5; }
 .tb.danger { border-color: #7f1d1d; color: #fecaca; } .tb.danger:hover { background: rgba(239,68,68,.15); }
+.group-box.selected { stroke: #FF9900 !important; stroke-width: 2.5 !important; }

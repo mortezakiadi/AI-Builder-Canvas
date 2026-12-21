@@ -504,7 +504,7 @@
       <li><b>Learn:</b> the Learn button on a palette item opens its lesson: how it works, the math, pitfalls, papers.</li>
       <li><b>Saving:</b> the design autosaves in this browser. Save names it; Open lists saved designs and imports files.</li>
       <li><b>Export recipe:</b> a TRL starting script, a framework-neutral recipe, and the design file.</li>
-      <li><b>Delete:</b> click a part or a line to select it, then press Delete or Backspace, or use the red Delete button at the top of the Properties panel. Shift + drag selects several parts.</li>
+      <li><b>Delete:</b> click a part or a line to select it, then press Delete or Backspace, or use the red Delete button at the top of the Properties panel. Shift + drag selects several parts. To delete a whole pipeline box, click its title tab (or "Select its box" on any part inside) and press Delete: the box goes with all its parts and lines. Undo brings it back.</li>
       <li><b>Move and zoom:</b> drag empty space or scroll to move around; pinch, or hold Ctrl/⌘ and scroll, to zoom; Fit shows everything.</li>
       <li><b>Undo / Redo:</b> the toolbar buttons, or ⌘Z and ⇧⌘Z (Ctrl+Z and Ctrl+Y).</li>
       <li><b>Run:</b> when the app was started with the included runner, starts the exported script on this machine. A trial run checks the pipeline in a few steps on a small model. Results appear under each trainer; click it for every metric. Run also imports results from a run made elsewhere.</li></ul></div>`);
