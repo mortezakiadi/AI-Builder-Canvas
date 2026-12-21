@@ -910,7 +910,7 @@
       const row = document.createElement("div"); row.className = "sp-item";
       const label = c.dir === "in" ? `${nodeName(c.other)} → ${name}` : `${name} → ${nodeName(c.other)}`;
       row.innerHTML = `<div class="sp-text"><div class="sp-name">${escapeHtml(label)}</div><div class="sp-reason">${c.src.ptype} into ${c.tgt.port.replace(/^in_/, "")}${c.free ? "" : " (that input already has a connection)"}</div></div><button class="sp-add" title="Connect">＋</button>`;
-      row.querySelector(".sp-add").onclick = (e) => { e.stopPropagation(); connectPorts(c.src, c.tgt); row.remove(); };
+      row.querySelector(".sp-add").onclick = (e) => { e.stopPropagation(); connectPorts(c.src, c.tgt); row.remove(); if (!p.querySelector(".sp-item")) p.hidden = true; };
       p.appendChild(row);
     });
     $("sp-close").onclick = () => { p.hidden = true; };
@@ -946,6 +946,7 @@
   // ---- node move + connect (Task 9.2/9.3, 10) ----
   let drag = null;
   function onNodeLayerDown(e) {
+    if (document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) document.activeElement.blur();
     const toggle = e.target.closest('[data-role="expand"]');
     if (toggle) {
       const node = nodeById(toggle.dataset.node);
@@ -1127,6 +1128,8 @@
 
   // ---- pan / marquee-select on empty canvas ----
   function onSceneMouseDown(e) {
+    // Leave any text box (such as the palette search) so Delete and Undo reach the canvas.
+    if (document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) document.activeElement.blur();
     if (e.target.closest(".node") || e.target.closest(".port") || e.target.closest(".edge") || e.target.closest(".edge-hit") || e.target.closest(".edge-handle")) return;
     // Group mode: the next drag boxes the components to group (no modifier needed).
     if (groupLassoMode) { startMarquee(e, finishGroupLasso); return; }
@@ -1231,14 +1234,21 @@
     const wps = ensureWaypoints(edge);
     if (idx >= 0 && idx < wps.length) { wps.splice(idx, 1); render(); emitChange(); }
   }
+  // Two-finger scroll (or a mouse wheel) moves the canvas. Pinch, or Ctrl/⌘ + scroll,
+  // zooms, in proportion to how far you pinch, so one gesture cannot jump to 400%.
   function onWheel(e) {
     e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-    zoomAt(e.clientX, e.clientY, factor);
+    if (e.ctrlKey || e.metaKey) {
+      const factor = Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) * 0.004);
+      zoomAt(e.clientX, e.clientY, factor);
+      return;
+    }
+    design.viewport.x -= e.deltaX; design.viewport.y -= e.deltaY;
+    applyViewport();
   }
   function zoomAt(sx, sy, factor) {
     const v = design.viewport;
-    const nz = Math.min(4, Math.max(0.25, v.zoom * factor)); // Req 1.6
+    const nz = Math.min(2, Math.max(0.25, v.zoom * factor));
     const r = svg.getBoundingClientRect();
     const wx = (sx - r.left - v.x) / v.zoom, wy = (sy - r.top - v.y) / v.zoom;
     v.x = (sx - r.left) - wx * nz; v.y = (sy - r.top) - wy * nz; v.zoom = nz;
@@ -1321,9 +1331,15 @@
     del.onclick = () => deleteSelection();
     body.appendChild(del);
   }
+  function deleteButton(body, label) {
+    if (readonly) return;
+    const b = document.createElement("button"); b.className = "tb danger"; b.style = "width:100%;margin-bottom:10px";
+    b.textContent = label + "  (Delete key)"; b.onclick = () => deleteSelection(); body.appendChild(b);
+  }
   function renderNodeProps(body, node) {
     if (!node) { body.innerHTML = ""; return; }
     const ct = comp(node.type_id); body.innerHTML = "";
+    deleteButton(body, "Delete this part");
     body.appendChild(fieldText("Label", node.label, (v, errEl) => {
       if (v.length < 1 || v.length > LABEL_MAX) { errEl.textContent = `Label must be 1–${LABEL_MAX} characters.`; return false; } // Req 1.8
       node.label = v; render(); emitChange(); return true;
@@ -1527,6 +1543,7 @@
   function renderEdgeProps(body, e) {
     if (!e) { body.innerHTML = ""; return; }
     body.innerHTML = ""; e.style = e.style || { ...FLOW_STYLE[e.flow_type || "data"], weight: 2 };
+    deleteButton(body, "Delete this connection");
     // Flow type — "feedback"/"residual" render as bowed loops (send + receive).
     body.appendChild(fieldSelect("Flow type", ["data", "control", "cached", "residual", "feedback"], e.flow_type || "data", v => {
       e.flow_type = v;

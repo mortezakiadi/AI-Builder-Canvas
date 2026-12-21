@@ -310,3 +310,4 @@ html, body { margin: 0; height: 100%; background: var(--bg-primary); color: var(
 .res-row { margin-top: 8px; } .res-k { color: #94a3b8; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .res-v { font-variant-numeric: tabular-nums; }
 .res-chart path { fill: none; stroke: #FF9900; stroke-width: 1.5; }
+.tb.danger { border-color: #7f1d1d; color: #fecaca; } .tb.danger:hover { background: rgba(239,68,68,.15); }

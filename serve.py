@@ -116,6 +116,12 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=ROOT, **kw)
 
+    def end_headers(self):
+        # Always revalidate static files, so an updated app is never served from a stale browser cache.
+        if not self.path.startswith("/api/"):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def log_message(self, fmt, *args):  # keep the terminal quiet except for API calls
         if self.path.startswith("/api/"):
             sys.stderr.write("%s %s\n" % (self.command, self.path))
