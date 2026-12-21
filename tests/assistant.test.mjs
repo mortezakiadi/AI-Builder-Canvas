@@ -231,7 +231,7 @@ test("every lesson formula renders in KaTeX and every piece is explained", () =>
   const katex = require("../vendor/katex/katex.min.js");
   const LS = require("../host/lesson.js");
   const lessons = load("lessons.json");
-  for (const c of comps.filter(c => !c.general)) assert.ok(lessons[c.id] && lessons[c.id].where, `${c.id} has a lesson`);
+  for (const c of comps) assert.ok(lessons[c.id] && lessons[c.id].where && (lessons[c.id].plain || lessons[c.id].tex), `${c.id} has a lesson`);
   for (const [id, l] of Object.entries(lessons)) {
     const html = LS.renderFormula(katex, l);
     html.forEach(h => assert.doesNotMatch(h, /katex-error/, id));

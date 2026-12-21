@@ -317,3 +317,24 @@ L["final_checker"] = {"plain": "Scores selected answers with a checker that took
 L["experiment_tracker"] = {"plain": "Logs every metric and config so runs can be compared.", "role": "Receives metrics from trainers and evaluators."}
 L["human_eval"] = {"plain": "People rate answers on a sample of held-out prompts.", "role": "After a trainer."}
 L["safety_eval"] = {"plain": "Measures how often the model complies with harmful requests and how often it refuses harmless ones.", "role": "After a trainer."}
+
+L["unit_test_reward"] = {"tex": [r"[[r]] = \frac{\#\text{ tests passed}}{\#\text{ tests}}"],
+                         "plain": "Run the generated code against the problem's tests in a sandbox. {{r:The reward}} is the share of tests that pass (or 1/0 for all-or-nothing).",
+                         "example": "7 of 10 tests pass: reward 0.7.", "role": "A reward signal for RLOO or GRPO on code tasks."}
+L["reward_model_pretrained"] = {"tex": [r"[[r]]([[x]], [[y]]) = r_\phi([[x]], [[y]])"],
+                                "plain": "An already trained reward model reads {{x:the prompt}} and {{y:the answer}} and returns {{r:one score}}.",
+                                "role": "A reward signal for PPO, Online DPO or Best-of-N."}
+L["fw_trl"] = {"plain": "Hugging Face's post-training library. Its trainers (SFT, Reward, GRPO, RLOO, DPO, KTO, and PPO, ORPO, Online DPO, CPO in the experimental package) are what the Export recipe writes.",
+               "role": "Plugs into a trainer's add-ons port to say which library runs it."}
+L["fw_openrlhf"] = {"plain": "A Ray, vLLM and DeepSpeed framework for large-scale RLHF: SFT, reward models, PPO, REINFORCE++, GRPO, RLOO and DPO/IPO/cDPO.",
+                    "role": "Plugs into a trainer's add-ons port."}
+L["fw_verl"] = {"plain": "A framework for large-scale online RL: SFT plus PPO, GRPO, GSPO, ReMax, REINFORCE++, RLOO, PRIME, DAPO and Dr.GRPO, with vLLM or SGLang rollouts.",
+                "role": "Plugs into a trainer's add-ons port."}
+L["gpu_pool"] = {"plain": "The GPUs this stage runs on. The canvas uses the type and count for its rough memory check.", "role": "Plugs into a trainer's add-ons port."}
+L["deepspeed_zero"] = {"tex": [r"\text{ZeRO-3: } \frac{16\,\Psi}{N} \text{ bytes per GPU}"],
+                       "plain": "Shards optimizer state, gradients and (at stage 3) weights across the N GPUs, so a model that needs 16 bytes per parameter fits.",
+                       "example": "A 7B model across 8 GPUs at ZeRO-3: 16 × 7 / 8 = 14 GB per GPU before activations.", "role": "Between the GPU pool and the trainer."}
+L["vllm_colocate"] = {"plain": "Where vLLM generates rollouts: on the training GPUs (colocate) or on a separate vLLM server. The same choice also lives inside each online trainer's box.",
+                      "role": "Plugs into an online trainer's add-ons port."}
+L["model_registry_rl"] = {"plain": "Stores the trained checkpoint with its config, data versions and evaluation results.", "role": "After training, before serving."}
+L["serve_policy"] = {"plain": "Deploys the trained policy behind an API with vLLM or SGLang.", "role": "The end of a pipeline."}

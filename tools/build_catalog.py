@@ -27,6 +27,10 @@ sys.path.insert(0, HERE)
 import rl_catalog as rc  # noqa: E402
 import rl_scenarios as rs  # noqa: E402
 import rl_lessons as rlz  # noqa: E402
+import general_boxes as gbx  # noqa: E402
+import general_lessons_a as gla  # noqa: E402
+import general_lessons_b as glb  # noqa: E402
+import greek as gk  # noqa: E402
 import re  # noqa: E402
 
 BASE = os.path.join(HERE, "base")
@@ -137,13 +141,45 @@ def absorb_into_boxes(sc, ref_type, edges, steps_out, by_id, allow):
     sc["_absorbed"], sc["_slots"] = absorbed, slots
 
 
-def build_lessons(by_id, patterns):
+GREEK_RE = re.compile(r"\\(" + "|".join(sorted(gk.GREEK, key=len, reverse=True)) + r")(?![A-Za-z])")
+
+
+def wrap_greek(cid, ls):
+    """Turn every bare Greek letter in the formula into a clickable piece."""
+    parts = dict(ls.get("parts", {}))
+    out = []
+    for line in ls.get("tex", []):
+        chunks = re.split(r"(\[\[\w+\]\])", line)
+        for i, ch in enumerate(chunks):
+            if ch.startswith("[["):
+                continue
+            def sub(m):
+                name = m.group(1)
+                pid = "gk_" + name
+                if pid not in parts:
+                    sym, say, generic = gk.GREEK[name]
+                    own = gk.MEANING.get((cid, name))
+                    what = f"Here {sym} ({name}): {own}." if own else f"Here {sym} ({name}) is {generic}."
+                    parts[pid] = {"tex": "\\" + name, "color": "#e2e8f0", "name": f"{sym} ({name})", "say": say, "what": what}
+                return f"[[{pid}]]"
+            chunks[i] = GREEK_RE.sub(sub, ch)
+        out.append("".join(chunks))
+    return {**ls, "tex": out, "parts": parts} if ls.get("tex") else ls
+
+
+def build_lessons(by_id, patterns, base_composites=None, base_paths=None, containers=None):
     """Resolve each lesson's pieces and add where the part sits in the scenarios."""
     out = {}
     marker = re.compile(r"\[\[(\w+)\]\]|\{\{(\w+):")
-    for cid, ls in rlz.L.items():
+    general = {**gla.G, **glb.G}
+    every = {**{k: (v, False) for k, v in rlz.L.items()}, **{k: (v, True) for k, v in general.items()}}
+    for c in by_id.values():
+        if c.get("general") and c["id"] not in general:
+            fail(f"general part {c['id']} has no lesson")
+    for cid, (ls, is_general) in every.items():
         if cid not in by_id:
             fail(f"lesson for unknown component {cid}")
+        ls = wrap_greek(cid, ls)
         text = " ".join(ls.get("tex", []) + [ls.get("plain", ""), ls.get("example", "")])
         ids = []
         for m in marker.finditer(text):
@@ -153,6 +189,8 @@ def build_lessons(by_id, patterns):
         parts = {}
         for pid in ids:
             base = dict(rlz.PIECES.get(pid, {}))
+            if is_general:
+                base.update(gla.GP.get(pid, {}))
             base.update(ls.get("parts", {}).get(pid, {}))
             if "tex" not in base or "color" not in base or "name" not in base:
                 fail(f"lesson {cid}: piece {pid} needs tex, color and name")
@@ -168,13 +206,49 @@ def build_lessons(by_id, patterns):
             a, b = types[e["from"]], types[e["to"]]
             feeds[a][(b, e["to_port"])] += 1
             fed_by[b][(a, e["to_port"])] += 1
+    # the general composites and guided paths from the original canvas
+    for p in (base_composites or {}).values():
+        types = {n["ref"]: n["type_id"] for n in p["nodes"]}
+        for e in p.get("edges", []):
+            feeds[types[e["from"]]][(types[e["to"]], e["to_port"])] += 1
+            fed_by[types[e["to"]]][(types[e["from"]], e["to_port"])] += 1
+    for p in (base_paths or []):
+        types = {s["ref"]: s["type_id"] for s in p["steps"] if s.get("action") == "add" and s.get("ref")}
+        for s in p["steps"]:
+            if s.get("action") != "add":
+                continue
+            for src in s.get("connect_from", []) or []:
+                r = src if isinstance(src, str) else src.get("ref")
+                if r in types:
+                    feeds[types[r]][(s["type_id"], (src.get("to_port") if isinstance(src, dict) else None) or "")] += 1
+                    fed_by[s["type_id"]][(types[r], (src.get("to_port") if isinstance(src, dict) else None) or "")] += 1
+    path_titles = {p["id"]: p["title"] for p in (base_paths or [])}
+    in_paths = defaultdict(set)
+    for p in (base_paths or []):
+        for s in p["steps"]:
+            if s.get("type_id"):
+                in_paths[s["type_id"]].add(p["id"])
     inside = defaultdict(list)  # part -> trainers whose box can hold it
     for tid, box in rc.TRAINER_BOXES.items():
         for ch in box["children"]:
             for t in ch["allowed"]:
                 inside[t].append(tid)
-    for cid in [c["id"] for c in rc.COMPONENTS]:
+    for (cid, spec) in (containers or {}).items():
+        if cid in rc.TRAINER_BOXES:
+            continue
+        for ch in spec["children"]:
+            for t in ch["allowed"]:
+                inside[t].append(cid)
+    for cid in [c["id"] for c in rc.COMPONENTS] + [c["id"] for c in by_id.values() if c.get("general")]:
         lesson = out.setdefault(cid, {"parts": {}, "order": []})
+        if cid in (containers or {}) and cid not in rc.TRAINER_BOXES:
+            spec = containers[cid]
+            lesson["box"] = [{"ref": ch["ref"], "type_id": ch["type_id"], "role": ch["role"], "why": gbx.ROLE_WHY.get(ch["role"], ""),
+                              "allowed": ch["allowed"], "active_when": None,
+                              "relation": next((r["label"] for r in spec["relations"] if r["to"] == ch["ref"] and r["kind"] != "skip"), None)} for ch in spec["children"]]
+            lesson["box_title"] = spec.get("title")
+        if in_paths.get(cid):
+            lesson["paths"] = sorted(path_titles[p] for p in in_paths[cid])
         if cid in rc.TRAINER_BOXES:
             box = rc.TRAINER_BOXES[cid]
             lesson["box"] = [{"ref": ch["ref"], "type_id": ch["type_id"], "role": ch["role"], "why": ch["why"],
@@ -198,6 +272,11 @@ def main():
         c["related"] = [r for r in c.get("related", []) if r not in REMOVED]
         c["general"] = True
     rl_components = rc.COMPONENTS
+    for (gid, name, catg, desc, _role) in gbx.INTERNAL:
+        base_components.append({"id": gid, "display_name": name, "category": catg, "description": desc, "icon": f"icons/{gid}.svg",
+                                "ports": [], "related": [], "is_container": False, "general": True, "internal": True, "params": []})
+    for gid in gbx.NEW_BOXES:
+        next(c for c in base_components if c["id"] == gid)["is_container"] = True
     ids = [c["id"] for c in base_components + rl_components]
     dup = {i for i in ids if ids.count(i) > 1}
     if dup:
@@ -244,6 +323,27 @@ def main():
 
     # containers / composites / paths from the base, minus removed items
     containers = {k: v for k, v in load("containers.json").items() if k not in REMOVED}
+    # General containers: same box format as the trainers, with a role per part.
+    internal_role = {gid: role for (gid, _n, _c, _d, role) in gbx.INTERNAL}
+    for cid, spec in list(containers.items()):
+        allowed = {s["name"]: s["allowed_types"] for s in spec.get("slots", [])}
+        kids = [{"ref": ch["ref"], "type_id": ch["type_id"], "role": gbx.ROLE_OF.get(ch["type_id"], "trainable"),
+                 "allowed": allowed.get(ch["ref"], [ch["type_id"]])} for ch in spec["children"]]
+        rels = []
+        for e in spec.get("edges", []):
+            ptype = next((p["port_type"] for p in by_id[next(ch["type_id"] for ch in spec["children"] if ch["ref"] == e["from"])]["ports"] if p["name"] == e["from_port"]), "")
+            rels.append({"from": e["from"], "to": e["to"], "kind": "skip" if e["to_port"] == "in_skip" else "flow",
+                         "label": "skip: adds the block's input back" if e["to_port"] == "in_skip" else gbx.PORT_WORDS.get(ptype, ptype.replace("_", " "))})
+        containers[cid] = {**spec, "rl": True, "children": kids, "relations": rels, "port_slots": {}, "title": gbx.TITLES.get(cid, "Inside, in order:")}
+    for cid, nb in gbx.NEW_BOXES.items():
+        containers[cid] = {"display_name": by_id[cid]["display_name"], "rl": True, "edges": [], "slots": [], "port_slots": {}, "title": "Inside:",
+                           "children": [{"ref": r, "type_id": t, "role": internal_role[t], "allowed": [t]} for (r, t) in nb["children"]],
+                           "relations": [{"from": a, "to": b, "kind": k, "label": l} for (a, b, k, l) in nb["relations"]]}
+    for cid, spec in containers.items():
+        for ch in spec["children"]:
+            if ch["type_id"] not in by_id or any(t not in by_id for t in ch["allowed"]):
+                fail(f"box {cid}: unknown part in slot {ch['ref']}")
+
     for tid, box in rc.TRAINER_BOXES.items():
         for ch in box["children"]:
             for t in ch["allowed"]:
@@ -255,7 +355,7 @@ def main():
         for port in box["port_slots"]:
             if port not in {p["name"] for p in by_id[tid]["ports"]}:
                 fail(f"box {tid}: no port {port}")
-        containers[tid] = {"display_name": by_id[tid]["display_name"], "rl": True,
+        containers[tid] = {"display_name": by_id[tid]["display_name"], "rl": True, "title": "One GPU job holds:",
                            "children": [{**ch, "dx": 0, "dy": i * 40} for i, ch in enumerate(box["children"])],
                            "edges": [], "relations": box["relations"], "port_slots": box["port_slots"],
                            "slots": [{"name": ch["ref"], "allowed_types": ch["allowed"]} for ch in box["children"] if len(ch["allowed"]) > 1]}
@@ -373,7 +473,7 @@ def main():
     write("stages.json", rc.STAGES)
     write("scenarios.json", scenarios_out)
     write("wizard.json", rs.WIZARD)
-    write("lessons.json", build_lessons(by_id, patterns))
+    write("lessons.json", build_lessons(by_id, patterns, base_composites, base_paths, containers))
     print(f"OK: {len(rl_components)} RL components, {len(base_components)} general, {len(patterns)} scenarios/patterns, "
           f"{len(base_composites)} general composites, {len(groups)} palette groups")
 

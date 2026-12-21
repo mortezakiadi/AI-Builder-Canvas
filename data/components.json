@@ -6047,7 +6047,7 @@
    }
   ],
   "related": [],
-  "is_container": false,
+  "is_container": true,
   "general": true
  },
  {
@@ -6532,7 +6532,7 @@
   "related": [
    "static_quantization"
   ],
-  "is_container": false,
+  "is_container": true,
   "general": true
  },
  {
@@ -6655,7 +6655,7 @@
   "related": [
    "model_distillation"
   ],
-  "is_container": false,
+  "is_container": true,
   "general": true
  },
  {
@@ -6704,7 +6704,7 @@
    "speculative_decoding",
    "weight_pruning"
   ],
-  "is_container": false,
+  "is_container": true,
   "general": true
  },
  {
@@ -9161,5 +9161,135 @@
   ],
   "is_container": false,
   "general": true
+ },
+ {
+  "id": "g_frozen_base",
+  "display_name": "Frozen base model",
+  "category": "Transformer Architecture",
+  "description": "The pretrained model, loaded and never changed.",
+  "icon": "icons/g_frozen_base.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "general": true,
+  "internal": true,
+  "params": []
+ },
+ {
+  "id": "g_prefix_vectors",
+  "display_name": "Trainable prefix vectors",
+  "category": "Training",
+  "description": "A few learned vectors added in front of every layer's keys and values. They are the only weights that change.",
+  "icon": "icons/g_prefix_vectors.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "general": true,
+  "internal": true,
+  "params": []
+ },
+ {
+  "id": "g_teacher",
+  "display_name": "Teacher model",
+  "category": "Inference Optimization",
+  "description": "The large model whose output probabilities the student learns to copy.",
+  "icon": "icons/g_teacher.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "general": true,
+  "internal": true,
+  "params": []
+ },
+ {
+  "id": "g_student",
+  "display_name": "Student model",
+  "category": "Inference Optimization",
+  "description": "The smaller model being trained.",
+  "icon": "icons/g_student.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "general": true,
+  "internal": true,
+  "params": []
+ },
+ {
+  "id": "g_distill_loss",
+  "display_name": "Distillation loss",
+  "category": "Training",
+  "description": "Compares the student's softened probabilities with the teacher's.",
+  "icon": "icons/g_distill_loss.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "general": true,
+  "internal": true,
+  "params": []
+ },
+ {
+  "id": "g_draft",
+  "display_name": "Draft model",
+  "category": "Inference Optimization",
+  "description": "A small, fast model that guesses the next few tokens.",
+  "icon": "icons/g_draft.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "general": true,
+  "internal": true,
+  "params": []
+ },
+ {
+  "id": "g_target",
+  "display_name": "Target model",
+  "category": "Inference Optimization",
+  "description": "The large model whose answers you want. It checks the draft's guesses in one pass.",
+  "icon": "icons/g_target.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "general": true,
+  "internal": true,
+  "params": []
+ },
+ {
+  "id": "g_accept",
+  "display_name": "Accept / reject check",
+  "category": "Inference Optimization",
+  "description": "Keeps the longest run of guessed tokens the target model agrees with.",
+  "icon": "icons/g_accept.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "general": true,
+  "internal": true,
+  "params": []
+ },
+ {
+  "id": "g_fp_weights",
+  "display_name": "Full-precision weights",
+  "category": "Quantization",
+  "description": "The real weights, kept in 16 or 32 bits and updated by training.",
+  "icon": "icons/g_fp_weights.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "general": true,
+  "internal": true,
+  "params": []
+ },
+ {
+  "id": "g_fake_quant",
+  "display_name": "Fake quantization",
+  "category": "Quantization",
+  "description": "Rounds the weights to the low-bit grid in the forward pass, so the model learns to cope with rounding.",
+  "icon": "icons/g_fake_quant.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "general": true,
+  "internal": true,
+  "params": []
  }
 ]

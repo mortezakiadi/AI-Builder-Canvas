@@ -14,9 +14,9 @@
     return line.replace(/\[\[(\w+)\]\]/g, (m, id) => {
       const p = parts[id];
       if (!p) throw new Error("unknown piece " + id);
-      const wrapped = `\\htmlClass{fp fp-${id}}{\\textcolor{${p.color}}{${p.tex}}}`;
+      const wrapped = `{\\htmlClass{fp fp-${id}}{\\textcolor{${p.color}}{${p.tex}}}}`;
       // Keep big operators (sum, product) as operators so their limits stack above and below.
-      return /^\\(sum|prod)$/.test(p.tex) ? `\\mathop{${wrapped}}\\limits` : wrapped;
+      return /^\\(sum|prod)$/.test(p.tex) ? `\\mathop${wrapped}\\limits` : wrapped;
     });
   }
   function renderFormula(katex, lesson) {

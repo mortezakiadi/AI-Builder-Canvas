@@ -579,7 +579,9 @@
     });
   }
   // ---- trainer boxes: the models one training job holds ----
-  const ROLE_TXT = { trainable: "trainable", frozen: "🔒 frozen", synced: "⟳ synced" };
+  const ROLE_TXT = { trainable: "trainable", frozen: "🔒 frozen", synced: "⟳ synced", noweights: "no weights", state: "data", service: "service" };
+  const ROLE_WHY = { trainable: "Its weights are learned during training.", frozen: "Used as it is; its weights are not changed here.",
+    noweights: "A fixed operation. It has no weights to learn.", state: "Stores data or a cache, not weights.", service: "Calls a model, a tool or a managed service." };
   function condTrue(node, c) {
     if (!c) return true;
     const v = Number((node.params || {})[c.param]);
@@ -592,7 +594,7 @@
       const ext = port && design.edges.find(e => e.target.node === node.id && e.target.port === port);
       const tid = node.container.slots[ch.ref] || ch.type_id;
       const active = condTrue(node, ch.active_when) && !ext;
-      let why = tid === ch.type_id ? (ch.why || "") : ((comp(tid) || {}).description || "");
+      let why = tid === ch.type_id && ch.why ? ch.why : `${(comp(tid) || {}).description || ""} ${ROLE_WHY[ch.role] || ""}`.trim();
       if (!condTrue(node, ch.active_when)) why = `Not loaded: ${ch.active_when.param} is ${node.params[ch.active_when.param]}. Set ${ch.active_when.param} above ${ch.active_when.value} to use it.`;
       if (ext) why = `Replaced by ${nodeName(ext.source.node)}, wired into the ${port.replace(/^in_/, "")} input from outside.`;
       return { ...ch, tid, active, ext, why, name: (comp(tid) || {}).display_name || tid, params: node.container.params[ch.ref] || {} };
@@ -604,7 +606,8 @@
   function drawBox(g, node) {
     const NS = svg.namespaceURI, rows = boxRows(node), top = boxTop(node), spec = catalog.containers[node.type_id];
     const panel = rect(0, top, NODE_W, 18 + rows.length * BOX_ROW, "box-panel"); panel.setAttribute("rx", 8); g.appendChild(panel);
-    g.appendChild(text(10, top + 13, "One GPU job holds:", "box-title"));
+    g.appendChild(text(10, top + 13, spec.title || "Inside:", "box-title"));
+    const idx = {}; rows.forEach((r, i) => { idx[r.ref] = i; });
     const yOf = {};
     rows.forEach((r, i) => {
       const y = top + 18 + i * BOX_ROW; yOf[r.ref] = y + BOX_ROW / 2;
@@ -615,22 +618,30 @@
       const img = document.createElementNS(NS, "image");
       img.setAttribute("x", 27); img.setAttribute("y", y + 6); img.setAttribute("width", 14); img.setAttribute("height", 14);
       img.setAttribute("href", `${ICONS}/${r.tid}.svg`); row.appendChild(img);
-      row.appendChild(text(45, y + 15, fit(r.name, 17), "box-name"));
-      row.appendChild(text(NODE_W - 9, y + 15, r.active ? ROLE_TXT[r.role] || r.role : (r.ext ? "replaced" : "not loaded"), "box-role " + (r.active ? r.role : "off"), "end"));
-      const rel = (spec.relations || []).find(x => x.to === r.ref);
-      if (rel) row.appendChild(text(45, y + 27, fit(rel.label, 26), "box-rel"));
-      else if (r.ref === "policy") row.appendChild(text(45, y + 27, "from the model input", "box-rel"));
+      // Line 1: the part's name. Line 2: its role, then how it connects.
+      row.appendChild(text(45, y + 15, fit(r.name, 22), "box-name"));
+      const roleTxt = r.active ? (ROLE_TXT[r.role] || r.role) : (r.ext ? "replaced" : "not loaded");
+      const line2 = document.createElementNS(NS, "text");
+      line2.setAttribute("x", 45); line2.setAttribute("y", y + 27);
+      const t1 = document.createElementNS(NS, "tspan"); t1.setAttribute("class", "box-role " + (r.active ? r.role : "off")); t1.textContent = roleTxt; line2.appendChild(t1);
+      const rel = (spec.relations || []).find(x => x.to === r.ref && x.kind !== "skip");
+      const relTxt = rel ? (idx[rel.from] === i - 1 ? "" : `from ${(rows[idx[rel.from]] || {}).name || rel.from}: `) + rel.label : (r.ref === "policy" ? "from the model input" : "");
+      if (relTxt) { const t2 = document.createElementNS(NS, "tspan"); t2.setAttribute("class", "box-rel"); t2.textContent = " · " + fit(relTxt, Math.max(8, 30 - roleTxt.length)); line2.appendChild(t2); }
+      row.appendChild(line2);
       const tt = document.createElementNS(NS, "title");
       tt.textContent = `${r.name}: ${r.why}${(r.allowed || []).length > 1 ? " Click to swap it, or drop a part from the palette here." : " Click to see its settings."}`;
       row.appendChild(tt);
       g.appendChild(row);
     });
     // relation lines on the left rail, from the policy row to each related row
-    (spec.relations || []).forEach((rel, k) => {
+    // Neighbouring rows get a short arrow; anything that jumps rows gets its own lane on the left rail.
+    let lane = 0;
+    (spec.relations || []).forEach(rel => {
       const y1 = yOf[rel.from], y2 = yOf[rel.to]; if (y1 == null || y2 == null) return;
-      const x = 8 + k * 4, p = document.createElementNS(NS, "path");
-      p.setAttribute("d", `M22,${y1} H${x} V${y2} H22`); p.setAttribute("class", "box-link " + rel.kind);
-      p.setAttribute("marker-end", "url(#arrow)"); g.appendChild(p);
+      const p = document.createElementNS(NS, "path");
+      if (idx[rel.to] === idx[rel.from] + 1 && rel.kind === "flow") p.setAttribute("d", `M16,${y1 + 6} V${y2 - 6}`);
+      else { const x = Math.max(3, 13 - (lane++ % 4) * 3); p.setAttribute("d", `M22,${y1} H${x} V${y2} H22`); }
+      p.setAttribute("class", "box-link " + rel.kind); p.setAttribute("marker-end", "url(#arrow)"); g.appendChild(p);
     });
   }
   let focusSlot = null;
@@ -1520,7 +1531,7 @@
       node.text_style = { ...(node.text_style || {}), size: v }; render(); emitChange(); return true;
     }));
     // container: sketch of how the interior parts wire together, then editable slots
-    if (ct.is_container && node.container) { renderInteriorSketch(body, ct, node); renderSlots(body, node, ct); }
+    if (ct.is_container && node.container && !node.container.rl) { renderInteriorSketch(body, ct, node); renderSlots(body, node, ct); }
     // add a side detail callout attached to this component
     const cbtn = document.createElement("button");
     cbtn.className = "tb"; cbtn.style = "margin-top:8px"; cbtn.textContent = "+ Add callout";
@@ -1531,7 +1542,7 @@
     // learning description (Req 20.4 / 4)
     body.appendChild(sectionLabel("About"));
     const d = document.createElement("div"); d.className = "desc"; d.textContent = ct.description || "No description available."; body.appendChild(d);
-    if (!ct.general) {
+    {
       const lb = document.createElement("button"); lb.className = "tb primary"; lb.style = "margin:8px 0;width:100%";
       lb.textContent = "Open the full lesson (formula, pieces, where it sits)";
       lb.onclick = () => post({ type: "request_teach", type_id: ct.id });
@@ -1550,7 +1561,8 @@
   // kept but flagged, because researchers try odd values on purpose.
   function renderBoxProps(body, node) {
     const rows = boxRows(node);
-    body.appendChild(sectionLabel("Inside this trainer (one GPU job)"));
+    const bspec = catalog.containers[node.type_id] || {};
+    body.appendChild(sectionLabel(comp(node.type_id).method ? "Inside this trainer (one GPU job)" : "Inside this part"));
     if (!node.container.expanded) {
       const b = document.createElement("button"); b.className = "tb"; b.style = "width:100%;margin-bottom:6px";
       b.textContent = "▸ Show the box on the canvas"; b.onclick = () => { node.container.expanded = true; render(); emitChange(); renderProps(); };
@@ -2279,6 +2291,15 @@
   function loadDocument(payload) {
     const doc = payload.document || payload;
     design = { design_id: doc.design_id || "local", name: doc.name || "Untitled", nodes: doc.nodes || [], edges: doc.edges || [], viewport: doc.viewport || { x: 40, y: 60, zoom: 1 }, groups: doc.groups || [], callouts: doc.callouts || [] };
+    // Designs saved before every box used the new format: rebuild their insides, keeping chosen slots.
+    design.nodes.forEach(n => {
+      const spec = catalog.containers[n.type_id];
+      if (spec && spec.rl && n.container && !n.container.rl) {
+        const old = n.container.slots || {}, fresh = expandContainer(n.type_id);
+        Object.entries(old).forEach(([ref, t]) => { if (t && fresh.slots[ref] !== undefined) { fresh.slots[ref] = t; fresh.params[ref] = slotDefaults(t); } });
+        fresh.expanded = !!n.container.expanded; n.container = fresh;
+      }
+    });
     // ensure seq beyond existing ids
     const nums = [...design.nodes.map(n => n.id), ...design.edges.map(e => e.id)].map(s => parseInt(String(s).replace(/\D/g, ""), 10)).filter(Number.isFinite);
     seq = (nums.length ? Math.max(...nums) : 0) + 1;

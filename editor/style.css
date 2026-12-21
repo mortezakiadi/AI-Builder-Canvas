@@ -335,3 +335,6 @@ html, body { margin: 0; height: 100%; background: var(--bg-primary); color: var(
 .slot-swap, .slot-param { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #cbd5e1; margin-top: 4px; }
 .slot-swap select, .slot-param select, .slot-param input[type=text], .slot-param input[type=number] { flex: 1; min-width: 0; }
 .slot-param .src { font-size: 9px; padding: 0 4px; border-radius: 4px; background: rgba(52,211,153,.15); color: #34d399; }
+.box-role.noweights { fill: #94a3b8; } .box-role.state { fill: #facc15; } .box-role.service { fill: #e879f9; }
+.slot-role.noweights { color: #94a3b8; } .slot-role.state { color: #facc15; } .slot-role.service { color: #e879f9; }
+.box-link.flow { stroke: #64748b; } .box-link.skip { stroke: #34d399; stroke-dasharray: 3 2; }

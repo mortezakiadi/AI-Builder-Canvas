@@ -202,7 +202,7 @@
     const parts = L.parts || {};
     const gcolor = (g) => (groups.find(x => x.name === g) || {}).color || "#94a3b8";
     const nameOf = (id) => (cat.components[id] || {}).display_name || id;
-    const portWord = (p) => esc(String(p || "").replace(/^in_/, "").replace("addons", "add-ons"));
+    const portWord = (p) => esc(String(p || "").split(", ").map(x => x.replace(/^in_/, "").replace("addons", "add-ons").replace(/_/g, " ")).join(", "));
     let formulaHtml = "";
     if ((L.tex || []).length && window.katex) {
       try { formulaHtml = RLLesson.renderFormula(katex, L).join(""); } catch (e) { formulaHtml = `<pre>${esc(L.tex.join("\n"))}</pre>`; }
@@ -211,15 +211,17 @@
         <span class="pc-sym">${window.katex ? RLLesson.pieceTex(katex, parts[id]) : esc(parts[id].tex)}</span><span class="pc-name">${esc(parts[id].name)}</span></button>`).join("");
     const w = L.where || { after: [], before: [], scenarios: [] };
     const flowChip = (id, sub) => `<span class="flow-chip" style="border-color:${gcolor((cat.components[id] || {}).category)}" title="${esc((cat.components[id] || {}).description || "")}">${esc(nameOf(id))}${sub ? `<small>${sub}</small>` : ""}</span>`;
-    const after = (w.after || []).slice(0, 4), before = (w.before || []).slice(0, 4);
+    // One chip per neighbouring part, even when it connects through several ports.
+    const merge = (list) => { const m = new Map(); (list || []).forEach(x => { const o = m.get(x.id); if (o) { if (x.port && !o.ports.includes(x.port)) o.ports.push(x.port); o.n += x.n; } else m.set(x.id, { id: x.id, ports: x.port ? [x.port] : [], n: x.n, port: x.port }); }); return [...m.values()].map(o => ({ ...o, port: o.ports.join(", ") })); };
+    const after = merge(w.after).slice(0, 4), before = merge(w.before).slice(0, 4);
     const isAddon = (w.before || []).length && (w.before || []).every(b => b.port === "in_addons");
     let whereText = `<p>It lives in the <b style="color:${gcolor(ct.category)}">${esc(ct.category)}</b> palette.`;
-    if (after.length) whereText += ` It usually comes after ${after.map(a => `<b>${esc(nameOf(a.id))}</b> (into its ${portWord(a.port)} input)`).join(", ")}.`;
+    if (after.length) whereText += ` It usually comes after ${after.map(a => `<b>${esc(nameOf(a.id))}</b>${a.port ? ` (into its ${portWord(a.port)} input)` : ""}`).join(", ")}.`;
     if (before.length) whereText += isAddon ? ` It plugs into the add-ons port of ${before.map(b => `<b>${esc(nameOf(b.id))}</b>`).join(", ")}.`
-      : ` Its output usually goes into ${before.map(b => `<b>${esc(nameOf(b.id))}</b> (as its ${portWord(b.port)} input)`).join(", ")}.`;
+      : ` Its output usually goes into ${before.map(b => `<b>${esc(nameOf(b.id))}</b>${b.port ? ` (as its ${portWord(b.port)} input)` : ""}`).join(", ")}.`;
     whereText += "</p>";
     if (L.role) whereText += `<p>${esc(L.role)}</p>`;
-    const flow = `<div class="flow"><div class="flow-col">${after.map(a => flowChip(a.id, "→ " + portWord(a.port))).join("") || '<span class="dim">no inputs</span>'}</div>
+    const flow = `<div class="flow"><div class="flow-col">${after.map(a => flowChip(a.id, a.port ? "→ " + portWord(a.port) : "")).join("") || '<span class="dim">no inputs</span>'}</div>
         <div class="flow-arrow">→</div><div class="flow-col"><span class="flow-chip me" style="border-color:${gcolor(ct.category)};background:${gcolor(ct.category)}22">${esc(ct.display_name)}</span></div>
         <div class="flow-arrow">→</div><div class="flow-col">${before.map(b => flowChip(b.id, portWord(b.port))).join("") || '<span class="dim">ends here</span>'}</div></div>`;
     const usedIn = (w.scenarios || []).map(id => scenarios.find(s => s.id === id)).filter(Boolean);
@@ -234,13 +236,14 @@
       ${chips ? `${sec(++n, "Each piece, one at a time", "#a78bfa")}<div class="piece-chips">${chips}</div><div class="piece-box" id="piece-box"></div>` : ""}
       ${L.example ? `${sec(++n, "Worked example", "#34d399")}<p>${RLLesson.renderWords(L.example, parts)}</p>` : ""}
       ${L.note ? `<p class="dim">${esc(L.note)}</p>` : ""}
-      ${(L.box || []).length ? `${sec(++n, "What's inside the box", "#22d3ee")}<p>One training job of this trainer holds these models in GPU memory at the same time. Click ▸ on the trainer to open its box.</p>
-        <div class="box-list">${L.box.map(b => `<div class="box-item"><img src="icons/${b.type_id}.svg" alt=""><div><b>${esc(nameOf(b.type_id))}</b> <span class="role ${b.role}">${{ trainable: "trainable", frozen: "🔒 frozen", synced: "⟳ synced" }[b.role]}</span>
+      ${(L.box || []).length ? `${sec(++n, "What's inside the box", "#22d3ee")}<p>${L.box_title ? "This part is made of the parts below. Click ▸ on it on the canvas to open it, and swap a part where a choice is offered." : "One training job of this trainer holds these models in GPU memory at the same time. Click ▸ on the trainer to open its box."}</p>
+        <div class="box-list">${L.box.map(b => `<div class="box-item"><img src="icons/${b.type_id}.svg" alt=""><div><b>${esc(nameOf(b.type_id))}</b> <span class="role ${b.role}">${{ trainable: "trainable", frozen: "🔒 frozen", synced: "⟳ synced", noweights: "no weights", state: "data", service: "service" }[b.role] || ""}</span>
           ${b.relation ? `<span class="dim"> · ${esc(b.relation)}</span>` : ""}<div class="dim">${esc(b.why)}${b.active_when ? ` Loaded only when ${esc(b.active_when.param)} ${esc(b.active_when.op)} ${esc(b.active_when.value)}.` : ""}</div>
           ${b.allowed.length > 1 ? `<div class="dim">Can be swapped for: ${b.allowed.filter(a => a !== b.type_id).map(a => esc(nameOf(a))).join(", ")}.</div>` : ""}</div></div>`).join("")}</div>` : ""}
-      ${(L.inside_of || []).length ? `${sec(++n, "Lives inside a trainer box", "#22d3ee")}<p>This part is usually not a separate icon. It sits inside the box of: ${L.inside_of.map(id => `<b>${esc(nameOf(id))}</b>`).join(", ")}. Open a trainer's box (▸) to see or swap it.</p>` : ""}
+      ${(L.inside_of || []).length ? `${sec(++n, "Also lives inside other parts", "#22d3ee")}<p>It is one of the parts inside: ${L.inside_of.map(id => `<b>${esc(nameOf(id))}</b>`).join(", ")}. Open that part's box (▸) on the canvas to see or swap it.</p>` : ""}
       ${sec(++n, "Where it sits in a pipeline", "#f472b6")}${flow}${whereText}
       ${t.when ? `<p><b>Use it when:</b> ${esc(t.when)}</p>` : ""}
+      ${(L.paths || []).length ? `<p><b>Used in guided paths:</b> ${L.paths.map(esc).join(", ")}. Type one of these in “Goal” and press Guide me.</p>` : ""}
       ${usedIn.length ? `<p><b>Used in scenarios:</b> ${usedIn.map(s => `<a href="#" data-sc="${s.id}">${esc(s.title)}</a>`).join(", ")}</p>` : ""}
       ${(t.pitfalls || []).length ? `${sec(++n, "Watch out", "#f87171")}<ul>${t.pitfalls.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
       ${params ? `<details><summary>Hyperparameters</summary><ul>${params}</ul></details>` : ""}
