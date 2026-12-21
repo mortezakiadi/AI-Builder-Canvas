@@ -102,8 +102,9 @@ SCENARIOS = [
         "steps": [
             step("base", "base_model", instruction="Add the starting model.", why="An instruct model that sometimes solves the task. If it never solves it, GRPO has nothing to reinforce."),
             step("prompts", "prompt_dataset", {"reference": "answer column (for a verifier)"}, "Add prompts that carry a hidden reference answer.", "The model only sees the prompt. The verifier reads the hidden answer to check what the model wrote."),
-            step("filter", "curriculum_filter", ["prompts"], instruction="Keep prompts of medium difficulty.", why="A prompt the model always or never solves gives every answer in the group the same reward, so its advantage is zero."),
             step("ver", "answer_verifier", instruction="Add the answer verifier.", why="A reward that code checks cannot be talked into a high score."),
+            step("filter", "curriculum_filter", ["prompts", "base", "ver"], instruction="Keep prompts of medium difficulty for this model.",
+                 why="Difficulty depends on the model, so the filter runs the starting model on each prompt and checks the answers with the verifier. A prompt it always or never solves gives every answer the same reward, so its advantage is zero."),
             step("fmt", "format_reward", instruction="Add a small format reward.", why="Rewards putting the answer where the verifier can find it."),
             step("comb", "reward_combiner", ["ver", "fmt"], instruction="Combine the two rewards.", why="TRL sums the reward functions with weights."),
             step("grpo", "grpo_trainer", ["base", "filter", "comb"], {"num_generations": 8, "beta": 0.0}, "Add the GRPO Trainer.", "Each prompt gets 8 answers; each answer is judged relative to the other 7. No critic is needed."),
@@ -268,6 +269,7 @@ SCENARIOS = [
             step("evp", "eval_prompt_set", instruction="Add held-out prompts.", why=""),
             step("win", "win_rate_eval", ["dpo", "evp"], instruction="Measure win rate per round.", why=""),
         ],
+        "extra_edges": [("dpo", "roll")],
     },
 ]
 

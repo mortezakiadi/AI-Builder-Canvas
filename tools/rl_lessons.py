@@ -247,6 +247,11 @@ L["rejection_sampler"] = {"tex": [r"\mathcal{D}_{\text{new}} = \big\{([[x]], y_i
                           "parts": {"tau": {"tex": r"\tau", "color": C["coef"], "name": "Tau: the keep threshold", "say": "tau: \"tow\"", "what": "Answers scoring at least τ (tau) are kept."}},
                           "plain": "Keep every sampled answer whose {{r:reward}} reaches {{tau:the threshold}}; the kept answers become new SFT data.",
                           "role": "Between a rollout engine and an SFT Trainer (expert iteration)."}
+L["dynamic_group_filter"] = {"tex": [r"\text{keep prompt } [[x]] \text{ only if } \operatorname{std}\big([[r]]_1, \dots, [[r]]_{[[G]]}\big) > 0"],
+                              "plain": "After the {{G:G answers}} to {{x:a prompt}} are scored, drop the prompt if every {{r:reward}} is the same, and sample more prompts until the batch is full. It is the difficulty filter, run continuously as the model improves.",
+                              "example": "Batch of 4 prompts with rewards [1,1,1,1], [0,1,0,0], [0,0,0,0], [1,0,1,1]: the first and third are dropped, two more prompts are sampled.",
+                              "role": "A choice inside the GRPO box. Available in veRL's DAPO recipe as filter_groups; TRL's GRPO has no such option."}
+L["group_filter_off"] = {"plain": "Every group is used. Groups whose answers all got the same reward still count toward the batch but teach nothing.", "role": "The default inside the GRPO box, matching TRL."}
 L["curriculum_filter"] = {"tex": [r"\hat{p}([[x]]) = \frac{1}{K}[[sum]]_{k=1}^{K}[[ind]]\big[[[r]]([[x]], y_k) = 1\big], \qquad \text{keep } [[x]] \text{ if } p_{\min} < \hat{p}([[x]]) < p_{\max}"],
                           "plain": "Try each {{x:prompt}} K times, count how often it is solved, and keep only prompts solved sometimes but not always.",
                           "example": "With K = 8: solved 0/8 or 8/8 is dropped; 3/8 = 0.375 is kept.",

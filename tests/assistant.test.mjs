@@ -249,3 +249,23 @@ test("a verifier warns when the prompts carry no hidden reference answers", () =
   graph.nodes.find(n => n.type_id === "prompt_dataset").params.reference = "none";
   assert.ok(A.validate(graph, cat).issues.some(i => i.rule_id === "verifier_needs_answers"));
 });
+
+test("the difficulty filter needs the model and a checker, not just prompts", () => {
+  const prompts = nodeOf("prompt_dataset"), f = nodeOf("curriculum_filter");
+  const miss = A.missingInputsOf(g([prompts, f], [edge(prompts, "out_prompts", f, "in_prompts")]), cat).map(m => m.port.name).sort();
+  assert.deepEqual(miss, ["in_checker", "in_model"]);
+  const grpo = composites.pattern_grpo_rlvr;
+  const fRef = grpo.nodes.find(n => n.type_id === "curriculum_filter").ref;
+  assert.deepEqual(grpo.edges.filter(e => e.to === fRef).map(e => e.to_port).sort(), ["in_checker", "in_model", "in_prompts"]);
+});
+
+test("dropping same-reward groups during training warns unless the job runs on veRL", () => {
+  const graph = fromPattern("pattern_grpo_rlvr");
+  const t = graph.nodes.find(n => n.type_id === "grpo_trainer");
+  t.container.slots.groupfilter = "dynamic_group_filter"; t.container.params.groupfilter = defaultsOf("dynamic_group_filter");
+  assert.ok(A.validate(graph, cat).issues.some(i => i.rule_id === "group_filter_framework"));
+  assert.match(R.trlScript(R.build(graph, cat)), /filter_groups: enable=True, metric=acc, max_num_gen_batches=10/);
+  const trl = graph.edges.find(e => e.target.node === t.id && graph.nodes.find(n => n.id === e.source.node).type_id === "fw_trl");
+  const verl = nodeOf("fw_verl"); graph.nodes.push(verl); trl.source.node = verl.id; trl.source.port = "out_fw";
+  assert.ok(!A.validate(graph, cat).issues.some(i => i.rule_id === "group_filter_framework"));
+});

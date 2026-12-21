@@ -377,6 +377,11 @@
       }
       // what the box holds
       boxSlots(v, t).forEach(s => {
+        if (s.ref === "groupfilter" && s.type_id === "dynamic_group_filter") {
+          const fw = v.inEdges(t.id, "in_addons").map(e => v.byId[e.source.node]).find(n => n && (cat.frameworks || {})[n.type_id]);
+          if (!fw || fw.type_id !== "fw_verl")
+            out.push({ rule_id: "group_filter_framework", severity: "warning", node_id: t.id, message: `${nm} drops same-reward groups during training, but ${fw ? cat.frameworks[fw.type_id].name : "TRL (the default export)"} has no such option. veRL's DAPO recipe does (filter_groups). Use veRL, or rely on the Difficulty Filter before training.` });
+        }
         if (s.ref === "rollout" && s.active && s.params.engine === "SGLang") {
           const fw = v.inEdges(t.id, "in_addons").map(e => v.byId[e.source.node]).find(n => n && (cat.frameworks || {})[n.type_id]);
           if (!fw || fw.type_id === "fw_trl")

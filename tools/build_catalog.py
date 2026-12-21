@@ -414,7 +414,8 @@ def main():
             edges.append({"from": src, "from_port": op, "to": dst, "to_port": ip})
             steps_out.append({"action": "connect", "from": src, "to": dst, "from_port": op, "to_port": ip,
                               "instruction": f"Connect {by_id[ref_type[src]]['display_name']} to {by_id[ref_type[dst]]['display_name']}.",
-                              "explanation": "Plugged into the trainer's add-ons port."})
+                              "explanation": "Plugged into the trainer's add-ons port." if ip == "in_addons" else
+                              "This closes the loop: the next round samples from the model this round trained."})
 
         absorb_into_boxes(sc, ref_type, edges, steps_out, by_id, allow)
 

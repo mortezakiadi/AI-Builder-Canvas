@@ -748,7 +748,9 @@
       const backward = isBackwardEdge(e);
       const wps = edgeWaypoints(e);
       const path = document.createElementNS(svg.namespaceURI, "path");
+      const looping = !wps.length && a.side === "right" && b.side === "left" && b.x < a.x - 20;
       const d = wps.length ? routePath(a, b, style.shape, wps)
+        : (looping || (backward && a.side === "right")) ? loopPath(a, b, s, t, lane++)
         : (backward ? sideBow(a, b, lane++) : routePath(a, b, style.shape, null, a.side));
       path.setAttribute("d", d);
       path.setAttribute("class", "edge" + (sel ? " selected" : "") + (backward ? " backward" : ""));
@@ -857,6 +859,12 @@
   function midpoint(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
   // Residual/backprop/skip edges bow out to the side as a clear bypass loop —
   // never a straight back-to-back line. `lane` staggers parallel skips.
+  // A loop back to an earlier part: out to the right, down under both parts, back left, in from the left.
+  function loopPath(a, b, s, t, lane) {
+    const low = Math.max(s.y + nodeH(s), t.y + nodeH(t)) + 26 + (lane || 0) * 14;
+    const r = 10, x1 = a.x + 22, x2 = b.x - 22;
+    return `M${a.x},${a.y} H${x1 - r} Q${x1},${a.y} ${x1},${a.y + r} V${low - r} Q${x1},${low} ${x1 - r},${low} H${x2 + r} Q${x2},${low} ${x2},${low - r} V${b.y + r} Q${x2},${b.y} ${x2 + r},${b.y} H${b.x}`;
+  }
   function sideBow(a, b, lane) {
     const bow = 90 + Math.abs(b.y - a.y) * 0.30 + (lane || 0) * 26;
     const cx = Math.max(a.x, b.x) + NODE_W * 0.4 + bow;
@@ -1035,6 +1043,7 @@
     (spec.edges || []).forEach(e => {
       addEdge(refMap[e.from], e.from_port, refMap[e.to], e.to_port, true);
     });
+    if (created.length > 1) layoutNodes(created.map(c => c.id), x, y);
     if (spec.scenario) {
       // Frame a pattern in its own labelled box so it reads as one solution.
       design.groups = design.groups || [];
@@ -1593,7 +1602,7 @@
           node.container.params[r.ref] = { ...(node.container.params[r.ref] || {}), [p.key]: v }; emitChange();
         };
         f.appendChild(inp);
-        if (p.src === "trl") { const s = document.createElement("span"); s.className = "src trl"; s.textContent = "TRL"; f.appendChild(s); }
+        if (p.src === "trl" || p.src === "verl") { const s = document.createElement("span"); s.className = "src trl"; s.textContent = p.src === "trl" ? "TRL" : "veRL"; f.appendChild(s); }
         card.appendChild(f);
       });
       card.onclick = (ev) => { if (ev.target.closest("select,input")) return; focusSlot = { node: node.id, ref: r.ref }; render(); renderProps(); };
@@ -1625,6 +1634,7 @@
       }
       const meta = document.createElement("div"); meta.className = "param-meta";
       const src = p.src === "trl" ? '<span class="src trl" title="Default checked against the TRL documentation">TRL default</span>'
+        : p.src === "verl" ? '<span class="src trl" title="Default from the veRL DAPO recipe">veRL default</span>'
         : '<span class="src typ" title="A common starting point, not a library default">typical</span>';
       const fmt = (x) => (typeof x === "number" && x !== 0 && Math.abs(x) < 1e-3) ? x.toExponential() : String(x);
       const range = p.rec ? ` usual ${fmt(p.rec[0])}–${fmt(p.rec[1])}` : "";
@@ -1885,51 +1895,113 @@
   }
   // Residual/skip and backprop (gradient/loss) edges flow "backward" in a diagram.
   function isBackwardEdge(e) {
+    // A reward signal flows forward into the trainer that uses it; only a line
+    // that really returns to an earlier part counts as backward.
+    if (edgePortType(e, "source") === "reward_fn") return false;
     if ((e.flow_type) === "residual" || (e.flow_type) === "feedback") return true;
     const back = new Set(["gradients", "loss"]);
     return back.has(edgePortType(e, "source")) || back.has(edgePortType(e, "target"));
   }
 
-  // ---- auto layout (Task 11) — forward flow only; respects arrangement ----
+  // ---- auto layout: left-to-right flow with forks, merges, loops and add-on satellites ----
+  const COL_GAP = 90, ROW_GAP = 34;
+  function nodeH(n) { return NODE_H + (runResults[n.id] ? 38 : 0) + boxHeight(n); }
+  function isAddonEdge(e) { return e.target.port === "in_addons"; }
+  // Lay out the given nodes; returns the height used. (ox, oy) is the top-left corner.
+  function layoutNodes(ids, ox, oy) {
+    const idSet = new Set(ids);
+    const edges = design.edges.filter(e => idSet.has(e.source.node) && idSet.has(e.target.node));
+    // Add-ons (framework, GPUs, sweeps, regularisers) hang under the part they plug into.
+    const satOf = {};
+    edges.filter(isAddonEdge).forEach(e => {
+      const src = e.source.node;
+      const others = edges.some(x => x.source.node === src && !isAddonEdge(x)) || edges.some(x => x.target.node === src && !isAddonEdge(x) && x.source.node !== src);
+      if (!others && !satOf[src]) satOf[src] = e.target.node;
+    });
+    const main = ids.filter(id => !satOf[id]);
+    // Break cycles: an edge back to an ancestor is a loop, drawn under the flow.
+    const out = {}; main.forEach(id => { out[id] = []; });
+    edges.forEach(e => { if (!isAddonEdge(e) && !isBackwardEdge(e) && out[e.source.node] && out[e.target.node] && e.source.node !== e.target.node) out[e.source.node].push(e); });
+    const state = {}, back = new Set();
+    const dfs = (u) => { state[u] = 1; out[u].forEach(e => { const v = e.target.node; if (state[v] === 1) back.add(e.id); else if (!state[v]) dfs(v); }); state[u] = 2; };
+    [...main].sort((x, y) => nodeById(x).x - nodeById(y).x).forEach(id => { if (!state[id]) dfs(id); });
+    const fwd = edges.filter(e => !isAddonEdge(e) && !isBackwardEdge(e) && !back.has(e.id) && out[e.source.node] && out[e.target.node] && e.source.node !== e.target.node);
+    // Rank by longest path; then pull each pure source next to its first consumer, so forks stay short.
+    const rank = {}; main.forEach(id => { rank[id] = 0; });
+    for (let k = 0; k < main.length; k++) fwd.forEach(e => { rank[e.target.node] = Math.max(rank[e.target.node], rank[e.source.node] + 1); });
+    const preds = (id) => fwd.filter(e => e.target.node === id).map(e => e.source.node);
+    const succs = (id) => fwd.filter(e => e.source.node === id).map(e => e.target.node);
+    for (let k = 0; k < 3; k++) main.forEach(id => { const ss = succs(id); if (!preds(id).length && ss.length) rank[id] = Math.max(0, Math.min(...ss.map(t => rank[t])) - 1); });
+    const maxR = Math.max(0, ...main.map(id => rank[id]));
+    const layers = []; for (let r = 0; r <= maxR; r++) layers.push(main.filter(id => rank[id] === r).sort((x, y) => nodeById(x).y - nodeById(y).y));
+    // Order within each column by the average position of its neighbours (fewer crossings).
+    const pos = {}; const setPos = () => layers.forEach(L => L.forEach((id, i) => { pos[id] = i; }));
+    setPos();
+    const bary = (id, nb) => { const v = nb(id).filter(x => pos[x] != null); return v.length ? v.reduce((a, x) => a + pos[x], 0) / v.length : pos[id]; };
+    for (let it = 0; it < 6; it++) {
+      for (let r = 1; r <= maxR; r++) { layers[r].sort((x, y) => bary(x, preds) - bary(y, preds)); setPos(); }
+      for (let r = maxR - 1; r >= 0; r--) { layers[r].sort((x, y) => bary(x, succs) - bary(y, succs)); setPos(); }
+    }
+    // Heights include the open box and the add-ons hanging underneath.
+    const satH = (id) => { const sats = Object.keys(satOf).filter(s => satOf[s] === id); return sats.length ? 22 + NODE_H : 0; };
+    const blockH = (id) => nodeH(nodeById(id)) + satH(id);
+    // Vertical position: centre each node on the parts it connects to, then push apart so nothing overlaps.
+    const y = {};
+    const place = (L, nb) => {
+      const want = L.map(id => { const v = nb(id).filter(x => y[x] != null); return { id, w: v.length ? v.reduce((a, x) => a + y[x], 0) / v.length : null }; });
+      let cursor = 0;
+      want.forEach((o, i) => { if (o.w == null) o.w = (i ? want[i - 1].w + blockH(want[i - 1].id) + ROW_GAP : 0); });
+      want.forEach(o => { const top = Math.max(o.w, cursor); y[o.id] = top; cursor = top + blockH(o.id) + ROW_GAP; });
+    };
+    layers.forEach((L, r) => place(L, r ? preds : () => []));
+    for (let it = 0; it < 2; it++) {
+      for (let r = maxR - 1; r >= 0; r--) { layers[r].forEach(id => { delete y[id]; }); place(layers[r], (id) => [...succs(id), ...preds(id)]); }
+      for (let r = 1; r <= maxR; r++) { layers[r].forEach(id => { delete y[id]; }); place(layers[r], (id) => [...preds(id), ...succs(id)]); }
+    }
+    const minY = Math.min(0, ...Object.values(y));
+    // A column is as wide as its widest row of add-ons.
+    const satCount = (id) => Object.keys(satOf).filter(s => satOf[s] === id).length;
+    const colX = []; let cx = ox;
+    for (let r = 0; r <= maxR; r++) {
+      const wide = Math.max(1, ...layers[r].map(satCount));
+      const extra = (wide - 1) * (NODE_W + 16);
+      colX[r] = cx + extra / 2; cx += NODE_W + COL_GAP + extra;
+    }
+    main.forEach(id => { const n = nodeById(id); n.x = Math.round(colX[rank[id]]); n.y = Math.round(oy + y[id] - minY); });
+    // Satellites in a short row under their target.
+    const satIndex = {};
+    Object.keys(satOf).forEach(s => {
+      const t = nodeById(satOf[s]), n = nodeById(s); const k = satIndex[satOf[s]] = (satIndex[satOf[s]] || 0) + 1;
+      const total = Object.keys(satOf).filter(x => satOf[x] === satOf[s]).length;
+      n.x = Math.round(t.x + (k - 1 - (total - 1) / 2) * (NODE_W + 16)); n.y = Math.round(t.y + nodeH(t) + 22);
+    });
+    // Sides that face the flow. Loops and add-ons get their own routing at draw time.
+    edges.forEach(e => {
+      if (isAddonEdge(e) && satOf[e.source.node]) { e.source.side = "top"; e.target.side = "bottom"; }
+      else { e.source.side = "right"; e.target.side = "left"; }
+      delete e.waypoints; delete e.waypoint;
+    });
+    const bottom = Math.max(...ids.map(id => { const n = nodeById(id); return n.y + nodeH(n); }));
+    return bottom - oy;
+  }
+  function components(ids) {
+    const adj = {}; ids.forEach(id => { adj[id] = new Set(); });
+    design.edges.forEach(e => { if (adj[e.source.node] && adj[e.target.node]) { adj[e.source.node].add(e.target.node); adj[e.target.node].add(e.source.node); } });
+    const seen = new Set(), comps = [];
+    ids.forEach(id => { if (seen.has(id)) return; const c = [], st = [id]; seen.add(id); while (st.length) { const u = st.pop(); c.push(u); adj[u].forEach(v => { if (!seen.has(v)) { seen.add(v); st.push(v); } }); } comps.push(c); });
+    return comps;
+  }
+  // Each separate pipeline is laid out on its own and the pipelines are stacked top to bottom.
   function autoLayout() {
     if (readonly || !design.nodes.length) return;
-    const forward = design.edges.filter(e => !isBackwardEdge(e));  // don't let residual/backprop distort layers
-    const layer = {}; const indeg = {};
-    design.nodes.forEach(n => { indeg[n.id] = 0; layer[n.id] = 0; });
-    forward.forEach(e => { indeg[e.target.node] = (indeg[e.target.node] || 0) + 1; });
-    let frontier = design.nodes.filter(n => (indeg[n.id] || 0) === 0).map(n => n.id);
-    const seen = new Set(frontier); let guard = 0;
-    while (frontier.length && guard++ < 2000) {
-      const next = [];
-      frontier.forEach(id => {
-        forward.filter(e => e.source.node === id).forEach(e => {
-          layer[e.target.node] = Math.max(layer[e.target.node] || 0, layer[id] + 1);
-          if (!seen.has(e.target.node)) { seen.add(e.target.node); next.push(e.target.node); }
-        });
-      });
-      frontier = next;
-    }
-    // Preserve the orientation the learner arranged in (vertical unless clearly horizontal).
-    const xs = design.nodes.map(n => n.x), ys = design.nodes.map(n => n.y);
-    const spreadX = Math.max(...xs) - Math.min(...xs), spreadY = Math.max(...ys) - Math.min(...ys);
-    const LR = spreadX > spreadY * 1.4;
-    const byLayer = {};
-    design.nodes.forEach(n => { (byLayer[layer[n.id]] ||= []).push(n); });
-    Object.keys(byLayer).forEach(L => {
-      // keep the within-layer order the learner already has (cross-axis position)
-      byLayer[L].sort((a, b) => (LR ? a.y - b.y : a.x - b.x));
-      byLayer[L].forEach((n, i) => {
-        if (LR) { n.x = 40 + Number(L) * (NODE_W + 90); n.y = 60 + i * (NODE_H + 50); }
-        else { n.x = 60 + i * (NODE_W + 70); n.y = 40 + Number(L) * (NODE_H + 90); }
-      });
+    const comps = components(design.nodes.map(n => n.id))
+      .sort((a, b) => Math.min(...a.map(id => nodeById(id).y)) - Math.min(...b.map(id => nodeById(id).y)));
+    let top = 40; const singles = [];
+    comps.forEach(c => {
+      if (c.length === 1) { singles.push(c[0]); return; }
+      top += layoutNodes(c, 40, top) + 90;
     });
-    // Orient each forward edge's endpoints to the sides that face the flow so
-    // fan-out/fan-in drop straight into each node instead of skimming past
-    // siblings (which looked like extra arrows landing on the wrong node).
-    forward.forEach(e => {
-      if (LR) { e.source.side = "right"; e.target.side = "left"; }
-      else { e.source.side = "bottom"; e.target.side = "top"; }
-    });
+    singles.forEach((id, i) => { const n = nodeById(id); n.x = 40 + (i % 6) * (NODE_W + 40); n.y = top + Math.floor(i / 6) * (NODE_H + 40); });
     render(); fitView(); emitChange();
   }
   function fitView() {

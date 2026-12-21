@@ -393,7 +393,7 @@
   "id": "curriculum_filter",
   "display_name": "Difficulty Filter (curriculum)",
   "category": "RL · Data & Feedback",
-  "description": "Keeps only prompts the current model solves sometimes. Prompts solved 0% or 100% of the time give no learning signal to group-based methods.",
+  "description": "Runs the model on each prompt a few times, checks the answers, and keeps only prompts it solves sometimes. Difficulty belongs to a prompt and a model together, so this needs both. Prompts solved 0% or 100% of the time give no learning signal to group-based methods.",
   "icon": "icons/curriculum_filter.svg",
   "ports": [
    {
@@ -401,6 +401,20 @@
     "direction": "in",
     "port_type": "prompts",
     "required": true
+   },
+   {
+    "name": "in_model",
+    "direction": "in",
+    "port_type": "model",
+    "required": true,
+    "label": "the model whose difficulty is measured"
+   },
+   {
+    "name": "in_checker",
+    "direction": "in",
+    "port_type": "reward_fn",
+    "required": true,
+    "label": "the check that decides solved or not"
    },
    {
     "name": "out_prompts",
@@ -456,7 +470,7 @@
   ],
   "glyph": "funnel",
   "teach": {
-   "what": "Sample each prompt a few times with the starting model, measure how often it is solved, keep the middle band.",
+   "what": "Sample each prompt a few times with the model that will be trained, check each answer, measure how often it is solved, keep the middle band.",
    "when": "GRPO and RLOO on verifiable tasks, where many prompts are too easy or too hard.",
    "math": "",
    "pitfalls": [
@@ -4216,6 +4230,62 @@
    }
   ],
   "glyph": "lock",
+  "internal": true
+ },
+ {
+  "id": "group_filter_off",
+  "display_name": "No group filtering",
+  "category": "RL · Reward Signals",
+  "description": "Every sampled group is used, including groups where all answers got the same reward (they add nothing, since every advantage is 0).",
+  "icon": "icons/group_filter_off.svg",
+  "ports": [],
+  "related": [
+   "curriculum_filter"
+  ],
+  "is_container": false,
+  "stage": "optimize",
+  "params": [],
+  "glyph": "funnel",
+  "internal": true
+ },
+ {
+  "id": "dynamic_group_filter",
+  "display_name": "Drop same-reward groups (dynamic sampling)",
+  "category": "RL · Reward Signals",
+  "description": "During training, throws away any prompt whose sampled answers all got the same reward, and samples more prompts until the batch is full. The difficulty filter kept up to date as the model improves (DAPO).",
+  "icon": "icons/dynamic_group_filter.svg",
+  "ports": [],
+  "related": [
+   "curriculum_filter"
+  ],
+  "is_container": false,
+  "stage": "optimize",
+  "params": [
+   {
+    "key": "metric",
+    "label": "Compare answers by",
+    "type": "select",
+    "default": "acc",
+    "options": [
+     "acc",
+     "score",
+     "seq_reward"
+    ],
+    "hint": "",
+    "src": "verl"
+   },
+   {
+    "key": "max_num_gen_batches",
+    "label": "Give up after N extra sampling rounds (0 = no limit)",
+    "type": "int",
+    "default": 10,
+    "hint": "",
+    "src": "verl",
+    "min": 0,
+    "max": 1000
+   }
+  ],
+  "glyph": "funnel",
   "internal": true
  },
  {

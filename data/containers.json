@@ -1851,6 +1851,22 @@
     "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
     "dx": 0,
     "dy": 80
+   },
+   {
+    "ref": "groupfilter",
+    "type_id": "group_filter_off",
+    "role": "noweights",
+    "allowed": [
+     "group_filter_off",
+     "dynamic_group_filter"
+    ],
+    "show": [
+     "metric",
+     "max_num_gen_batches"
+    ],
+    "why": "What happens to a prompt whose answers all got the same reward. Off by default, as in TRL.",
+    "dx": 0,
+    "dy": 120
    }
   ],
   "edges": [],
@@ -1866,6 +1882,12 @@
     "to": "rollout",
     "kind": "sync",
     "label": "weights copied after each update"
+   },
+   {
+    "from": "rollout",
+    "to": "groupfilter",
+    "kind": "flow",
+    "label": "scored groups"
    }
   ],
   "port_slots": {
@@ -1877,6 +1899,13 @@
     "allowed_types": [
      "reference_model",
      "ref_refreshed"
+    ]
+   },
+   {
+    "name": "groupfilter",
+    "allowed_types": [
+     "group_filter_off",
+     "dynamic_group_filter"
     ]
    }
   ]

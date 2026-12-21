@@ -604,6 +604,15 @@
     "explanation": "The model only sees the prompt. The verifier reads the hidden answer to check what the model wrote."
    },
    {
+    "ref": "ver",
+    "action": "add",
+    "type_id": "answer_verifier",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the answer verifier.",
+    "explanation": "A reward that code checks cannot be talked into a high score."
+   },
+   {
     "ref": "filter",
     "action": "add",
     "type_id": "curriculum_filter",
@@ -612,20 +621,21 @@
       "ref": "prompts",
       "to_port": "in_prompts",
       "from_port": "out_prompts"
+     },
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "ver",
+      "to_port": "in_checker",
+      "from_port": "out_reward"
      }
     ],
     "params": {},
-    "instruction": "Keep prompts of medium difficulty.",
-    "explanation": "A prompt the model always or never solves gives every answer in the group the same reward, so its advantage is zero."
-   },
-   {
-    "ref": "ver",
-    "action": "add",
-    "type_id": "answer_verifier",
-    "connect_from": [],
-    "params": {},
-    "instruction": "Add the answer verifier.",
-    "explanation": "A reward that code checks cannot be talked into a high score."
+    "instruction": "Keep prompts of medium difficulty for this model.",
+    "explanation": "Difficulty depends on the model, so the filter runs the starting model on each prompt and checks the answers with the verifier. A prompt it always or never solves gives every answer the same reward, so its advantage is zero."
    },
    {
     "ref": "fmt",
@@ -2051,6 +2061,15 @@
     "params": {},
     "instruction": "Repeat with 3 seeds.",
     "explanation": "Run-to-run noise in RL is large; one run proves nothing."
+   },
+   {
+    "action": "connect",
+    "from": "dpo",
+    "to": "roll",
+    "from_port": "out_model",
+    "to_port": "in_model",
+    "instruction": "Connect DPO Trainer to Rollout Engine (vLLM / SGLang).",
+    "explanation": "This closes the loop: the next round samples from the model this round trained."
    },
    {
     "action": "connect",

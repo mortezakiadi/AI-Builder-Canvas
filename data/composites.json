@@ -473,17 +473,17 @@
     }
    },
    {
-    "ref": "filter",
-    "type_id": "curriculum_filter",
-    "dx": 230,
-    "dy": 0,
-    "params": {}
-   },
-   {
     "ref": "ver",
     "type_id": "answer_verifier",
     "dx": 0,
     "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "filter",
+    "type_id": "curriculum_filter",
+    "dx": 230,
+    "dy": 0,
     "params": {}
    },
    {
@@ -577,6 +577,18 @@
     "from_port": "out_prompts",
     "to": "filter",
     "to_port": "in_prompts"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "filter",
+    "to_port": "in_model"
+   },
+   {
+    "from": "ver",
+    "from_port": "out_reward",
+    "to": "filter",
+    "to_port": "in_checker"
    },
    {
     "from": "ver",
@@ -1557,7 +1569,7 @@
    {
     "ref": "roll",
     "type_id": "rollout_engine",
-    "dx": 230,
+    "dx": 5750,
     "dy": 0,
     "params": {
      "n": 8
@@ -1573,14 +1585,14 @@
    {
     "ref": "pairs",
     "type_id": "pair_builder",
-    "dx": 460,
+    "dx": 5980,
     "dy": 0,
     "params": {}
    },
    {
     "ref": "dpo",
     "type_id": "dpo_trainer",
-    "dx": 690,
+    "dx": 6210,
     "dy": 0,
     "params": {},
     "slots": {
@@ -1600,7 +1612,7 @@
    {
     "ref": "win",
     "type_id": "win_rate_eval",
-    "dx": 920,
+    "dx": 6440,
     "dy": 0,
     "params": {}
    },
@@ -1660,6 +1672,12 @@
     "from_port": "out_prompts",
     "to": "win",
     "to_port": "in_prompts"
+   },
+   {
+    "from": "dpo",
+    "from_port": "out_model",
+    "to": "roll",
+    "to_port": "in_model"
    },
    {
     "from": "seeds",

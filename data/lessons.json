@@ -629,6 +629,18 @@
     ],
     "active_when": null,
     "relation": "weights copied after each update"
+   },
+   {
+    "ref": "groupfilter",
+    "type_id": "group_filter_off",
+    "role": "noweights",
+    "why": "What happens to a prompt whose answers all got the same reward. Off by default, as in TRL.",
+    "allowed": [
+     "group_filter_off",
+     "dynamic_group_filter"
+    ],
+    "active_when": null,
+    "relation": "scored groups"
    }
   ],
   "where": {
@@ -1080,6 +1092,11 @@
     },
     {
      "id": "safety_eval",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "rollout_engine",
      "port": "in_model",
      "n": 1
     }
@@ -2176,6 +2193,11 @@
    "after": [],
    "before": [
     {
+     "id": "curriculum_filter",
+     "port": "in_checker",
+     "n": 1
+    },
+    {
      "id": "reward_combiner",
      "port": "in_rewards",
      "n": 1
@@ -2597,6 +2619,63 @@
    ]
   }
  },
+ "dynamic_group_filter": {
+  "tex": [
+   "\\text{keep prompt } [[x]] \\text{ only if } \\operatorname{std}\\big([[r]]_1, \\dots, [[r]]_{[[G]]}\\big) > 0"
+  ],
+  "plain": "After the {{G:G answers}} to {{x:a prompt}} are scored, drop the prompt if every {{r:reward}} is the same, and sample more prompts until the batch is full. It is the difficulty filter, run continuously as the model improves.",
+  "example": "Batch of 4 prompts with rewards [1,1,1,1], [0,1,0,0], [0,0,0,0], [1,0,1,1]: the first and third are dropped, two more prompts are sampled.",
+  "role": "A choice inside the GRPO box. Available in veRL's DAPO recipe as filter_groups; TRL's GRPO has no such option.",
+  "parts": {
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "G": {
+    "tex": "G",
+    "color": "#fde68a",
+    "name": "Group size",
+    "what": "How many answers are sampled for the same prompt. They are compared with each other."
+   }
+  },
+  "order": [
+   "x",
+   "r",
+   "G"
+  ],
+  "inside_of": [
+   "grpo_trainer"
+  ],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "group_filter_off": {
+  "plain": "Every group is used. Groups whose answers all got the same reward still count toward the batch but teach nothing.",
+  "role": "The default inside the GRPO box, matching TRL.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "grpo_trainer"
+  ],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
  "curriculum_filter": {
   "tex": [
    "\\hat{p}([[x]]) = \\frac{1}{K}[[sum]]_{k=1}^{K}[[ind]]\\big[[[r]]([[x]], y_k) = 1\\big], \\qquad \\text{keep } [[x]] \\text{ if } p_{\\min} < \\hat{p}([[x]]) < p_{\\max}"
@@ -2644,6 +2723,16 @@
     {
      "id": "prompt_dataset",
      "port": "in_prompts",
+     "n": 1
+    },
+    {
+     "id": "base_model",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "answer_verifier",
+     "port": "in_checker",
      "n": 1
     }
    ],
@@ -2910,6 +2999,11 @@
     {
      "id": "eval_prompt_set",
      "port": "in_prompts",
+     "n": 1
+    },
+    {
+     "id": "dpo_trainer",
+     "port": "in_model",
      "n": 1
     }
    ],
@@ -3529,6 +3623,11 @@
     },
     {
      "id": "lora_adapter",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "curriculum_filter",
      "port": "in_model",
      "n": 1
     },
