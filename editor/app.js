@@ -1,0 +1,2013 @@
+/* RL Post-Training Canvas — editor (forked from the AI Builder Canvas editor).
+ * Vanilla JS + SVG. No build step. Talks to the host page (../index.html) via
+ * postMessage; the host runs the assistant (suggest, missing, validate, explain,
+ * guide, demo, export). Works standalone too.
+ */
+(() => {
+  "use strict";
+  const DATA = "../data";
+  const ICONS = "../icons";
+  const NODE_W = 172, NODE_H = 54, PORT_R = 6;
+  const CATEGORY_COLORS = {
+    "Data & Tokenization": "#38bdf8", "Transformer Architecture": "#a78bfa",
+    "Alternative Architectures": "#f472b6", "Training": "#34d399",
+    "Training Optimization": "#22d3ee", "Quantization": "#fbbf24",
+    "Inference Optimization": "#fb923c", "Serving & Runtime": "#60a5fa",
+    "Hardware & Compute": "#f87171", "Memory Management": "#c084fc",
+    "Networking & Interconnect": "#2dd4bf", "Context Management": "#facc15",
+    "Evaluation & Observability": "#4ade80", "Orchestration & Agents": "#e879f9",
+    "Multimodal & Vision": "#fb7185", "Safety & Alignment": "#dc2626",
+    "AWS SageMaker & Bedrock": "#FF9900", "Composites": "#FF9900",
+  };
+  const FLOW_STYLE = {
+    data:     { pattern: "solid",  color: "#94a3b8", shape: "orthogonal" },
+    control:  { pattern: "dashed", color: "#fbbf24", shape: "orthogonal" },
+    cached:   { pattern: "dotted", color: "#38bdf8", shape: "orthogonal" },
+    residual: { pattern: "solid",  color: "#34d399", shape: "curved" },
+    feedback: { pattern: "dashed", color: "#c084fc", shape: "curved" },
+  };
+  const FONT_MIN = 8, FONT_MAX = 28, LABEL_MAX = 100;
+
+  // ---- state ----
+  let catalog = { components: {}, allow: {}, flow: {}, composites: {}, containers: {}, examples: {}, groups: [] };
+  let design = { design_id: "local", name: "Untitled", nodes: [], edges: [], viewport: { x: 40, y: 60, zoom: 1 } };
+  let selectedNodes = new Set();  // node ids (supports marquee multi-select)
+  let selectedEdge = null;        // edge id
+  let selectedGroup = null;       // group id ("×N Layers" box)
+  let selectedCallout = null;     // callout id (side detail note)
+  let groupLassoMode = false;     // when on, the next empty-canvas drag boxes nodes to group
+  let groupLassoTargetId = null;  // if set, the lasso ADDS to this existing group instead of creating one
+  let readonly = false;
+  let seq = 1;
+  // "Diagram look": light/paper theme with plain white boxes (Raschka-style).
+  // Per-browser view preference, persisted in localStorage.
+  let diagramLook = false;
+  try { diagramLook = localStorage.getItem("abc_diagram_look") === "1"; } catch (e) {}
+
+  const $ = (id) => document.getElementById(id);
+  const svg = $("scene"), vp = $("viewport");
+  const nodesLayer = $("nodes-layer"), edgesLayer = $("edges-layer"), wireLayer = $("wire-layer");
+  const groupsLayer = $("groups-layer"), calloutsLayer = $("callouts-layer");
+
+  // ---- bridge ----
+  function post(msg) { try { window.parent && window.parent.postMessage(msg, "*"); } catch (e) {} }
+  let changeTimer = null;
+  function emitChange() {
+    if (readonly) return;
+    clearTimeout(changeTimer);
+    changeTimer = setTimeout(() => post({ type: "graph_changed", design_id: design.design_id, graph: serialize() }), 500);
+  }
+  function serialize() {
+    return { design_id: design.design_id, name: design.name, nodes: design.nodes, edges: design.edges, viewport: design.viewport, groups: design.groups || [], callouts: design.callouts || [] };
+  }
+  window.addEventListener("message", (e) => {
+    const m = e.data || {};
+    if (m.command) { try { post({ type: "cmd_received", command: m.command }); } catch (err) {} }
+    if (m.command === "load") loadDocument(m.payload || {});
+    else if (m.command === "set_name") { design.name = m.payload || design.name; }
+    else if (m.command === "set_readonly") setReadonly(!!m.payload);
+    else if (m.command === "toggle_panel") togglePanel(m.payload.panel, m.payload.visible);
+    else if (m.command === "suggestions") renderSuggestions(m.payload);
+    else if (m.command === "missing") renderMissing(m.payload);
+    else if (m.command === "validation") renderValidation(m.payload);
+    else if (m.command === "guide") renderGuide(m.payload);
+    else if (m.command === "explain") renderExplain(m.payload);
+    else if (m.command === "close_guide") { clearTimeout(guideTimer); guide = null; const gp = $("guide-panel"); if (gp) gp.hidden = true; }
+    else if (m.command === "drop_pattern") { const r = svg.getBoundingClientRect(); const w = screenToWorld(r.left + (design.nodes.length ? 80 : 340), r.top + 70); dropComposite(m.payload, Math.max(w.x, nextFreeColumnX()), w.y); render(); emitChange(); setTimeout(fitView, 50); }
+    else if (m.command === "focus") focusNode(m.payload);
+    else if (m.command === "clear") loadDocument({ design_id: "local", name: "Untitled", nodes: [], edges: [] });
+    else if (m.command === "request_graph") post({ type: "graph", graph: serialize(), reason: m.payload || "" });
+  });
+
+  // ---- boot ----
+  async function boot() {
+    try {
+      const opts = { cache: "no-store" };  // always load the latest taxonomy/rules
+      const [c, comp, comps, cont, examples, groups] = await Promise.all([
+        fetch(`${DATA}/components.json`, opts).then(r => r.json()),
+        fetch(`${DATA}/compatibility.json`, opts).then(r => r.json()),
+        fetch(`${DATA}/composites.json`, opts).then(r => r.json()),
+        fetch(`${DATA}/containers.json`, opts).then(r => r.json()),
+        fetch(`${DATA}/data_examples.json`, opts).then(r => r.json()).catch(() => ({})),
+        fetch(`${DATA}/palette_groups.json`, opts).then(r => r.json()).catch(() => ([])),
+      ]);
+      catalog.groups = groups || [];
+      catalog.groups.forEach(g => { CATEGORY_COLORS[g.name] = g.color; });
+      c.forEach(ct => { catalog.components[ct.id] = ct; });
+      catalog.allow = comp.allow || {}; catalog.flow = comp.flow || {};
+      catalog.composites = comps || {}; catalog.containers = cont || {};
+      catalog.examples = examples || {};
+      buildPalette();
+      wireToolbar();
+      wirePanels();
+      wireCanvas();
+      applyDiagramLook();
+      applyViewport();
+      post({ type: "ready" });
+    } catch (err) {
+      toast("Failed to load component library: " + err, "error");
+    }
+  }
+
+  // ---- palette (Task 8) ----
+  // Palette: RL groups first (patterns, then the RL building blocks), then the
+  // general AI building blocks from the original canvas, collapsed by default.
+  const collapsedCats = new Set();
+  let collapsedInit = false;
+  function buildPalette(filter = "") {
+    const list = $("palette-list");
+    list.innerHTML = "";
+    const byCat = {};
+    Object.values(catalog.components).forEach(ct => { (byCat[ct.category] ||= []).push(ct); });
+    const patterns = [], generalComps = [];
+    Object.entries(catalog.composites).forEach(([id, sp]) => {
+      const item = { id, display_name: sp.display_name, category: sp.scenario ? "Patterns · one-drop pipelines" : "Composites", __composite: true, scenario: sp.scenario, size: (sp.nodes || []).length };
+      (sp.scenario ? patterns : generalComps).push(item);
+    });
+    if (patterns.length) byCat["Patterns · one-drop pipelines"] = patterns;
+    if (generalComps.length) byCat["Composites"] = generalComps;
+    const groups = catalog.groups.length ? catalog.groups.map(g => g.name) : Object.keys(byCat);
+    Object.keys(byCat).forEach(c => { if (!groups.includes(c)) groups.push(c); });
+    const isRL = (name) => { const g = catalog.groups.find(x => x.name === name); return g ? !!g.rl : false; };
+    if (!collapsedInit) { groups.forEach(g => { if (!isRL(g)) collapsedCats.add(g); }); collapsedInit = true; }
+    const f = filter.trim().toLowerCase();
+    let any = false, dividerDone = false;
+    groups.forEach(cat => {
+      const all = byCat[cat] || [];
+      const items = all.filter(ct => !f || ct.display_name.toLowerCase().includes(f) || cat.toLowerCase().includes(f)
+        || (ct.description || "").toLowerCase().includes(f));
+      if (!items.length) return;
+      any = true;
+      if (!isRL(cat) && !dividerDone) {
+        const d = document.createElement("div"); d.className = "pal-divider"; d.textContent = "General AI building blocks";
+        list.appendChild(d); dividerDone = true;
+      }
+      const wrap = document.createElement("div");
+      wrap.className = "cat" + (isRL(cat) ? " rl" : " general") + (!f && collapsedCats.has(cat) ? " collapsed" : "");
+      const head = document.createElement("div");
+      head.className = "cat-head";
+      const g = catalog.groups.find(x => x.name === cat);
+      head.innerHTML = `<span class="chev">▾</span><span class="cat-swatch" style="background:${CATEGORY_COLORS[cat] || "#94a3b8"}"></span><span>${cat}</span><span class="cat-count">${items.length}</span>`;
+      if (g && g.blurb) head.title = g.blurb;
+      head.onclick = () => { wrap.classList.toggle("collapsed"); if (wrap.classList.contains("collapsed")) collapsedCats.add(cat); else collapsedCats.delete(cat); };
+      wrap.appendChild(head);
+      const box = document.createElement("div");
+      box.className = "cat-items";
+      if (!cat.startsWith("Patterns")) items.sort((a, b) => a.display_name.localeCompare(b.display_name));
+      items.forEach(ct => box.appendChild(paletteItem(ct, cat)));
+      wrap.appendChild(box);
+      list.appendChild(wrap);
+    });
+    if (!any) { const p = document.createElement("div"); p.className = "no-match"; p.textContent = "No components match your search."; list.appendChild(p); }
+  }
+  function paletteItem(ct, cat) {
+    const el = document.createElement("div");
+    el.className = "pal-item";
+    el.draggable = !readonly;
+    const color = CATEGORY_COLORS[cat] || "#94a3b8";
+    const initials = ct.display_name.replace(/[^A-Za-z0-9 ]/g, "").split(/\s+/).slice(0, 2).map(w => w[0] || "").join("").toUpperCase();
+    // Real SVG icon for real components; lettermark for composites (no icon file).
+    const iconHtml = ct.__composite
+      ? `<span class="pal-icon" style="background:${color}">${initials}</span>`
+      : `<img class="pal-icon" style="background:transparent" src="${ICONS}/${ct.id}.svg" alt="" `
+        + `onerror="this.outerHTML='<span class=&quot;pal-icon&quot; style=&quot;background:${color}&quot;>${initials}</span>'">`;
+    const learnBtn = ct.__composite ? "" : `<button class="pal-learn" title="Learn what this does">Learn</button>`;
+    const sizeBadge = ct.__composite && ct.size ? `<span class="pal-size">${ct.size}</span>` : "";
+    el.innerHTML = `${iconHtml}<span class="pal-name">${ct.display_name}</span>${sizeBadge}${learnBtn}`;
+    el.title = ct.__composite ? (ct.scenario ? `Drops a complete wired pipeline (${ct.size} components). Use the Scenarios gallery to build it step by step or watch a demo.` : "Composite (drops as multiple)") : (ct.description || "");
+    if (ct.__composite && ct.scenario) el.classList.add("pattern");
+    const lb = el.querySelector(".pal-learn");
+    if (lb) {
+      lb.draggable = false;
+      lb.addEventListener("mousedown", (e) => e.stopPropagation());
+      lb.addEventListener("dragstart", (e) => { e.preventDefault(); e.stopPropagation(); });
+      lb.addEventListener("click", (e) => {
+        e.stopPropagation(); e.preventDefault();
+        toast(`Preparing a lesson on ${ct.display_name}…`, "ok");
+        post({ type: "request_teach", type_id: ct.id });
+      });
+    }
+    el.dataset.type = ct.id;
+    el.dataset.composite = ct.__composite ? "1" : "";
+    el.addEventListener("dragstart", (e) => {
+      e.dataTransfer.setData("text/plain", JSON.stringify({ type: ct.id, composite: !!ct.__composite }));
+    });
+    return el;
+  }
+  $("palette-search").addEventListener("input", (e) => buildPalette(e.target.value));
+
+  // ---- geometry ----
+  function comp(id) { return catalog.components[id]; }
+  function nodeById(id) { return design.nodes.find(n => n.id === id); }
+  function portList(ct, dir) { return (ct.ports || []).filter(p => p.direction === dir); }
+  // Local offset (relative to a node's top-left) of a port anchor on a given side.
+  // Inputs live on left/top; outputs on right/bottom. Anchors are spread along
+  // the edge by index so multiple ports don't overlap.
+  function portOffset(count, idx, side) {
+    const alongV = (NODE_H * (idx + 1)) / (count + 1);
+    const alongH = (NODE_W * (idx + 1)) / (count + 1);
+    if (side === "left") return { x: 0, y: alongV };
+    if (side === "right") return { x: NODE_W, y: alongV };
+    if (side === "top") return { x: alongH, y: 0 };
+    return { x: alongH, y: NODE_H }; // bottom
+  }
+  function portPos(node, portName, side) {
+    const ct = comp(node.type_id); if (!ct) return { x: node.x, y: node.y };
+    const p = (ct.ports || []).find(pp => pp.name === portName); if (!p) return { x: node.x, y: node.y };
+    const list = portList(ct, p.direction);
+    const idx = list.findIndex(pp => pp.name === portName);
+    const s = side || (p.direction === "in" ? "left" : "right");
+    const off = portOffset(list.length, idx, s);
+    return { x: node.x + off.x, y: node.y + off.y, dir: p.direction, side: s };
+  }
+  function screenToWorld(sx, sy) {
+    const r = svg.getBoundingClientRect();
+    return { x: (sx - r.left - design.viewport.x) / design.viewport.zoom, y: (sy - r.top - design.viewport.y) / design.viewport.zoom };
+  }
+
+  // ---- rendering ----
+  function applyViewport() {
+    const v = design.viewport;
+    vp.setAttribute("transform", `translate(${v.x},${v.y}) scale(${v.zoom})`);
+    $("zoom-label").textContent = Math.round(v.zoom * 100) + "%";
+  }
+  function render() { renderGroups(); renderEdges(); renderNodes(); renderCallouts(); renderLegend(); }
+
+  // ---- "×N Layers" grouping boxes (Raschka-style) ----
+  // A group draws a pale rounded box around its member nodes; the box auto-fits
+  // the members' bounding box each render, so it follows when nodes move.
+  const GROUP_PAD = 40;      // breathing room between the box and its contents
+  const GROUP_PAD_TOP = 54;  // extra top room so the "×N Layers" title sits above content
+  // Bounding rect of a group's box (members' extent + padding), or null if empty.
+  // Also wraps the break points of edges internal to the group, so re-routing a
+  // line outside the box makes the box grow to contain it.
+  function groupBounds(gr) {
+    const ids = new Set(gr.node_ids || []);
+    const members = [...ids].map(nodeById).filter(Boolean);
+    if (!members.length) return null;
+    const xs = [], ys = [];
+    members.forEach(n => { xs.push(n.x, n.x + NODE_W); ys.push(n.y, n.y + NODE_H); });
+    design.edges.forEach(e => {
+      if (ids.has(e.source.node) && ids.has(e.target.node)) {
+        edgeWaypoints(e).forEach(w => { xs.push(w.x); ys.push(w.y); });
+      }
+    });
+    return {
+      minX: Math.min(...xs) - GROUP_PAD,
+      minY: Math.min(...ys) - GROUP_PAD_TOP,
+      maxX: Math.max(...xs) + GROUP_PAD,
+      maxY: Math.max(...ys) + GROUP_PAD,
+    };
+  }
+  // The topmost group box containing a world point, if any.
+  function groupAt(x, y) {
+    const groups = design.groups || [];
+    for (let i = groups.length - 1; i >= 0; i--) {
+      const b = groupBounds(groups[i]);
+      if (b && x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY) return groups[i];
+    }
+    return null;
+  }
+  // If (x,y) falls inside a group box, add nodeId to that group. Returns true if added.
+  function addNodeToGroupAt(nodeId, x, y) {
+    const gr = groupAt(x, y);
+    if (gr && !(gr.node_ids || []).includes(nodeId)) {
+      (gr.node_ids ||= []).push(nodeId);
+      render();
+      toast(`Added to "${gr.label || "×N Layers"}".`, "ok");
+      return true;
+    }
+    return false;
+  }
+  function renderGroups() {
+    groupsLayer.innerHTML = "";
+    (design.groups || []).forEach(gr => {
+      const b = groupBounds(gr); if (!b) return;
+      const { minX, minY, maxX, maxY } = b;
+      const g = document.createElementNS(svg.namespaceURI, "g");
+      const box = rect(minX, minY, maxX - minX, maxY - minY, "group-box" + (selectedGroup === gr.id ? " selected" : ""));
+      box.setAttribute("rx", 14);
+      g.appendChild(box);
+      // Title chip (top-left) — the clickable handle for selecting the group.
+      const label = gr.label || "×N Layers";
+      const chipW = Math.min(200, 14 + label.length * 7);
+      const chip = rect(minX + 10, minY - 11, chipW, 22, "group-chip");
+      chip.setAttribute("rx", 7); chip.dataset.group = gr.id;
+      const t = text(minX + 10 + chipW / 2, minY + 4, label, "group-chip-txt", "middle");
+      t.dataset.group = gr.id;
+      g.appendChild(chip); g.appendChild(t);
+      groupsLayer.appendChild(g);
+    });
+  }
+
+  // ---- side detail callouts (dashed leader line → detail box) ----
+  function renderCallouts() {
+    calloutsLayer.innerHTML = "";
+    (design.callouts || []).forEach(c => {
+      const node = nodeById(c.node_id); if (!node) return;
+      const anchor = { x: node.x + NODE_W, y: node.y + NODE_H / 2 };
+      const boxX = node.x + NODE_W + (c.dx != null ? c.dx : 60);
+      const boxY = node.y + (c.dy != null ? c.dy : -10);
+      const lines = wrapText(c.text || "Detail…", 26);
+      const boxW = 196, lineH = 15, boxH = lines.length * lineH + 14;
+      const sel = selectedCallout === c.id;
+      const g = document.createElementNS(svg.namespaceURI, "g");
+      g.dataset.callout = c.id;
+      // dashed leader line from the node to the box
+      const lead = document.createElementNS(svg.namespaceURI, "path");
+      lead.setAttribute("d", `M${anchor.x},${anchor.y} L${boxX},${boxY + boxH / 2}`);
+      lead.setAttribute("class", "callout-lead");
+      g.appendChild(lead);
+      const box = rect(boxX, boxY, boxW, boxH, "callout-box" + (sel ? " selected" : ""));
+      box.setAttribute("rx", 8); box.dataset.callout = c.id;
+      g.appendChild(box);
+      lines.forEach((ln, i) => {
+        const tx = text(boxX + 10, boxY + 16 + i * lineH, ln, "callout-txt");
+        tx.dataset.callout = c.id;
+        g.appendChild(tx);
+      });
+      calloutsLayer.appendChild(g);
+    });
+  }
+  function wrapText(s, n) {
+    const words = String(s).split(/\s+/); const lines = []; let cur = "";
+    words.forEach(w => {
+      if ((cur + " " + w).trim().length > n) { if (cur) lines.push(cur); cur = w; }
+      else cur = (cur + " " + w).trim();
+    });
+    if (cur) lines.push(cur);
+    return lines.length ? lines.slice(0, 8) : ["Detail…"];
+  }
+
+  // "Group ×N": if you already multi-selected, group now. Otherwise enter a
+  // guided lasso — the next drag on empty canvas boxes the components to group
+  // (no Shift, no palette drag — this is the foolproof path).
+  function makeGroup() {
+    if (readonly) return;
+    if (selectedNodes.size >= 2) { createGroupFromSelection(); return; }
+    groupLassoTargetId = null;
+    groupLassoMode = true;
+    if (svg) svg.classList.add("lasso");
+    toast("Group mode ON — now drag a box around the components you want to group.", "ok");
+  }
+  // Re-enter lasso to ADD more components to an existing group box.
+  function addToGroup(groupId) {
+    if (readonly) return;
+    groupLassoTargetId = groupId;
+    groupLassoMode = true;
+    if (svg) svg.classList.add("lasso");
+    toast("Now drag a box around the components to ADD to this group.", "ok");
+  }
+  function createGroupFromSelection() {
+    if (selectedNodes.size < 1) { toast("No components selected.", "warn"); return; }
+    const gr = { id: "g" + (seq++), label: "×N Layers", node_ids: [...selectedNodes] };
+    (design.groups ||= []).push(gr);
+    selectGroup(gr.id); render(); emitChange();
+    toast(`Grouped ${gr.node_ids.length} components into a ×N Layers box. Rename it in Properties.`, "ok");
+  }
+  function finishGroupLasso() {
+    groupLassoMode = false;
+    if (svg) svg.classList.remove("lasso");
+    const target = groupLassoTargetId; groupLassoTargetId = null;
+    if (selectedNodes.size < 1) { toast("No components were inside the box — nothing changed.", "warn"); return; }
+    if (target) {
+      const gr = (design.groups || []).find(g => g.id === target);
+      if (gr) {
+        const set = new Set(gr.node_ids || []);
+        selectedNodes.forEach(id => set.add(id));
+        gr.node_ids = [...set];
+        selectGroup(gr.id); render(); emitChange();
+        toast(`Added to the box — now ${gr.node_ids.length} components.`, "ok");
+        return;
+      }
+    }
+    createGroupFromSelection();
+  }
+  function cancelGroupLasso() {
+    if (!groupLassoMode) return;
+    groupLassoMode = false; groupLassoTargetId = null;
+    if (svg) svg.classList.remove("lasso");
+    toast("Group mode cancelled.", "warn");
+  }
+
+  function addCallout(nodeId) {
+    if (readonly) return;
+    const c = { id: "c" + (seq++), node_id: nodeId, text: "Detail: describe this sublayer…", dx: 60, dy: -10 };
+    (design.callouts ||= []).push(c);
+    selectCallout(c.id); render(); emitChange();
+  }
+
+  function startCalloutDrag(id, e) {
+    const c = (design.callouts || []).find(x => x.id === id); if (!c) return;
+    selectCallout(id);
+    if (readonly) { e.stopPropagation(); return; }
+    const node = nodeById(c.node_id);
+    const start = screenToWorld(e.clientX, e.clientY);
+    const bx0 = (c.dx != null ? c.dx : 60), by0 = (c.dy != null ? c.dy : -10);
+    let moved = false;
+    function mv(ev) {
+      moved = true;
+      const w = screenToWorld(ev.clientX, ev.clientY);
+      c.dx = Math.round(bx0 + (w.x - start.x));
+      c.dy = Math.round(by0 + (w.y - start.y));
+      render();
+    }
+    function up() { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); if (moved) emitChange(); }
+    window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+    e.stopPropagation();
+  }
+
+  function renderNodes() {
+    nodesLayer.innerHTML = "";
+    design.nodes.forEach(node => {
+      const ct = comp(node.type_id); if (!ct) return;
+      const g = document.createElementNS(svg.namespaceURI, "g");
+      const missing = missingRequired(node);
+      g.setAttribute("class", "node" + (selectedNodes.has(node.id) ? " selected" : "") + (node.__issue ? " issue-" + node.__issue : "")
+        + (node.__link === "yes" ? " can-link" : "") + (node.__link === "no" ? " no-link" : "") + (missing.length ? " needs-input" : ""));
+      g.setAttribute("transform", `translate(${node.x},${node.y})`);
+      const mult = (node.multiplicity && node.multiplicity > 1) ? node.multiplicity : 1;
+      if (mult > 1) {
+        for (let k = 2; k >= 1; k--) {
+          const s = rect(k * 4, k * 4, NODE_W, NODE_H, "stack");
+          g.appendChild(s);
+        }
+      }
+      g.appendChild(rect(0, 0, NODE_W, NODE_H, "body"));
+      // icon: colored rounded rect fallback + the real SVG icon on top (Req 18.2/18.4)
+      const color = CATEGORY_COLORS[ct.category] || "#94a3b8";
+      if (ct.id === "residual_connection") {
+        // Residuals are 2-input ADDERS — draw them as a circled ⊕ (Raschka
+        // gallery style) so they read as "add the skip back in", not a passthrough.
+        const cx0 = 19, cy0 = NODE_H / 2;
+        const ring = document.createElementNS(svg.namespaceURI, "circle");
+        ring.setAttribute("cx", cx0); ring.setAttribute("cy", cy0); ring.setAttribute("r", 11);
+        ring.setAttribute("class", "adder-glyph"); ring.setAttribute("fill", color);
+        g.appendChild(ring);
+        g.appendChild(text(cx0, cy0 + 6, "+", "adder-plus", "middle"));
+      } else if (diagramLook) {
+        // Paper style: plain white box with a small colored dot (no icon chip).
+        const dot = document.createElementNS(svg.namespaceURI, "circle");
+        dot.setAttribute("cx", 16); dot.setAttribute("cy", NODE_H / 2); dot.setAttribute("r", 5);
+        dot.setAttribute("class", "ndot"); dot.setAttribute("fill", color);
+        g.appendChild(dot);
+      } else {
+        const ic = rect(8, NODE_H / 2 - 11, 22, 22, "nicon"); ic.setAttribute("rx", 5); ic.setAttribute("fill", color);
+        g.appendChild(ic);
+        const img = document.createElementNS(svg.namespaceURI, "image");
+        img.setAttribute("x", 8); img.setAttribute("y", NODE_H / 2 - 11);
+        img.setAttribute("width", 22); img.setAttribute("height", 22);
+        img.setAttribute("href", `${ICONS}/${ct.id}.svg`);
+        img.setAttributeNS("http://www.w3.org/1999/xlink", "href", `${ICONS}/${ct.id}.svg`);
+        g.appendChild(img);
+      }
+      // label (honor per-node font size from the properties panel)
+      const lbl = node.label || ct.display_name;
+      const lblX = (diagramLook && ct.id !== "residual_connection") ? 28 : 38;
+      const lblEl = text(lblX, NODE_H / 2 + 4, fit(lbl, 18), "label");
+      if (node.text_style && node.text_style.size) lblEl.style.fontSize = node.text_style.size + "px";
+      g.appendChild(lblEl);
+      if (mult > 1) {
+        const b = document.createElementNS(svg.namespaceURI, "circle");
+        b.setAttribute("cx", NODE_W - 2); b.setAttribute("cy", 2); b.setAttribute("r", 12); b.setAttribute("class", "mult-badge");
+        g.appendChild(b);
+        g.appendChild(text(NODE_W - 2, 6, "×" + mult, "mult-badge-txt", "middle"));
+      }
+      // container expand/collapse toggle + interior preview (Req 15)
+      const isContainer = ct.is_container && node.container;
+      if (isContainer) {
+        const expanded = !!node.container.expanded;
+        const tg = document.createElementNS(svg.namespaceURI, "g");
+        tg.setAttribute("class", "expand-toggle");
+        tg.dataset.role = "expand"; tg.dataset.node = node.id;
+        const tb = rect(NODE_W - 48, NODE_H / 2 - 10, 20, 20, "toggle-box"); tb.setAttribute("rx", 5);
+        tg.appendChild(tb);
+        tg.appendChild(text(NODE_W - 38, NODE_H / 2 + 4, expanded ? "▾" : "▸", "toggle-tri", "middle"));
+        const tt = document.createElementNS(svg.namespaceURI, "title");
+        tt.textContent = expanded ? "Collapse" : "Show what's inside"; tg.appendChild(tt);
+        g.appendChild(tg);
+      }
+      // ports
+      // Ports on all four sides: inputs on left + top, outputs on right + bottom.
+      ["in", "out"].forEach(dir => {
+        const list = portList(ct, dir);
+        const sides = dir === "in" ? ["left", "top"] : ["right", "bottom"];
+        list.forEach((p, i) => {
+          sides.forEach(side => {
+            const off = portOffset(list.length, i, side);
+            const c = document.createElementNS(svg.namespaceURI, "circle");
+            const span = (side === "left" || side === "right") ? NODE_H / (list.length + 1) : NODE_W / (list.length + 1);
+            c.setAttribute("cx", off.x); c.setAttribute("cy", off.y); c.setAttribute("r", Math.max(3, Math.min(PORT_R, span / 2.3)));
+            const isMissing = dir === "in" && missing.some(m => m.name === p.name);
+            c.setAttribute("class", "port " + dir + " side-" + side + (isMissing ? " missing" : ""));
+            c.dataset.node = node.id; c.dataset.port = p.name; c.dataset.ptype = p.port_type; c.dataset.dir = dir; c.dataset.side = side;
+            const t = document.createElementNS(svg.namespaceURI, "title");
+            t.textContent = `${(p.label || p.name.replace(/^(in|out)_/, ""))} (${p.port_type})${dir === "in" ? " — input" + (portRequired(node, p) ? ", required" : ", optional") : " — output"}`; c.appendChild(t);
+            g.appendChild(c);
+          });
+        });
+      });
+      // interior list when expanded
+      if (isContainer && node.container.expanded) {
+        const children = interiorChildren(node);
+        const rowH = 24, top = NODE_H + 8;
+        const panelH = children.length * rowH + 16;
+        const panel = rect(6, top, NODE_W - 12, panelH, "interior"); panel.setAttribute("rx", 8);
+        g.appendChild(panel);
+        g.appendChild(text(16, top + 16, "Inside:", "interior-title"));
+        children.forEach((ch, i) => {
+          const y = top + 28 + i * rowH;
+          const cimg = document.createElementNS(svg.namespaceURI, "image");
+          cimg.setAttribute("x", 16); cimg.setAttribute("y", y - 12); cimg.setAttribute("width", 16); cimg.setAttribute("height", 16);
+          cimg.setAttribute("href", `${ICONS}/${ch.type_id}.svg`);
+          cimg.setAttributeNS("http://www.w3.org/1999/xlink", "href", `${ICONS}/${ch.type_id}.svg`);
+          g.appendChild(cimg);
+          g.appendChild(text(40, y, fit(ch.name, 22), "interior-item"));
+        });
+      }
+      if (missing.length) {
+        const b = document.createElementNS(svg.namespaceURI, "circle");
+        b.setAttribute("cx", 2); b.setAttribute("cy", 2); b.setAttribute("r", 9); b.setAttribute("class", "need-badge");
+        g.appendChild(b);
+        const bt = text(2, 6, String(missing.length), "need-badge-txt", "middle");
+        const tt = document.createElementNS(svg.namespaceURI, "title");
+        tt.textContent = "Needs: " + missing.map(p => p.label || p.name.replace(/^in_/, "") + " (" + p.port_type + ")").join(", ");
+        bt.appendChild(tt); g.appendChild(bt);
+      }
+      nodesLayer.appendChild(g);
+    });
+  }
+  // Required input ports with no incoming connection. A port may be required
+  // only when a hyperparameter says so, e.g. GRPO needs a reference model only
+  // when beta > 0.
+  function portRequired(node, p) {
+    const r = p.required;
+    if (!r) return false;
+    if (r === true) return true;
+    const v = Number((node.params || {})[r.param]);
+    if (r.op === ">") return v > r.value;
+    if (r.op === ">=") return v >= r.value;
+    if (r.op === "==") return v === r.value;
+    return false;
+  }
+  function missingRequired(node) {
+    const ct = comp(node.type_id); if (!ct) return [];
+    return portList(ct, "in").filter(p => portRequired(node, p)
+      && !design.edges.some(e => e.target.node === node.id && e.target.port === p.name));
+  }
+
+  // Resolve a container's interior children to {type_id, name}, honoring any
+  // slot type overrides stored on the node.
+  function interiorChildren(node) {
+    const slots = (node.container && node.container.slots) || {};
+    return ((node.container && node.container.children) || []).map(ch => {
+      const tid = slots[ch.ref] || ch.type_id;
+      const c = comp(tid);
+      return { type_id: tid, name: c ? c.display_name : tid };
+    });
+  }
+  function renderEdges() {
+    edgesLayer.innerHTML = "";
+    let lane = 0;
+    design.edges.forEach(e => {
+      const s = nodeById(e.source.node), t = nodeById(e.target.node);
+      if (!s || !t) return;
+      const a = portPos(s, e.source.port, e.source.side), b = portPos(t, e.target.port, e.target.side);
+      const style = e.style || FLOW_STYLE[e.flow_type || "data"];
+      const sel = selectedEdge === e.id;
+      const backward = isBackwardEdge(e);
+      const wps = edgeWaypoints(e);
+      const path = document.createElementNS(svg.namespaceURI, "path");
+      const d = wps.length ? routePath(a, b, style.shape, wps)
+        : (backward ? sideBow(a, b, lane++) : routePath(a, b, style.shape, null, a.side));
+      path.setAttribute("d", d);
+      path.setAttribute("class", "edge" + (sel ? " selected" : "") + (backward ? " backward" : ""));
+      // Apply styling as INLINE style props (not presentation attributes) so they
+      // win over the .edge stylesheet rule. Selected edges show the accent color.
+      path.style.stroke = sel ? "var(--accent)" : (style.color || "#94a3b8");
+      path.style.strokeWidth = String(style.weight || 2);
+      if (style.pattern === "dashed") path.style.strokeDasharray = "7 5";
+      else if (style.pattern === "dotted") path.style.strokeDasharray = "2 4";
+      else if (style.pattern === "solid") path.style.strokeDasharray = "none";
+      path.dataset.edge = e.id;
+      // Wide, invisible hit path so the thin line is easy to click / double-click.
+      const hit = document.createElementNS(svg.namespaceURI, "path");
+      hit.setAttribute("d", d);
+      hit.setAttribute("class", "edge-hit");
+      hit.dataset.edge = e.id;
+      edgesLayer.appendChild(hit);
+      edgesLayer.appendChild(path);
+      if (e.label) {
+        const mid = wps.length ? wps[Math.floor((wps.length - 1) / 2)] : midpoint(a, b);
+        edgesLayer.appendChild(text(mid.x, mid.y - 4, e.label, "edge-label", "middle"));
+      }
+      // Draggable bend handle at EACH break point on the selected edge.
+      if (sel && !readonly) {
+        const pts = [a, ...wps, b];
+        // Ghost "add" dots at each segment midpoint — DRAG one to create a new
+        // bend there. (Reliable; replaces the fragile double-click-to-add.)
+        for (let i = 0; i < pts.length - 1; i++) {
+          const mx = Math.round((pts[i].x + pts[i + 1].x) / 2), my = Math.round((pts[i].y + pts[i + 1].y) / 2);
+          const gc = document.createElementNS(svg.namespaceURI, "circle");
+          gc.setAttribute("cx", mx); gc.setAttribute("cy", my); gc.setAttribute("r", 5);
+          gc.setAttribute("class", "edge-handle add");
+          gc.dataset.role = "edge-add"; gc.dataset.edge = e.id; gc.dataset.seg = i;
+          const gt = document.createElementNS(svg.namespaceURI, "title");
+          gt.textContent = "Drag to add a bend point here"; gc.appendChild(gt);
+          edgesLayer.appendChild(gc);
+        }
+        // Solid dots for existing bends — drag to move, double-click to remove.
+        wps.forEach((wp, idx) => {
+          const hc = document.createElementNS(svg.namespaceURI, "circle");
+          hc.setAttribute("cx", wp.x); hc.setAttribute("cy", wp.y); hc.setAttribute("r", 6);
+          hc.setAttribute("class", "edge-handle");
+          hc.dataset.role = "edge-handle"; hc.dataset.edge = e.id; hc.dataset.wpindex = idx;
+          const tt = document.createElementNS(svg.namespaceURI, "title");
+          tt.textContent = "Drag to move · double-click to remove"; hc.appendChild(tt);
+          edgesLayer.appendChild(hc);
+        });
+      }
+    });
+  }
+  // Normalized break points for an edge: an ordered list of {x,y} the line
+  // passes through (source → …points… → target). Migrates the legacy single
+  // `waypoint` field to the `waypoints` array.
+  function edgeWaypoints(e) {
+    if (Array.isArray(e.waypoints)) return e.waypoints;
+    if (e.waypoint) return [e.waypoint];
+    return [];
+  }
+  // Ensure the edge stores its break points as a `waypoints` array (mutating).
+  function ensureWaypoints(e) {
+    if (!Array.isArray(e.waypoints)) e.waypoints = e.waypoint ? [e.waypoint] : [];
+    if ("waypoint" in e) delete e.waypoint;
+    return e.waypoints;
+  }
+  function routePath(a, b, shape, waypoints, srcSide) {
+    const wps = Array.isArray(waypoints) ? waypoints : (waypoints ? [waypoints] : []);
+    if (wps.length) {
+      // Manual bend: route through every break point in order. "curved" rounds
+      // the corners (straight segments, softened turns); "orthogonal" keeps them sharp.
+      const points = [a, ...wps, b];
+      return shape === "curved" ? roundedPolyline(points, 16)
+        : `M${points[0].x},${points[0].y} ` + points.slice(1).map(w => `L${w.x},${w.y}`).join(" ");
+    }
+    if (shape === "curved") {
+      const dx = Math.abs(b.x - a.x) + 40;
+      return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`;
+    }
+    // Orthogonal: exit vertically if the source port is on top/bottom, else horizontally.
+    if (srcSide === "top" || srcSide === "bottom") {
+      const midY = (a.y + b.y) / 2;
+      return `M${a.x},${a.y} V${midY} H${b.x} V${b.y}`;
+    }
+    const midX = (a.x + b.x) / 2;
+    return `M${a.x},${a.y} H${midX} V${b.y} H${b.x}`;
+  }
+  // A polyline through `points` with each interior corner rounded by radius r
+  // (clamped to half the shorter adjacent segment). Straight runs stay straight.
+  function roundedPolyline(points, r) {
+    if (points.length < 3) {
+      return `M${points[0].x},${points[0].y} ` + points.slice(1).map(p => `L${p.x},${p.y}`).join(" ");
+    }
+    let d = `M${points[0].x},${points[0].y}`;
+    for (let i = 1; i < points.length - 1; i++) {
+      const p0 = points[i - 1], p1 = points[i], p2 = points[i + 1];
+      const v1x = p1.x - p0.x, v1y = p1.y - p0.y, len1 = Math.hypot(v1x, v1y) || 1;
+      const v2x = p2.x - p1.x, v2y = p2.y - p1.y, len2 = Math.hypot(v2x, v2y) || 1;
+      const rr = Math.min(r, len1 / 2, len2 / 2);
+      const ex = p1.x - (v1x / len1) * rr, ey = p1.y - (v1y / len1) * rr; // enter point
+      const xx = p1.x + (v2x / len2) * rr, xy = p1.y + (v2y / len2) * rr; // exit point
+      d += ` L${Math.round(ex)},${Math.round(ey)} Q${p1.x},${p1.y} ${Math.round(xx)},${Math.round(xy)}`;
+    }
+    const last = points[points.length - 1];
+    d += ` L${last.x},${last.y}`;
+    return d;
+  }
+  function midpoint(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+  // Residual/backprop/skip edges bow out to the side as a clear bypass loop —
+  // never a straight back-to-back line. `lane` staggers parallel skips.
+  function sideBow(a, b, lane) {
+    const bow = 90 + Math.abs(b.y - a.y) * 0.30 + (lane || 0) * 26;
+    const cx = Math.max(a.x, b.x) + NODE_W * 0.4 + bow;
+    return `M${a.x},${a.y} C${cx},${a.y} ${cx},${b.y} ${b.x},${b.y}`;
+  }
+  function rect(x, y, w, h, cls) { const r = document.createElementNS(svg.namespaceURI, "rect"); r.setAttribute("x", x); r.setAttribute("y", y); r.setAttribute("width", w); r.setAttribute("height", h); r.setAttribute("rx", 10); r.setAttribute("class", cls); return r; }
+  function text(x, y, s, cls, anchor) { const t = document.createElementNS(svg.namespaceURI, "text"); t.setAttribute("x", x); t.setAttribute("y", y); t.setAttribute("class", cls); if (anchor) t.setAttribute("text-anchor", anchor); t.textContent = s; return t; }
+  function fit(s, n) { return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+
+  function renderLegend() {
+    const used = new Set(design.edges.map(e => e.flow_type || "data"));
+    const el = $("legend");
+    if (!used.size) { el.hidden = true; return; }
+    el.hidden = false;
+    el.innerHTML = "<div style='font-weight:600;margin-bottom:4px'>Connection legend</div>";
+    used.forEach(ft => {
+      const st = FLOW_STYLE[ft] || FLOW_STYLE.data;
+      const dash = st.pattern === "dashed" ? "stroke-dasharray='7 5'" : st.pattern === "dotted" ? "stroke-dasharray='2 4'" : "";
+      const row = document.createElement("div"); row.className = "row";
+      row.innerHTML = `<svg><line x1='0' y1='4' x2='30' y2='4' stroke='${st.color}' stroke-width='2' ${dash}/></svg><span>${ft}</span>`;
+      el.appendChild(row);
+    });
+  }
+
+  // ---- drop-create (Task 9.1) ----
+  function wireCanvas() {
+    svg.addEventListener("dragover", (e) => { e.preventDefault(); });
+    svg.addEventListener("drop", (e) => {
+      e.preventDefault(); if (readonly) return;
+      let data; try { data = JSON.parse(e.dataTransfer.getData("text/plain")); } catch { return; }
+      const w = screenToWorld(e.clientX, e.clientY);
+      const r = svg.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return; // Req 1.3
+      if (data.composite) dropComposite(data.type, w.x, w.y);
+      else {
+        const n = createNode(data.type, w.x, w.y);
+        // Drop inside a group box → the box auto-adopts the new component.
+        if (n) { addNodeToGroupAt(n.id, w.x, w.y); setTimeout(() => showLinkOptions(n.id), 0); }
+      }
+      render(); emitChange();
+    });
+    // pan + selection background
+    svg.addEventListener("mousedown", onSceneMouseDown);
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    // delegated interactions
+    nodesLayer.addEventListener("mousedown", onNodeLayerDown);
+    groupsLayer.addEventListener("mousedown", (e) => {
+      const gEl = e.target.closest("[data-group]");
+      if (gEl) { selectGroup(gEl.dataset.group); e.stopPropagation(); }
+    });
+    calloutsLayer.addEventListener("mousedown", (e) => {
+      const cEl = e.target.closest("[data-callout]");
+      if (cEl) { startCalloutDrag(cEl.dataset.callout, e); }
+    });
+    edgesLayer.addEventListener("mousedown", (e) => {
+      const role = e.target.dataset && e.target.dataset.role;
+      if (role === "edge-handle") { startEdgeHandleDrag(e.target.dataset.edge, Number(e.target.dataset.wpindex), e); return; }
+      if (role === "edge-add") { startEdgeHandleDragInsert(e.target.dataset.edge, Number(e.target.dataset.seg), e); return; }
+      const id = e.target.dataset && e.target.dataset.edge; if (id) selectEdge(id);
+    });
+    edgesLayer.addEventListener("dblclick", (e) => {
+      if (readonly) return;
+      if (e.target.dataset && e.target.dataset.role === "edge-handle") {
+        // Double-click a break point to remove it.
+        removeBreakpoint(e.target.dataset.edge, Number(e.target.dataset.wpindex)); e.stopPropagation(); return;
+      }
+      const id = e.target.dataset && e.target.dataset.edge;
+      if (id) { const w = screenToWorld(e.clientX, e.clientY); addBreakpoint(id, w); e.stopPropagation(); }
+    });
+    window.addEventListener("keydown", (e) => {
+      if (readonly) return;
+      if ((e.key === "Delete" || e.key === "Backspace") && (selectedNodes.size || selectedEdge || selectedGroup || selectedCallout) && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
+        e.preventDefault(); deleteSelection();
+      }
+      if (e.key === "Escape" && groupLassoMode) { e.preventDefault(); cancelGroupLasso(); }
+    });
+  }
+  function createNode(typeId, x, y, extra = {}) {
+    const ct = comp(typeId); if (!ct) return null;
+    const node = { id: "n" + (seq++), type_id: typeId, x: Math.round(x), y: Math.round(y), label: ct.display_name, multiplicity: 1, text_style: null, ...extra };
+    if (ct.params && ct.params.length) {
+      node.params = {};
+      ct.params.forEach(p => { node.params[p.key] = p.default; });
+      if (extra.params) Object.assign(node.params, extra.params);
+    }
+    if (ct.is_container && catalog.containers[typeId]) node.container = expandContainer(typeId);
+    design.nodes.push(node);
+    return node;
+  }
+  // ---- drop qualification: which existing components can the new one wire to? ----
+  function linkCandidates(nodeId) {
+    const n = nodeById(nodeId), ct = n && comp(n.type_id); if (!ct) return [];
+    const out = [];
+    const inUse = new Set(design.edges.map(e => e.target.node + "|" + e.target.port));
+    design.nodes.forEach(o => {
+      if (o.id === nodeId) return;
+      const oc = comp(o.type_id); if (!oc) return;
+      // o -> n
+      for (const op of portList(oc, "out")) for (const ip of portList(ct, "in")) {
+        if ((catalog.allow[op.port_type] || []).includes(ip.port_type)) {
+          out.push({ dir: "in", other: o.id, src: { node: o.id, port: op.name, ptype: op.port_type }, tgt: { node: nodeId, port: ip.name, ptype: ip.port_type },
+                     free: !inUse.has(nodeId + "|" + ip.name), exact: op.port_type === ip.port_type, required: !!ip.required });
+        }
+      }
+      // n -> o
+      for (const op of portList(ct, "out")) for (const ip of portList(oc, "in")) {
+        if ((catalog.allow[op.port_type] || []).includes(ip.port_type)) {
+          out.push({ dir: "out", other: o.id, src: { node: nodeId, port: op.name, ptype: op.port_type }, tgt: { node: o.id, port: ip.name, ptype: ip.port_type },
+                     free: !inUse.has(o.id + "|" + ip.name), exact: op.port_type === ip.port_type, required: !!ip.required });
+        }
+      }
+    });
+    // one best option per (other node, direction)
+    const best = {};
+    out.forEach(c => {
+      const k = c.other + c.dir, sc = c.free * 4 + c.exact * 2 + c.required;
+      if (!best[k] || sc > best[k].sc) best[k] = { ...c, sc };
+    });
+    return Object.values(best).sort((a, b) => b.sc - a.sc);
+  }
+  function showLinkOptions(nodeId) {
+    if (readonly) return;
+    const cands = linkCandidates(nodeId);
+    const name = nodeName(nodeId);
+    const linkable = new Set(cands.map(c => c.other));
+    design.nodes.forEach(n => { n.__link = n.id === nodeId ? "" : (linkable.has(n.id) ? "yes" : (design.nodes.length > 1 ? "no" : "")); });
+    render();
+    clearTimeout(showLinkOptions._t);
+    showLinkOptions._t = setTimeout(() => { design.nodes.forEach(n => delete n.__link); render(); }, 6000);
+    if (design.nodes.length <= 1) return;
+    const others = design.nodes.length - 1;
+    if (!cands.length) { toast(`${name} cannot connect to any of the ${others} components on the canvas yet.`, "warn"); return; }
+    const p = suggestPanel(); p.hidden = false;
+    p.innerHTML = `<div class="sp-head"><span>Connect ${escapeHtml(name)}?</span><button class="icon-btn" id="sp-close" title="Dismiss">×</button></div>`
+      + `<div class="sp-hint">Green outline: can connect. Grey: cannot (${others - linkable.size} of ${others}). Click ＋ to wire it.</div>`;
+    cands.slice(0, 6).forEach(c => {
+      const row = document.createElement("div"); row.className = "sp-item";
+      const label = c.dir === "in" ? `${nodeName(c.other)} → ${name}` : `${name} → ${nodeName(c.other)}`;
+      row.innerHTML = `<div class="sp-text"><div class="sp-name">${escapeHtml(label)}</div><div class="sp-reason">${c.src.ptype} into ${c.tgt.port.replace(/^in_/, "")}${c.free ? "" : " (that input already has a connection)"}</div></div><button class="sp-add" title="Connect">＋</button>`;
+      row.querySelector(".sp-add").onclick = (e) => { e.stopPropagation(); connectPorts(c.src, c.tgt); row.remove(); };
+      p.appendChild(row);
+    });
+    $("sp-close").onclick = () => { p.hidden = true; };
+  }
+  function dropComposite(cid, x, y) {
+    const spec = catalog.composites[cid]; if (!spec) { toast("Unknown composite", "error"); return; }
+    // all-or-nothing (Req 5.4)
+    const refMap = {};
+    const created = [];
+    for (const n of spec.nodes) {
+      const node = createNode(n.type_id, x + (n.dx || 0), y + (n.dy || 0), n.params ? { params: { ...n.params } } : {});
+      if (!node) { created.forEach(c => { design.nodes = design.nodes.filter(z => z.id !== c.id); }); toast("Composite could not be added", "error"); return; }
+      refMap[n.ref] = node.id; created.push(node);
+    }
+    (spec.edges || []).forEach(e => {
+      addEdge(refMap[e.from], e.from_port, refMap[e.to], e.to_port, true);
+    });
+    if (spec.scenario) {
+      // Frame a pattern in its own labelled box so it reads as one solution.
+      design.groups = design.groups || [];
+      design.groups.push({ id: "g" + (seq++), label: spec.display_name.split(/[:,]/)[0].slice(0, 28), node_ids: created.map(c => c.id) });
+      toast(`Added the "${spec.display_name}" pipeline: ${created.length} components, already wired.`, "ok");
+      post({ type: "pattern_dropped", pattern: cid, scenario: spec.scenario });
+    }
+  }
+  function expandContainer(typeId) {
+    const spec = catalog.containers[typeId];
+    return { expanded: false, children: (spec.children || []).map(c => ({ ...c })), edges: (spec.edges || []).map(e => ({ ...e })), slots: slotsFromSpec(spec) };
+  }
+  function slotsFromSpec(spec) { const s = {}; (spec.slots || []).forEach(sl => { s[sl.name] = defaultSlotType(spec, sl.name); }); return s; }
+  function defaultSlotType(spec, ref) { const c = (spec.children || []).find(x => x.ref === ref); return c ? c.type_id : null; }
+
+  // ---- node move + connect (Task 9.2/9.3, 10) ----
+  let drag = null;
+  function onNodeLayerDown(e) {
+    const toggle = e.target.closest('[data-role="expand"]');
+    if (toggle) {
+      const node = nodeById(toggle.dataset.node);
+      if (node && node.container) { node.container.expanded = !node.container.expanded; render(); emitChange(); }
+      e.stopPropagation();
+      return;
+    }
+    const port = e.target.closest(".port");
+    const nodeG = e.target.closest(".node");
+    if (port && !readonly) { startWire(port, e); return; } // wire can start from an input OR output port
+    if (nodeG) {
+      const id = nodeIdFromG(nodeG);
+      selectNode(id, e.shiftKey);
+      if (readonly) return;
+      const w = screenToWorld(e.clientX, e.clientY);
+      // Move the whole selection together if this node is part of a multi-selection.
+      const movingIds = selectedNodes.has(id) && selectedNodes.size > 1 ? [...selectedNodes] : [id];
+      const origins = {};
+      movingIds.forEach(mid => { const n = nodeById(mid); if (n) origins[mid] = { x: n.x, y: n.y }; });
+      drag = { anchor: id, ax: w.x, ay: w.y, origins, moved: false };
+      window.addEventListener("mousemove", onNodeMove);
+      window.addEventListener("mouseup", onNodeUp);
+      e.stopPropagation();
+    }
+  }
+  function nodeIdFromG(g) {
+    const c = g.querySelector(".port"); return c ? c.dataset.node : null;
+  }
+  function onNodeMove(e) {
+    if (!drag) return;
+    const w = screenToWorld(e.clientX, e.clientY);
+    const ddx = w.x - drag.ax, ddy = w.y - drag.ay;
+    Object.keys(drag.origins).forEach(id => {
+      const n = nodeById(id); if (!n) return;
+      n.x = Math.round(drag.origins[id].x + ddx);
+      n.y = Math.round(drag.origins[id].y + ddy);
+    });
+    drag.moved = true;
+    render(); // edges follow (Req 2.7 / 17.2)
+  }
+  function onNodeUp() {
+    window.removeEventListener("mousemove", onNodeMove);
+    window.removeEventListener("mouseup", onNodeUp);
+    if (drag && drag.moved) {
+      // Drag a component into a group box → it joins that group.
+      const n = nodeById(drag.anchor);
+      if (n) addNodeToGroupAt(drag.anchor, n.x + NODE_W / 2, n.y + NODE_H / 2);
+      emitChange();
+    }
+    drag = null;
+  }
+
+  let wire = null;
+  function startWire(port, e) {
+    const node = nodeById(port.dataset.node);
+    const from = portPos(node, port.dataset.port, port.dataset.side);
+    wire = { node: port.dataset.node, port: port.dataset.port, ptype: port.dataset.ptype, dir: port.dataset.dir, side: port.dataset.side, from };
+    highlightTargets(port.dataset.ptype, true, port.dataset.node, port.dataset.dir);
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("class", "wire"); path.id = "live-wire"; wireLayer.appendChild(path);
+    window.addEventListener("mousemove", onWireMove);
+    window.addEventListener("mouseup", onWireUp);
+    e.stopPropagation();
+  }
+  function onWireMove(e) {
+    if (!wire) return;
+    const w = screenToWorld(e.clientX, e.clientY);
+    const p = $("live-wire");
+    if (p) p.setAttribute("d", routePath(wire.from, { x: w.x, y: w.y }, "orthogonal", null, wire.side));
+  }
+  function onWireUp(e) {
+    window.removeEventListener("mousemove", onWireMove);
+    window.removeEventListener("mouseup", onWireUp);
+    highlightTargets(null, false);
+    const p = $("live-wire"); if (p) p.remove();
+    const target = document.elementFromPoint(e.clientX, e.clientY);
+    if (wire && target && target.classList.contains("port")) {
+      const tInfo = { node: target.dataset.node, port: target.dataset.port, ptype: target.dataset.ptype, side: target.dataset.side };
+      const wInfo = { node: wire.node, port: wire.port, ptype: wire.ptype, side: wire.side };
+      if (wire.dir === "out" && target.dataset.dir === "in") connectPorts(wInfo, tInfo);
+      else if (wire.dir === "in" && target.dataset.dir === "out") connectPorts(tInfo, wInfo);
+      else toast("Connect an output port to an input port.", "warn");
+    }
+    wire = null;
+    render();
+  }
+  // Highlight the ports you CAN drop on (green) vs can't (red). Starting from an
+  // output highlights inputs; starting from an input highlights outputs.
+  function highlightTargets(srcPtype, on, srcNodeId, srcDir) {
+    document.querySelectorAll(".port").forEach(el => el.classList.remove("valid-target", "invalid-target"));
+    if (!on) return;
+    const sel = srcDir === "in" ? ".port.out" : ".port.in";
+    document.querySelectorAll(sel).forEach(el => {
+      const sameNode = el.dataset.node === srcNodeId;
+      // The output type must be allowed to feed the input type.
+      const ok = !sameNode && (srcDir === "in"
+        ? (catalog.allow[el.dataset.ptype] || []).includes(srcPtype)   // el is the output
+        : (catalog.allow[srcPtype] || []).includes(el.dataset.ptype)); // el is the input
+      el.classList.add(ok ? "valid-target" : "invalid-target"); // Req 14.4
+    });
+  }
+
+  function nodeName(id) {
+    const n = nodeById(id), c = n && comp(n.type_id);
+    return (n && n.label) || (c && c.display_name) || id;
+  }
+  // Which output port-types are allowed to feed a given input type (teaches what WOULD be valid).
+  function acceptedInputTypes(inType) {
+    const outs = [];
+    for (const o in catalog.allow) if ((catalog.allow[o] || []).includes(inType)) outs.push(o);
+    return outs;
+  }
+
+  // Create an edge from an OUTPUT port (src) to an INPUT port (tgt). `src`/`tgt`
+  // are {node, port, ptype}. Works regardless of which end the drag started from.
+  function connectPorts(src, tgt) {
+    const sName = nodeName(src.node), tName = nodeName(tgt.node);
+    if (src.node === tgt.node) { toast(`You can't connect ${sName} to itself.`, "warn"); return; } // Req 2.2
+    if (!(catalog.allow[src.ptype] || []).includes(tgt.ptype)) { // Req 14.3 — hard block + explain why
+      const accepts = acceptedInputTypes(tgt.ptype);
+      const hint = accepts.length ? ` ${tName}'s "${tgt.ptype}" input accepts: ${accepts.join(", ")}.` : "";
+      toast(`Not valid: ${sName} outputs "${src.ptype}", which ${tName}'s "${tgt.ptype}" input can't accept.${hint}`, "error");
+      return;
+    }
+    const dup = design.edges.some(e => e.source.node === src.node && e.source.port === src.port && e.target.node === tgt.node && e.target.port === tgt.port);
+    if (dup) { toast("That connection already exists.", "warn"); return; } // Req 2.4
+    design.nodes.forEach(n => delete n.__issue); // stale validation highlights no longer apply
+    addEdge(src.node, src.port, tgt.node, tgt.port, false, src.side, tgt.side);
+    const ft = flowType(src.ptype, tgt.ptype);
+    toast(`Connected ${sName} → ${tName} (${ft} flow).`, "ok");
+    emitChange();
+  }
+  function addEdge(sn, sp, tn, tp, silent, sside, tside) {
+    if (!sn || !tn) return;
+    const s = nodeById(sn), t = nodeById(tn);
+    const sptype = comp(s.type_id).ports.find(p => p.name === sp)?.port_type;
+    const tptype = comp(t.type_id).ports.find(p => p.name === tp)?.port_type;
+    // A connection into a residual's skip port is a residual/skip flow (drawn bowed).
+    let ft = (tp === "in_skip") ? "residual" : flowType(sptype, tptype);
+    // A returning connection FROM an evaluation component back INTO the model /
+    // generation side is a feedback loop (e.g. LLM-as-Judge → generation). It is
+    // NOT feedback when it reports to another eval/observability node (e.g.
+    // Metric → Monitoring) — that's a normal forward edge, so don't bow it.
+    const MODEL_CATS = new Set([
+      "Transformer Architecture", "Alternative Architectures", "Training",
+      "AWS SageMaker & Bedrock", "Serving & Runtime", "Data & Tokenization",
+      "Multimodal & Vision", "Orchestration & Agents",
+    ]);
+    if (ft === "data" && comp(s.type_id)?.category === "Evaluation & Observability"
+        && MODEL_CATS.has(comp(t.type_id)?.category) && t.x < s.x) ft = "feedback";
+    design.edges.push({
+      id: "e" + (seq++),
+      source: { node: sn, port: sp, side: sside || "right" },
+      target: { node: tn, port: tp, side: tside || "left" },
+      flow_type: ft, label: "", style: { ...FLOW_STYLE[ft], weight: 2 }
+    });
+    if (!silent) render();
+  }
+  function flowType(o, i) { return catalog.flow[`${o}->${i}`] || "data"; }
+
+  function deleteSelection() {
+    if (selectedGroup) {
+      // Deleting a group removes the box only, never its member components.
+      design.groups = (design.groups || []).filter(g => g.id !== selectedGroup);
+    } else if (selectedCallout) {
+      design.callouts = (design.callouts || []).filter(c => c.id !== selectedCallout);
+    } else if (selectedEdge) {
+      design.edges = design.edges.filter(e => e.id !== selectedEdge); // Req 2.5
+    } else if (selectedNodes.size) {
+      design.nodes = design.nodes.filter(n => !selectedNodes.has(n.id));
+      design.edges = design.edges.filter(e => !selectedNodes.has(e.source.node) && !selectedNodes.has(e.target.node)); // Req 1.5
+      // Drop deleted nodes from group membership + their callouts.
+      (design.groups || []).forEach(g => { g.node_ids = (g.node_ids || []).filter(id => !selectedNodes.has(id)); });
+      design.callouts = (design.callouts || []).filter(c => !selectedNodes.has(c.node_id));
+    }
+    design.nodes.forEach(n => delete n.__issue); // stale validation highlights no longer apply
+    clearSelection(); render(); emitChange();
+  }
+
+  // ---- pan / marquee-select on empty canvas ----
+  function onSceneMouseDown(e) {
+    if (e.target.closest(".node") || e.target.closest(".port") || e.target.closest(".edge") || e.target.closest(".edge-hit") || e.target.closest(".edge-handle")) return;
+    // Group mode: the next drag boxes the components to group (no modifier needed).
+    if (groupLassoMode) { startMarquee(e, finishGroupLasso); return; }
+    // Plain drag pans the whole diagram; Shift+drag draws a marquee selection box.
+    if (e.shiftKey) { startMarquee(e); return; }
+    startPan(e);
+  }
+  function startPan(e) {
+    const start = { x: e.clientX, y: e.clientY, vx: design.viewport.x, vy: design.viewport.y };
+    svg.classList.add("panning");
+    function mv(ev) { design.viewport.x = start.vx + (ev.clientX - start.x); design.viewport.y = start.vy + (ev.clientY - start.y); applyViewport(); }
+    function up() { svg.classList.remove("panning"); window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); emitChange(); }
+    window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+  }
+  function startMarquee(e, onDone) {
+    const startW = screenToWorld(e.clientX, e.clientY);
+    let moved = false;
+    const box = document.createElementNS(svg.namespaceURI, "rect");
+    box.setAttribute("class", "marquee");
+    wireLayer.appendChild(box);
+    function mv(ev) {
+      moved = true;
+      const w = screenToWorld(ev.clientX, ev.clientY);
+      const x = Math.min(startW.x, w.x), y = Math.min(startW.y, w.y);
+      const ww = Math.abs(w.x - startW.x), hh = Math.abs(w.y - startW.y);
+      box.setAttribute("x", x); box.setAttribute("y", y); box.setAttribute("width", ww); box.setAttribute("height", hh);
+      const r = { x1: x, y1: y, x2: x + ww, y2: y + hh };
+      selectedNodes = new Set(design.nodes.filter(n =>
+        n.x < r.x2 && n.x + NODE_W > r.x1 && n.y < r.y2 && n.y + NODE_H > r.y1
+      ).map(n => n.id));
+      selectedEdge = null;
+      render(); wireLayer.appendChild(box);
+    }
+    function up() {
+      window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up);
+      box.remove();
+      if (!moved) { clearSelection(); }
+      renderProps(); render();
+      if (onDone) onDone();
+    }
+    window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+  }
+
+  // ---- drag a connection's break point to reshape the line yourself ----
+  function startEdgeHandleDrag(edgeId, idx, e) {
+    const edge = design.edges.find(x => x.id === edgeId); if (!edge || readonly) return;
+    selectEdge(edgeId);
+    const wps = ensureWaypoints(edge);
+    // Starter dot (idx < 0): create the first break point at the pointer, then drag it.
+    if (idx < 0 || idx >= wps.length) {
+      const w0 = screenToWorld(e.clientX, e.clientY);
+      wps.push({ x: Math.round(w0.x), y: Math.round(w0.y) });
+      idx = wps.length - 1;
+    }
+    function mv(ev) { const w = screenToWorld(ev.clientX, ev.clientY); wps[idx] = { x: Math.round(w.x), y: Math.round(w.y) }; render(); }
+    function up() { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); emitChange(); }
+    window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+    e.stopPropagation();
+  }
+  // Drag a ghost "add" dot: insert a new break point into segment `seg` and drag it.
+  function startEdgeHandleDragInsert(edgeId, seg, e) {
+    const edge = design.edges.find(x => x.id === edgeId); if (!edge || readonly) return;
+    selectEdge(edgeId);
+    const wps = ensureWaypoints(edge);
+    const w0 = screenToWorld(e.clientX, e.clientY);
+    const idx = Math.max(0, Math.min(seg, wps.length));
+    wps.splice(idx, 0, { x: Math.round(w0.x), y: Math.round(w0.y) });
+    render();
+    function mv(ev) { const w = screenToWorld(ev.clientX, ev.clientY); wps[idx] = { x: Math.round(w.x), y: Math.round(w.y) }; render(); }
+    function up() { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); emitChange(); }
+    window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+    e.stopPropagation();
+  }
+
+  // Distance from point p to segment v-w (for choosing which segment to split).
+  function distToSeg(p, v, w) {
+    const l2 = (v.x - w.x) ** 2 + (v.y - w.y) ** 2;
+    if (l2 === 0) return Math.hypot(p.x - v.x, p.y - v.y);
+    let t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(p.x - (v.x + t * (w.x - v.x)), p.y - (v.y + t * (w.y - v.y)));
+  }
+
+  // Add a break point anywhere on the line, inserted into the nearest segment.
+  function addBreakpoint(edgeId, world) {
+    const edge = design.edges.find(x => x.id === edgeId); if (!edge || readonly) return;
+    const s = nodeById(edge.source.node), t = nodeById(edge.target.node); if (!s || !t) return;
+    const a = portPos(s, edge.source.port, edge.source.side), b = portPos(t, edge.target.port, edge.target.side);
+    const wps = ensureWaypoints(edge);
+    const pts = [a, ...wps, b];
+    let best = 0, bestD = Infinity;
+    for (let j = 0; j < pts.length - 1; j++) {
+      const dd = distToSeg(world, pts[j], pts[j + 1]);
+      if (dd < bestD) { bestD = dd; best = j; }
+    }
+    wps.splice(best, 0, { x: Math.round(world.x), y: Math.round(world.y) });
+    selectEdge(edgeId); render(); emitChange();
+  }
+
+  function removeBreakpoint(edgeId, idx) {
+    const edge = design.edges.find(x => x.id === edgeId); if (!edge || readonly) return;
+    const wps = ensureWaypoints(edge);
+    if (idx >= 0 && idx < wps.length) { wps.splice(idx, 1); render(); emitChange(); }
+  }
+  function onWheel(e) {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+    zoomAt(e.clientX, e.clientY, factor);
+  }
+  function zoomAt(sx, sy, factor) {
+    const v = design.viewport;
+    const nz = Math.min(4, Math.max(0.25, v.zoom * factor)); // Req 1.6
+    const r = svg.getBoundingClientRect();
+    const wx = (sx - r.left - v.x) / v.zoom, wy = (sy - r.top - v.y) / v.zoom;
+    v.x = (sx - r.left) - wx * nz; v.y = (sy - r.top) - wy * nz; v.zoom = nz;
+    applyViewport(); emitChange();
+  }
+
+  // ---- selection + properties (Task 14) ----
+  function selectNode(id, additive) {
+    selectedEdge = null; selectedGroup = null; selectedCallout = null;
+    if (additive) { selectedNodes.has(id) ? selectedNodes.delete(id) : selectedNodes.add(id); }
+    else if (!selectedNodes.has(id)) { selectedNodes = new Set([id]); } // keep group if already selected (enables group drag)
+    renderProps(); render();
+    post({ type: "selection", kind: "node", id });
+  }
+  function selectEdge(id) { selectedEdge = id; selectedNodes = new Set(); selectedGroup = null; selectedCallout = null; renderProps(); render(); post({ type: "selection", kind: "edge", id }); }
+  function selectGroup(id) { selectedGroup = id; selectedNodes = new Set(); selectedEdge = null; selectedCallout = null; renderProps(); render(); post({ type: "selection", kind: "group", id }); }
+  function selectCallout(id) { selectedCallout = id; selectedNodes = new Set(); selectedEdge = null; selectedGroup = null; renderProps(); render(); post({ type: "selection", kind: "callout", id }); }
+  function clearSelection() { selectedNodes = new Set(); selectedEdge = null; selectedGroup = null; selectedCallout = null; renderProps(); post({ type: "selection", kind: "none", id: null }); }
+
+  function renderProps() {
+    const body = $("props-body");
+    if (selectedGroup) return renderGroupProps(body, (design.groups || []).find(g => g.id === selectedGroup));
+    if (selectedCallout) return renderCalloutProps(body, (design.callouts || []).find(c => c.id === selectedCallout));
+    if (selectedEdge) return renderEdgeProps(body, design.edges.find(e => e.id === selectedEdge));
+    if (selectedNodes.size === 1) return renderNodeProps(body, nodeById([...selectedNodes][0]));
+    if (selectedNodes.size > 1) {
+      body.innerHTML = `<p class="muted">${selectedNodes.size} components selected.</p>`;
+      const gbtn = document.createElement("button");
+      gbtn.className = "tb"; gbtn.style = "display:block;width:100%;margin-bottom:8px";
+      gbtn.textContent = `Group into ×N box (${selectedNodes.size})`;
+      gbtn.onclick = () => makeGroup();
+      body.appendChild(gbtn);
+      const btn = document.createElement("button");
+      btn.className = "tb"; btn.style = "display:block;width:100%";
+      btn.textContent = `Delete ${selectedNodes.size} components`;
+      btn.onclick = () => deleteSelection();
+      body.appendChild(btn);
+      return;
+    }
+    body.innerHTML = '<p class="muted">Select a component or connection. Drag empty space to move the whole diagram. To group: click <b>Group ×N</b> in the toolbar, then drag a box around the components.</p>'; // Req 20.5
+  }
+  function renderGroupProps(body, gr) {
+    if (!gr) { body.innerHTML = ""; return; }
+    body.innerHTML = "";
+    body.appendChild(sectionLabel("Group box"));
+    body.appendChild(fieldText("Label", gr.label || "×N Layers", (v, errEl) => {
+      if (v.length > LABEL_MAX) { errEl.textContent = "Too long"; return false; }
+      gr.label = v; render(); emitChange(); return true;
+    }));
+    const info = document.createElement("p"); info.className = "muted"; info.style = "font-size:11px;margin-top:6px";
+    info.textContent = `${(gr.node_ids || []).length} component(s) wrapped. The box auto-fits as you move them.`;
+    body.appendChild(info);
+    const add = document.createElement("button");
+    add.className = "tb"; add.style = "display:block;width:100%;margin-bottom:8px";
+    add.textContent = "+ Add components to this box";
+    add.onclick = () => addToGroup(gr.id);
+    body.appendChild(add);
+    const del = document.createElement("button");
+    del.className = "tb"; del.style = "display:block;width:100%";
+    del.textContent = "Delete group box (keeps components)";
+    del.onclick = () => deleteSelection();
+    body.appendChild(del);
+  }
+  function renderCalloutProps(body, c) {
+    if (!c) { body.innerHTML = ""; return; }
+    body.innerHTML = "";
+    body.appendChild(sectionLabel("Callout"));
+    const wrap = document.createElement("div"); wrap.className = "field";
+    const lab = document.createElement("label"); lab.textContent = "Text"; wrap.appendChild(lab);
+    const ta = document.createElement("textarea");
+    ta.value = c.text || ""; ta.rows = 4; ta.maxLength = 400;
+    ta.className = "callout-input";
+    ta.oninput = () => { c.text = ta.value; render(); emitChange(); };
+    wrap.appendChild(ta); body.appendChild(wrap);
+    const hint = document.createElement("p"); hint.className = "muted"; hint.style = "font-size:11px;margin-top:6px";
+    hint.textContent = "Tip: drag the callout box on the canvas to reposition it.";
+    body.appendChild(hint);
+    const del = document.createElement("button");
+    del.className = "tb"; del.textContent = "Delete callout";
+    del.onclick = () => deleteSelection();
+    body.appendChild(del);
+  }
+  function renderNodeProps(body, node) {
+    if (!node) { body.innerHTML = ""; return; }
+    const ct = comp(node.type_id); body.innerHTML = "";
+    body.appendChild(fieldText("Label", node.label, (v, errEl) => {
+      if (v.length < 1 || v.length > LABEL_MAX) { errEl.textContent = `Label must be 1–${LABEL_MAX} characters.`; return false; } // Req 1.8
+      node.label = v; render(); emitChange(); return true;
+    }));
+    body.appendChild(fieldNumber("Multiplicity (×N)", node.multiplicity || 1, (v, errEl) => {
+      if (!Number.isInteger(v) || v < 1) { errEl.textContent = "Must be a positive integer."; return false; } // Req 16.4
+      node.multiplicity = v; render(); emitChange(); return true;
+    }));
+    if (ct.params && ct.params.length) renderParams(body, node, ct);
+    const need = missingRequired(node);
+    if (need.length) {
+      const w = document.createElement("div"); w.className = "need-box";
+      w.innerHTML = "<b>Still needs:</b> " + need.map(p => escapeHtml(p.label || p.name.replace(/^in_/, "")) + ` <span class="muted">(${p.port_type})</span>`).join(", ")
+        + `<div class="muted">Click <b>What's missing</b> for components that can fill these.</div>`;
+      body.appendChild(w);
+    }
+    // text style
+    body.appendChild(sectionLabel("Text style"));
+    const ts = node.text_style || { size: 12 };
+    body.appendChild(fieldNumber("Font size", ts.size || 12, (v, errEl) => {
+      if (!Number.isInteger(v) || v < FONT_MIN || v > FONT_MAX) { errEl.textContent = `Size ${FONT_MIN}–${FONT_MAX}.`; return false; } // Req 19.6
+      node.text_style = { ...(node.text_style || {}), size: v }; render(); emitChange(); return true;
+    }));
+    // container: sketch of how the interior parts wire together, then editable slots
+    if (ct.is_container && node.container) { renderInteriorSketch(body, ct, node); renderSlots(body, node, ct); }
+    // add a side detail callout attached to this component
+    const cbtn = document.createElement("button");
+    cbtn.className = "tb"; cbtn.style = "margin-top:8px"; cbtn.textContent = "+ Add callout";
+    cbtn.onclick = () => addCallout(node.id);
+    body.appendChild(cbtn);
+    // data transformation example — how data changes through this component
+    renderDataExample(body, node.type_id);
+    // learning description (Req 20.4 / 4)
+    body.appendChild(sectionLabel("About"));
+    const d = document.createElement("div"); d.className = "desc"; d.textContent = ct.description || "No description available."; body.appendChild(d);
+    if (ct.teach) renderLesson(body, ct.teach);
+    if (ct.related && ct.related.length) {
+      const rel = document.createElement("div"); rel.className = "related";
+      rel.innerHTML = "<span class='muted'>Related: </span>";
+      ct.related.forEach(rid => { const a = document.createElement("a"); a.textContent = comp(rid) ? comp(rid).display_name : rid; rel.appendChild(a); });
+      body.appendChild(rel);
+    }
+  }
+  // Hyperparameters: each field shows its hint and where the default comes from.
+  // A value outside the hard min/max is refused; outside the usual range it is
+  // kept but flagged, because researchers try odd values on purpose.
+  function renderParams(body, node, ct) {
+    body.appendChild(sectionLabel("Hyperparameters"));
+    node.params = node.params || {};
+    ct.params.forEach(p => {
+      if (!(p.key in node.params)) node.params[p.key] = p.default;
+      const f = wrapField(p.label);
+      f.classList.add("param");
+      let input;
+      if (p.type === "select") {
+        input = document.createElement("select");
+        p.options.forEach(o => { const op = document.createElement("option"); op.value = o; op.textContent = o; input.appendChild(op); });
+        input.value = node.params[p.key];
+      } else if (p.type === "bool") {
+        input = document.createElement("input"); input.type = "checkbox"; input.checked = !!node.params[p.key];
+      } else {
+        input = document.createElement("input"); input.type = (p.type === "text") ? "text" : "number";
+        if (p.type === "int") input.step = "1"; else if (p.step) input.step = String(p.step); else if (p.type === "number") input.step = "any";
+        const v0 = node.params[p.key];
+        input.value = (typeof v0 === "number" && v0 !== 0 && Math.abs(v0) < 1e-3) ? v0.toExponential() : v0;
+      }
+      const meta = document.createElement("div"); meta.className = "param-meta";
+      const src = p.src === "trl" ? '<span class="src trl" title="Default checked against the TRL documentation">TRL default</span>'
+        : '<span class="src typ" title="A common starting point, not a library default">typical</span>';
+      const fmt = (x) => (typeof x === "number" && x !== 0 && Math.abs(x) < 1e-3) ? x.toExponential() : String(x);
+      const range = p.rec ? ` usual ${fmt(p.rec[0])}–${fmt(p.rec[1])}` : "";
+      meta.innerHTML = `${src}<span class="muted">default ${escapeHtml(fmt(p.default))}${range}</span>`;
+      const hint = document.createElement("div"); hint.className = "param-hint"; hint.textContent = p.hint || "";
+      const warn = document.createElement("div"); warn.className = "param-warn";
+      const check = (v) => {
+        warn.textContent = "";
+        if (p.rec && (p.type === "number" || p.type === "int") && (v < p.rec[0] || v > p.rec[1])) warn.textContent = `Outside the usual range (${p.rec[0]}–${p.rec[1]}). Validate will flag it.`;
+      };
+      check(Number(node.params[p.key]));
+      input.addEventListener("change", () => {
+        let v;
+        if (p.type === "bool") v = input.checked;
+        else if (p.type === "select" || p.type === "text") v = input.value;
+        else {
+          v = Number(input.value);
+          if (!Number.isFinite(v) || (p.type === "int" && !Number.isInteger(v))) { warn.textContent = p.type === "int" ? "Must be a whole number." : "Must be a number."; input.value = node.params[p.key]; return; }
+          if ((p.min != null && v < p.min) || (p.max != null && v > p.max)) { warn.textContent = `Allowed range is ${p.min}–${p.max}.`; input.value = node.params[p.key]; return; }
+        }
+        node.params[p.key] = v; check(Number(v)); render(); emitChange();
+        post({ type: "param_changed", node_id: node.id, key: p.key, value: v });
+      });
+      f.appendChild(input); f.appendChild(meta); if (p.hint) f.appendChild(hint); f.appendChild(warn);
+      body.appendChild(f);
+    });
+  }
+  function renderLesson(body, t) {
+    const box = document.createElement("div"); box.className = "lesson";
+    let h = "";
+    if (t.what) h += `<div class="ls-row"><span class="ls-k">How it works</span>${escapeHtml(t.what)}</div>`;
+    if (t.when) h += `<div class="ls-row"><span class="ls-k">Use it when</span>${escapeHtml(t.when)}</div>`;
+    if (t.math) h += `<div class="ls-row"><span class="ls-k">The math</span><code class="ls-math">${escapeHtml(t.math)}</code></div>`;
+    if (t.pitfalls && t.pitfalls.length) h += `<div class="ls-row"><span class="ls-k">Watch out</span><ul>${t.pitfalls.map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul></div>`;
+    if (t.papers && t.papers.length) h += `<div class="ls-row"><span class="ls-k">Read</span>${t.papers.map(escapeHtml).join("; ")}</div>`;
+    box.innerHTML = h; body.appendChild(box);
+  }
+  function renderSlots(body, node, ct) {
+    body.appendChild(sectionLabel("Interior slots"));
+    const spec = catalog.containers[ct.id];
+    (spec.slots || []).forEach(sl => {
+      const row = document.createElement("div"); row.className = "slot-row";
+      const span = document.createElement("span"); span.textContent = sl.name;
+      const sel = document.createElement("select");
+      sl.allowed_types.forEach(t => { const o = document.createElement("option"); o.value = t; o.textContent = comp(t) ? comp(t).display_name : t; sel.appendChild(o); });
+      sel.value = node.container.slots[sl.name] || sl.allowed_types[0];
+      sel.onchange = () => {
+        if (!sl.allowed_types.includes(sel.value)) { toast("Type not permitted for this slot.", "error"); return; } // Req 15.6
+        node.container.slots[sl.name] = sel.value; emitChange();
+      };
+      row.appendChild(span); row.appendChild(sel); body.appendChild(row);
+    });
+  }
+  // Deterministic mini "sketch" of a container's interior: draws the interior
+  // components as boxes and their wiring (from the catalog's children + edges)
+  // as arrows, so clicking a composite like MoE shows how its parts connect.
+  function renderInteriorSketch(body, ct, node) {
+    const spec = catalog.containers[ct.id];
+    if (!spec || !(spec.children || []).length) return;
+    const slots = (node.container && node.container.slots) || {};
+    const kids = spec.children.map(ch => {
+      const tid = slots[ch.ref] || ch.type_id;
+      const c = comp(tid);
+      return { ref: ch.ref, dx: ch.dx || 0, dy: ch.dy || 0,
+        name: c ? c.display_name : tid,
+        color: c ? (CATEGORY_COLORS[c.category] || "#94a3b8") : "#94a3b8" };
+    });
+    body.appendChild(sectionLabel("Inside — how it connects"));
+    const NS = "http://www.w3.org/2000/svg";
+    const W = 260, BW = 78, BH = 26, PAD = 12;
+    const dxs = kids.map(k => k.dx), dys = kids.map(k => k.dy);
+    const minDx = Math.min(...dxs), maxDx = Math.max(...dxs);
+    const spanX = (maxDx - minDx) || 1;
+    const levels = [...new Set(dys)].sort((a, b) => a - b);
+    const rowH = 54, availW = W - BW - PAD * 2;
+    const H = PAD * 2 + Math.max(1, levels.length) * rowH - (rowH - BH);
+    kids.forEach(k => {
+      k.px = spanX > 0 ? PAD + (k.dx - minDx) / spanX * availW : (W - BW) / 2;
+      k.py = PAD + levels.indexOf(k.dy) * rowH;
+      k.cx = k.px + BW / 2; k.cy = k.py + BH / 2;
+    });
+    const s = document.createElementNS(NS, "svg");
+    s.setAttribute("class", "mini-sketch");
+    s.setAttribute("viewBox", `0 0 ${W} ${H}`); s.setAttribute("width", "100%");
+    const defs = document.createElementNS(NS, "defs");
+    defs.innerHTML = `<marker id="msk-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="#94a3b8"/></marker>`;
+    s.appendChild(defs);
+    const byRef = {}; kids.forEach(k => byRef[k.ref] = k);
+    // edges first (behind boxes)
+    (spec.edges || []).forEach(e => {
+      const a = byRef[e.from], b = byRef[e.to]; if (!a || !b) return;
+      const dxv = b.cx - a.cx, dyv = b.cy - a.cy, len = Math.hypot(dxv, dyv) || 1;
+      const ux = dxv / len, uy = dyv / len, off = 16;
+      const x1 = a.cx + ux * off, y1 = a.cy + uy * off, x2 = b.cx - ux * off, y2 = b.cy - uy * off;
+      if (e.to_port === "in_skip") {
+        // Residual/skip: bow to the side so it reads as a bypass, not a straight line.
+        const bx = Math.max(a.cx, b.cx) + Math.max(28, BW * 0.5);
+        const p = document.createElementNS(NS, "path");
+        p.setAttribute("d", `M${x1},${y1} C${bx},${y1} ${bx},${y2} ${x2},${y2}`);
+        p.setAttribute("class", "msk-edge msk-skip"); p.setAttribute("marker-end", "url(#msk-arrow)");
+        s.appendChild(p);
+      } else {
+        const ln = document.createElementNS(NS, "line");
+        ln.setAttribute("x1", x1); ln.setAttribute("y1", y1); ln.setAttribute("x2", x2); ln.setAttribute("y2", y2);
+        ln.setAttribute("class", "msk-edge"); ln.setAttribute("marker-end", "url(#msk-arrow)");
+        s.appendChild(ln);
+      }
+    });
+    // boxes on top
+    kids.forEach(k => {
+      const r = document.createElementNS(NS, "rect");
+      r.setAttribute("x", k.px); r.setAttribute("y", k.py); r.setAttribute("width", BW); r.setAttribute("height", BH);
+      r.setAttribute("rx", 6); r.setAttribute("class", "msk-box");
+      s.appendChild(r);
+      const dot = document.createElementNS(NS, "circle");
+      dot.setAttribute("cx", k.px + 9); dot.setAttribute("cy", k.cy); dot.setAttribute("r", 3.5); dot.setAttribute("fill", k.color);
+      s.appendChild(dot);
+      const t = document.createElementNS(NS, "text");
+      t.setAttribute("x", k.px + 17); t.setAttribute("y", k.cy + 3); t.setAttribute("class", "msk-txt");
+      t.textContent = fit(k.name, 12);
+      s.appendChild(t);
+    });
+    const wrap = document.createElement("div"); wrap.className = "mini-sketch-wrap";
+    wrap.appendChild(s); body.appendChild(wrap);
+  }
+  function renderEdgeProps(body, e) {
+    if (!e) { body.innerHTML = ""; return; }
+    body.innerHTML = ""; e.style = e.style || { ...FLOW_STYLE[e.flow_type || "data"], weight: 2 };
+    // Flow type — "feedback"/"residual" render as bowed loops (send + receive).
+    body.appendChild(fieldSelect("Flow type", ["data", "control", "cached", "residual", "feedback"], e.flow_type || "data", v => {
+      e.flow_type = v;
+      const w = (e.style && e.style.weight) || 2;
+      e.style = { ...FLOW_STYLE[v], weight: w }; // adopt the flow's pattern/shape/color
+      render(); emitChange();
+    }));
+    body.appendChild(fieldSelect("Line pattern", ["solid", "dashed", "dotted"], e.style.pattern, v => { e.style.pattern = v; render(); emitChange(); }));
+    body.appendChild(fieldSelect("Path shape", ["orthogonal", "curved"], e.style.shape, v => { e.style.shape = v; render(); emitChange(); }));
+    // Re-anchor either end to a different side (outputs: right/bottom, inputs: left/top).
+    body.appendChild(fieldSelect("Start side (output)", ["right", "bottom"], (e.source.side || "right"), v => { e.source.side = v; render(); emitChange(); }));
+    body.appendChild(fieldSelect("End side (input)", ["left", "top"], (e.target.side || "left"), v => { e.target.side = v; render(); emitChange(); }));
+    body.appendChild(fieldNumber("Weight", e.style.weight || 2, (v, errEl) => { if (!(v >= 1 && v <= 8)) { errEl.textContent = "1–8"; return false; } e.style.weight = v; render(); emitChange(); return true; }));
+    body.appendChild(fieldColor("Color", e.style.color || "#94a3b8", v => { e.style.color = v; render(); emitChange(); }));
+    body.appendChild(fieldText("Label", e.label || "", (v, errEl) => { if (v.length > LABEL_MAX) { errEl.textContent = "Too long"; return false; } e.label = v; render(); emitChange(); return true; }));
+    const wps = edgeWaypoints(e);
+    if (wps.length) {
+      const reset = document.createElement("button");
+      reset.className = "tb"; reset.textContent = `Reset routing (${wps.length} break point${wps.length > 1 ? "s" : ""})`;
+      reset.onclick = () => { e.waypoints = []; delete e.waypoint; render(); emitChange(); };
+      body.appendChild(reset);
+    }
+    const hint = document.createElement("p"); hint.className = "muted";
+    hint.style = "font-size:11px;margin-top:8px";
+    hint.textContent = "Tip: double-click the line to add a break point anywhere; drag a dot to move it; double-click a dot to remove it.";
+    body.appendChild(hint);
+  }
+  // "Data example": show how data changes as it passes through this component.
+  function renderDataExample(body, typeId) {
+    const ct = comp(typeId); if (!ct) return;
+    const ex = (catalog.examples || {})[typeId];
+    body.appendChild(sectionLabel("Data example"));
+    const box = document.createElement("div"); box.className = "data-ex";
+    if (ex) {
+      box.innerHTML =
+        `<div class="dx-row"><span class="dx-k">in</span><span class="dx-v">${escapeHtml(ex.in)}</span></div>`
+        + `<div class="dx-arrow">↓</div>`
+        + `<div class="dx-row"><span class="dx-k">out</span><span class="dx-v">${escapeHtml(ex.out)}</span></div>`
+        + (ex.note ? `<div class="dx-note">${escapeHtml(ex.note)}</div>` : "");
+    } else {
+      // schematic fallback derived from the component's ports
+      const inT = (ct.ports || []).filter(p => p.direction === "in").map(p => p.port_type);
+      const outT = (ct.ports || []).filter(p => p.direction === "out").map(p => p.port_type);
+      box.innerHTML =
+        `<div class="dx-row"><span class="dx-k">in</span><span class="dx-v">${inT.join(", ") || "—"}</span></div>`
+        + `<div class="dx-arrow">↓</div>`
+        + `<div class="dx-row"><span class="dx-k">out</span><span class="dx-v">${outT.join(", ") || "—"}</span></div>`
+        + `<div class="dx-note">Transforms ${inT.join(", ") || "input"} into ${outT.join(", ") || "output"}.</div>`;
+    }
+    body.appendChild(box);
+  }
+  function escapeHtml(s) { return String(s == null ? "" : s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+
+  function sectionLabel(t) { const d = document.createElement("div"); d.style = "color:var(--accent);font-weight:600;margin:12px 0 6px;font-size:11px"; d.textContent = t; return d; }
+  function fieldText(label, val, onChange) { return genField(label, "text", val, onChange); }
+  function fieldNumber(label, val, onChange) { return genField(label, "number", val, onChange, true); }
+  function fieldColor(label, val, onChange) { const f = wrapField(label); const i = document.createElement("input"); i.type = "color"; i.value = val; i.oninput = () => onChange(i.value); f.appendChild(i); return f; }
+  function fieldSelect(label, opts, val, onChange) { const f = wrapField(label); const s = document.createElement("select"); opts.forEach(o => { const op = document.createElement("option"); op.value = o; op.textContent = o; s.appendChild(op); }); s.value = val; s.onchange = () => onChange(s.value); f.appendChild(s); return f; }
+  function wrapField(label) { const f = document.createElement("div"); f.className = "field"; const l = document.createElement("label"); l.textContent = label; f.appendChild(l); return f; }
+  function genField(label, type, val, onChange, isNum) {
+    const f = wrapField(label); const i = document.createElement("input"); i.type = type; i.value = val;
+    const err = document.createElement("div"); err.className = "err";
+    i.addEventListener("change", () => { err.textContent = ""; const v = isNum ? Number(i.value) : i.value; const ok = onChange(v, err); if (!ok) i.value = val; else val = i.value; });
+    f.appendChild(i); f.appendChild(err); return f;
+  }
+
+  // ---- toolbar + panels (Task 15/20) ----
+  function wireToolbar() {
+    document.querySelectorAll("#toolbar .tb").forEach(b => {
+      b.addEventListener("click", () => {
+        const act = b.dataset.act;
+        if (act === "guide") requestGuide();
+        else if (act === "suggest") post({ type: "request_suggest", design_id: design.design_id, graph: serialize() });
+        else if (act === "missing") post({ type: "request_missing", design_id: design.design_id, graph: serialize() });
+        else if (act === "validate") post({ type: "request_validate", design_id: design.design_id, graph: serialize() });
+        else if (act === "explain") { toast("Reviewing your design…", "ok"); post({ type: "request_explain", design_id: design.design_id, graph: serialize() }); }
+        else if (act === "autolayout") autoLayout();
+        else if (act === "group") makeGroup();
+        else if (act === "diagram-look") toggleDiagramLook();
+        else if (act === "zoom-in") zoomAt(centerX(), centerY(), 1.1);
+        else if (act === "zoom-out") zoomAt(centerX(), centerY(), 1 / 1.1);
+        else if (act === "fit") fitView();
+      });
+    });
+    const obj = $("objective");
+    if (obj) obj.addEventListener("keydown", (e) => { if (e.key === "Enter") requestGuide(); });
+  }
+
+  function toggleDiagramLook() {
+    diagramLook = !diagramLook;
+    try { localStorage.setItem("abc_diagram_look", diagramLook ? "1" : "0"); } catch (e) {}
+    applyDiagramLook();
+    render();
+    toast(diagramLook ? "Diagram look on (light, paper-style)." : "Diagram look off (dark).", "ok");
+  }
+  // Reflect the current diagram-look flag on the scene + toolbar button.
+  function applyDiagramLook() {
+    if (svg) svg.classList.toggle("diagram-look", diagramLook);
+    const btn = document.querySelector('#toolbar .tb[data-act="diagram-look"]');
+    if (btn) btn.classList.toggle("active", diagramLook);
+  }
+
+  function requestGuide() {
+    const obj = $("objective");
+    const text = (obj && obj.value || "").trim();
+    if (!text) { toast("Type a learning objective first.", "warn"); return; }
+    post({ type: "request_guide", objective: text });
+  }
+  function centerX() { const r = svg.getBoundingClientRect(); return r.left + r.width / 2; }
+  function centerY() { const r = svg.getBoundingClientRect(); return r.top + r.height / 2; }
+  function wirePanels() {
+    $("hide-palette").onclick = () => togglePanel("palette", false);
+    $("show-palette").onclick = () => togglePanel("palette", true);
+    $("hide-props").onclick = () => togglePanel("properties", false);
+    $("show-props").onclick = () => togglePanel("properties", true);
+  }
+  function togglePanel(panel, visible) {
+    if (panel === "palette") { $("app").classList.toggle("hide-left", !visible); $("show-palette").hidden = visible; }
+    if (panel === "properties") { $("app").classList.toggle("hide-right", !visible); $("show-props").hidden = visible; }
+  }
+
+  // ---- backward-edge awareness ----
+  function edgePortType(e, side) {
+    const n = nodeById(e[side].node); const c = n && comp(n.type_id);
+    const p = c && (c.ports || []).find(pp => pp.name === e[side].port);
+    return p ? p.port_type : null;
+  }
+  // Residual/skip and backprop (gradient/loss) edges flow "backward" in a diagram.
+  function isBackwardEdge(e) {
+    if ((e.flow_type) === "residual" || (e.flow_type) === "feedback") return true;
+    const back = new Set(["gradients", "loss"]);
+    return back.has(edgePortType(e, "source")) || back.has(edgePortType(e, "target"));
+  }
+
+  // ---- auto layout (Task 11) — forward flow only; respects arrangement ----
+  function autoLayout() {
+    if (readonly || !design.nodes.length) return;
+    const forward = design.edges.filter(e => !isBackwardEdge(e));  // don't let residual/backprop distort layers
+    const layer = {}; const indeg = {};
+    design.nodes.forEach(n => { indeg[n.id] = 0; layer[n.id] = 0; });
+    forward.forEach(e => { indeg[e.target.node] = (indeg[e.target.node] || 0) + 1; });
+    let frontier = design.nodes.filter(n => (indeg[n.id] || 0) === 0).map(n => n.id);
+    const seen = new Set(frontier); let guard = 0;
+    while (frontier.length && guard++ < 2000) {
+      const next = [];
+      frontier.forEach(id => {
+        forward.filter(e => e.source.node === id).forEach(e => {
+          layer[e.target.node] = Math.max(layer[e.target.node] || 0, layer[id] + 1);
+          if (!seen.has(e.target.node)) { seen.add(e.target.node); next.push(e.target.node); }
+        });
+      });
+      frontier = next;
+    }
+    // Preserve the orientation the learner arranged in (vertical unless clearly horizontal).
+    const xs = design.nodes.map(n => n.x), ys = design.nodes.map(n => n.y);
+    const spreadX = Math.max(...xs) - Math.min(...xs), spreadY = Math.max(...ys) - Math.min(...ys);
+    const LR = spreadX > spreadY * 1.4;
+    const byLayer = {};
+    design.nodes.forEach(n => { (byLayer[layer[n.id]] ||= []).push(n); });
+    Object.keys(byLayer).forEach(L => {
+      // keep the within-layer order the learner already has (cross-axis position)
+      byLayer[L].sort((a, b) => (LR ? a.y - b.y : a.x - b.x));
+      byLayer[L].forEach((n, i) => {
+        if (LR) { n.x = 40 + Number(L) * (NODE_W + 90); n.y = 60 + i * (NODE_H + 50); }
+        else { n.x = 60 + i * (NODE_W + 70); n.y = 40 + Number(L) * (NODE_H + 90); }
+      });
+    });
+    // Orient each forward edge's endpoints to the sides that face the flow so
+    // fan-out/fan-in drop straight into each node instead of skimming past
+    // siblings (which looked like extra arrows landing on the wrong node).
+    forward.forEach(e => {
+      if (LR) { e.source.side = "right"; e.target.side = "left"; }
+      else { e.source.side = "bottom"; e.target.side = "top"; }
+    });
+    render(); fitView(); emitChange();
+  }
+  function fitView() {
+    if (!design.nodes.length) { design.viewport = { x: 40, y: 60, zoom: 1 }; applyViewport(); return; }
+    const xs = design.nodes.map(n => n.x), ys = design.nodes.map(n => n.y);
+    const minX = Math.min(...xs), maxX = Math.max(...xs) + NODE_W, minY = Math.min(...ys), maxY = Math.max(...ys) + NODE_H;
+    const r = svg.getBoundingClientRect();
+    // Fit zooms OUT to show everything, but never magnifies past natural size
+    // (otherwise a single small node fills the whole screen).
+    const zoom = Math.min(1, Math.max(0.25, Math.min((r.width - 80) / (maxX - minX), (r.height - 80) / (maxY - minY))));
+    design.viewport = { x: 40 - minX * zoom, y: 40 - minY * zoom, zoom };
+    applyViewport();
+  }
+
+  // ---- assistant result rendering ----
+  function suggestPanel() {
+    let p = $("suggest-panel");
+    if (!p) {
+      p = document.createElement("div");
+      p.id = "suggest-panel";
+      p.className = "suggest-panel";
+      $("canvas-wrap").appendChild(p);
+    }
+    return p;
+  }
+
+  function renderSuggestions(res) {
+    if (!res) return;
+    if (res.error) return toast(res.message || "Suggestions unavailable.", "error");
+    if (!res.suggestions || !res.suggestions.length) return toast(res.message || "No suggestions.", "warn");
+    const p = suggestPanel();
+    p.hidden = false;
+    p.innerHTML = '<div class="sp-head"><span>Suggested next</span>'
+      + '<button class="icon-btn" id="sp-close" title="Dismiss">×</button></div>'
+      + '<div class="sp-hint">Click to find it in the palette, or ＋ to drop it on the canvas.</div>';
+    res.suggestions.forEach(s => {
+      const row = document.createElement("div");
+      row.className = "sp-item";
+      const ct = catalog.components[s.type_id] || {};
+      const color = CATEGORY_COLORS[ct.category] || "#94a3b8";
+      row.innerHTML =
+        `<img class="sp-icon" src="${ICONS}/${s.type_id}.svg" alt="" `
+        + `onerror="this.style.background='${color}';this.removeAttribute('src')">`
+        + `<div class="sp-text"><div class="sp-name">${s.display_name}</div>`
+        + `<div class="sp-reason">${s.reason || ""}</div></div>`
+        + `<button class="sp-add" title="Add to canvas">＋</button>`;
+      row.querySelector(".sp-text").onclick = () => locatePaletteItem(s.type_id, s.display_name);
+      row.querySelector(".sp-icon").onclick = () => locatePaletteItem(s.type_id, s.display_name);
+      row.querySelector(".sp-add").onclick = (e) => { e.stopPropagation(); addSuggestedInstance(s.type_id); };
+      p.appendChild(row);
+    });
+    $("sp-close").onclick = () => { p.hidden = true; };
+  }
+
+  // Locate a suggested component in the palette: reveal palette, search for it,
+  // scroll to it, and flash-highlight it so the learner can grab and drag it.
+  function locatePaletteItem(typeId, displayName) {
+    togglePanel("palette", true);
+    const search = $("palette-search");
+    search.value = displayName;
+    buildPalette(displayName);
+    requestAnimationFrame(() => {
+      const el = document.querySelector(`.pal-item[data-type="${typeId}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.classList.add("flash");
+        setTimeout(() => el.classList.remove("flash"), 1600);
+      }
+    });
+  }
+
+  // Accept a suggestion (Req 8.3): drop one instance near the viewport center.
+  function addSuggestedInstance(typeId) {
+    if (readonly) return;
+    const r = svg.getBoundingClientRect();
+    const w = screenToWorld(r.left + r.width / 2, r.top + r.height / 2);
+    if (createNode(typeId, w.x - NODE_W / 2, w.y - NODE_H / 2)) {
+      render(); emitChange();
+      toast(`Added ${catalog.components[typeId] ? catalog.components[typeId].display_name : typeId}.`, "ok");
+    }
+  }
+  function renderMissing(res) {
+    if (!res) return;
+    if (res.error) return toast(res.message, "error");
+    if (!res.items || !res.items.length) return toast(res.message || "No gaps identified.", "ok");
+    const p = suggestPanel();
+    p.hidden = false;
+    p.innerHTML = '<div class="sp-head"><span>Missing / expected</span>'
+      + '<button class="icon-btn" id="sp-close" title="Dismiss">×</button></div>'
+      + '<div class="sp-hint">Click to find it in the palette, or ＋ to add it.</div>';
+    res.items.forEach(it => {
+      const row = document.createElement("div");
+      row.className = "sp-item";
+      const ct = it.is_category ? null : catalog.components[it.ref];
+      const name = ct ? ct.display_name : it.ref;
+      const color = ct ? (CATEGORY_COLORS[ct.category] || "#94a3b8") : (CATEGORY_COLORS[it.ref] || "#94a3b8");
+      const iconHtml = ct
+        ? `<img class="sp-icon" src="${ICONS}/${it.ref}.svg" alt="" onerror="this.style.background='${color}';this.removeAttribute('src')">`
+        : `<span class="sp-icon" style="background:${color}"></span>`;
+      row.innerHTML = iconHtml
+        + `<div class="sp-text"><div class="sp-name">${name}</div><div class="sp-reason">${it.explanation || ""}</div></div>`
+        + (ct ? `<button class="sp-add" title="Add to canvas">＋</button>` : "");
+      const go = () => ct ? locatePaletteItem(it.ref, name) : locatePaletteSearch(name);
+      row.querySelector(".sp-text").onclick = go;
+      row.querySelector(".sp-icon").onclick = go;
+      const addBtn = row.querySelector(".sp-add");
+      if (addBtn) addBtn.onclick = (e) => { e.stopPropagation(); addSuggestedInstance(it.ref); };
+      p.appendChild(row);
+    });
+    $("sp-close").onclick = () => { p.hidden = true; };
+  }
+
+  // Reveal the palette and filter it by a free-text term (used for category gaps).
+  function locatePaletteSearch(term) {
+    togglePanel("palette", true);
+    const search = $("palette-search");
+    if (search) { search.value = term; buildPalette(term); }
+  }
+  function renderValidation(res) {
+    if (!res) return;
+    design.nodes.forEach(n => delete n.__issue);
+    (res.issues || []).forEach(iss => { if (iss.node_id) { const n = nodeById(iss.node_id); if (n) n.__issue = (iss.rule_id === 'disconnected_component') ? 'error' : iss.severity; } });
+    render();
+    const issues = res.issues || [];
+    if (!issues.length) {
+      const p = $("suggest-panel"); if (p) p.hidden = true;
+      toast(res.message || "Design is valid — no issues.", "ok");
+      return;
+    }
+    const nErr = issues.filter(i => i.severity === "error").length;
+    const nWarn = issues.length - nErr;
+    const p = suggestPanel();
+    p.hidden = false;
+    const summary = [nErr ? `${nErr} error${nErr !== 1 ? "s" : ""}` : "", nWarn ? `${nWarn} warning${nWarn !== 1 ? "s" : ""}` : ""].filter(Boolean).join(", ");
+    p.innerHTML = '<div class="sp-head"><span>Validation</span>'
+      + '<button class="icon-btn" id="sp-close" title="Dismiss">×</button></div>'
+      + `<div class="sp-hint">${summary}. Click an item to jump to it on the canvas.</div>`;
+    issues.forEach(iss => {
+      const row = document.createElement("div");
+      row.className = "sp-item vitem";
+      const sev = iss.severity === "error" ? "error" : "warning";
+      const nm = iss.node_id ? nodeName(iss.node_id) : "";
+      row.innerHTML = `<span class="sev-dot ${sev}"></span>`
+        + `<div class="sp-text"><div class="sp-name">${sev === "error" ? "Error" : "Warning"}${nm ? ": " + escapeHtml(nm) : ""}</div>`
+        + `<div class="sp-reason">${escapeHtml(iss.message || "")}</div></div>`
+        + (iss.node_id ? `<button class="sp-add" title="Show on canvas">⤢</button>` : "");
+      if (iss.node_id) {
+        const go = () => focusNode(iss.node_id);
+        row.querySelector(".sp-text").onclick = go;
+        const b = row.querySelector(".sp-add"); if (b) b.onclick = (e) => { e.stopPropagation(); go(); };
+      }
+      p.appendChild(row);
+    });
+    $("sp-close").onclick = () => { p.hidden = true; };
+    toast(res.valid ? "Valid, with warnings — see the Validation panel." : "Issues found — see the Validation panel.", res.valid ? "ok" : "error");
+  }
+  // Select a node and center the viewport on it (used to jump to a flagged issue).
+  function focusNode(id) {
+    const n = nodeById(id); if (!n) return;
+    selectNode(id, false);
+    const r = svg.getBoundingClientRect();
+    const z = design.viewport.zoom;
+    design.viewport.x = r.width / 2 - (n.x + NODE_W / 2) * z;
+    design.viewport.y = r.height / 2 - (n.y + NODE_H / 2) * z;
+    applyViewport(); render();
+  }
+
+  // ---- guided learning (Req 21) ----
+  let guide = null; // { path, index, refs: {ref->nodeId}, col }
+
+  function guidePanel() {
+    let p = $("guide-panel");
+    if (!p) { p = document.createElement("div"); p.id = "guide-panel"; p.className = "guide-panel"; $("canvas-wrap").appendChild(p); }
+    return p;
+  }
+
+  function renderGuide(payload) {
+    if (!payload) return;
+    if (payload.generating) {
+      const p = guidePanel(); p.hidden = false;
+      p.innerHTML = '<div class="gp-head"><span>Guided learning</span></div>'
+        + `<div class="gp-why">${payload.message || "Generating a path…"}</div>`
+        + '<div class="gp-gen">⏳ Thinking through the steps…</div>';
+      return;
+    }
+    if (payload.error) {
+      const objs = (payload.objectives || []).map(o => o.title).join(" • ");
+      toast((payload.message || "No guided path found.") + (objs ? " Try: " + objs : ""), "warn");
+      return;
+    }
+    clearTimeout(guideTimer);
+    guide = { path: payload, index: 0, refs: {}, col: guideStartX(), autoplay: !!payload.autoplay, paused: false, speed: payload.speed || 1 };
+    drawGuide();
+  }
+
+  function nextFreeColumnX() {
+    if (!design.nodes.length) return 80;
+    return Math.max(...design.nodes.map(n => n.x)) + NODE_W + 80;
+  }
+
+  // Start guided assembly to the RIGHT of the guide panel so new nodes never
+  // land underneath it (accounts for the current pan/zoom).
+  function guideStartX() {
+    const panelRightScreen = 12 + 300 + 24; // panel left + width + margin
+    const worldClear = (panelRightScreen - design.viewport.x) / design.viewport.zoom;
+    return Math.max(nextFreeColumnX(), Math.round(worldClear));
+  }
+
+  let guideTimer = null;
+  function drawGuide() {
+    clearTimeout(guideTimer);
+    const p = guidePanel(); p.hidden = false;
+    const path = guide.path, i = guide.index, step = path.steps[i], n = path.steps.length;
+    const done = i >= n;
+    let body = `<div class="gp-head"><span>${guide.autoplay ? "▶ Demo: " : ""}${path.title}</span>`
+      + `<button class="icon-btn" id="gp-close" title="Close">×</button></div>`;
+    if (done) {
+      body += `<div class="gp-done">✓ Complete — you built: ${path.title}.</div>`
+        + `<div class="gp-actions"><button class="tb" id="gp-restart">Restart</button></div>`;
+      post({ type: "guide_done", path_id: path.id, demo: !!guide.autoplay });
+      // Arrange the finished design by topology (fan-out/fan-in visible), then frame it.
+      setTimeout(() => { if (design.nodes.length > 1) autoLayout(); else fitView(); }, 60);
+    } else {
+      const kind = step.action;
+      const badge = kind === "note" ? "Read" : (kind === "multiplicity" ? "Set ×N" : (kind === "connect" ? "Connect" : "Add"));
+      body += `<div class="gp-prog">Step ${i + 1} of ${n}</div>`
+        + `<div class="gp-step"><span class="gp-badge ${kind}">${badge}</span>${step.instruction}</div>`
+        + `<div class="gp-why">${step.explanation || ""}</div>`
+        + `<div class="gp-actions">`
+        + (guide.autoplay ? `<button class="tb primary" id="gp-pause">${guide.paused ? "Resume" : "Pause"}</button>` : "")
+        + (guide.autoplay ? "" : (kind === "note" ? "" : `<button class="tb primary" id="gp-apply">Do this step</button>`))
+        + (kind === "add" && step.type_id ? `<button class="tb" id="gp-find">Find in palette</button>` : "")
+        + `<button class="tb" id="gp-next">${kind === "note" ? "Next" : "Skip"}</button>`
+        + `</div>`;
+    }
+    p.innerHTML = body;
+    makeDraggable(p, p.querySelector(".gp-head"));
+    $("gp-close").onclick = () => { clearTimeout(guideTimer); p.hidden = true; guide = null; };
+    if (done) { $("gp-restart").onclick = () => { guide.index = 0; guide.refs = {}; guide.col = guideStartX(); drawGuide(); }; return; }
+    const applyBtn = $("gp-apply"); if (applyBtn) applyBtn.onclick = () => { applyGuideStep(step); advanceGuide(); };
+    const pauseBtn = $("gp-pause"); if (pauseBtn) pauseBtn.onclick = () => { guide.paused = !guide.paused; drawGuide(); };
+    if (guide.autoplay && !guide.paused) {
+      // Reading time grows with the narration length.
+      const words = ((step.instruction || "") + " " + (step.explanation || "")).split(/\s+/).length;
+      const ms = Math.max(1600, Math.min(7000, words * 240)) / (guide.speed || 1);
+      guideTimer = setTimeout(() => { if (!guide || guide.paused) return; applyGuideStep(step); advanceGuide(); }, ms);
+      return;
+    }
+    const findBtn = $("gp-find"); if (findBtn) findBtn.onclick = () => { const ct = catalog.components[step.type_id]; locatePaletteItem(step.type_id, ct ? ct.display_name : step.type_id); };
+    $("gp-next").onclick = () => { clearTimeout(guideTimer); if (step.action === "note") applyGuideStep(step); advanceGuide(); };
+    // For an add-step, proactively locate it in the palette too.
+    if (step.action === "add" && step.type_id) {
+      const ct = catalog.components[step.type_id];
+      if (ct) locatePaletteItem(step.type_id, ct.display_name);
+    }
+  }
+
+  function advanceGuide() { if (!guide) return; guide.index++; drawGuide(); }
+
+  function applyGuideStep(step) {
+    if (readonly || !guide) return;
+    if (step.action === "add") {
+      const idx = Object.keys(guide.refs).length;
+      const node = createNode(step.type_id, guide.col, 60 + idx * (NODE_H + 46), step.params ? { params: { ...step.params } } : {});
+      if (!node) { toast("Could not add component.", "error"); return; }
+      if (step.ref) guide.refs[step.ref] = node.id;
+      (step.connect_from || []).forEach(item => {
+        const ref = typeof item === "string" ? item : item.ref;
+        const toPort = (item && typeof item === "object") ? item.to_port : null;
+        const fromPort = (item && typeof item === "object") ? item.from_port : null;
+        const srcId = guide.refs[ref];
+        if (!srcId) return;
+        if (toPort && fromPort) addEdge(srcId, fromPort, node.id, toPort, true);
+        else if (toPort) connectExplicit(srcId, node.id, toPort);
+        else connectByType(srcId, node.id);
+      });
+    } else if (step.action === "connect") {
+      const s = guide.refs[step.from], t = guide.refs[step.to];
+      if (s && t && step.from_port && step.to_port) addEdge(s, step.from_port, t, step.to_port, true);
+      else if (s && t) connectByType(s, t);
+    } else if (step.action === "multiplicity") {
+      const id = guide.refs[step.ref]; const node = id && nodeById(id);
+      if (node) node.multiplicity = step.multiplicity || 1;
+    }
+    // Re-arrange by real data flow so fan-out/fan-in/loops SHOW as branches,
+    // not a vertical column. (Falls back to a plain render for a single node.)
+    if (design.nodes.length > 1) autoLayout(); else { render(); emitChange(); }
+  }
+
+  // Connect a node into a SPECIFIC target port (e.g. a residual's in_skip).
+  function connectExplicit(srcId, tgtId, toPort) {
+    const s = nodeById(srcId), t = nodeById(tgtId); if (!s || !t) return false;
+    const tc = comp(t.type_id); const tp = (tc.ports || []).find(p => p.name === toPort); if (!tp) return false;
+    const sc = comp(s.type_id);
+    for (const op of (sc.ports || []).filter(p => p.direction === "out")) {
+      if ((catalog.allow[op.port_type] || []).includes(tp.port_type)) {
+        const dup = design.edges.some(e => e.source.node === srcId && e.source.port === op.name && e.target.node === tgtId && e.target.port === toPort);
+        if (!dup) addEdge(srcId, op.name, tgtId, toPort, true);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Connect two nodes on the first compatible (out -> in) port pair.
+  function connectByType(srcId, tgtId) {
+    const s = nodeById(srcId), t = nodeById(tgtId);
+    if (!s || !t) return false;
+    const sc = comp(s.type_id), tc = comp(t.type_id);
+    for (const op of (sc.ports || []).filter(p => p.direction === "out")) {
+      for (const ip of (tc.ports || []).filter(p => p.direction === "in")) {
+        if ((catalog.allow[op.port_type] || []).includes(ip.port_type)) {
+          const dup = design.edges.some(e => e.source.node === srcId && e.source.port === op.name && e.target.node === tgtId && e.target.port === ip.name);
+          if (!dup) addEdge(srcId, op.name, tgtId, ip.name, true);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // ---- explain my design (LLM review) ----
+  function explainPanel() {
+    let p = $("explain-panel");
+    if (!p) { p = document.createElement("div"); p.id = "explain-panel"; p.className = "explain-panel"; $("canvas-wrap").appendChild(p); }
+    return p;
+  }
+  function renderExplain(res) {
+    if (!res) { toast("Couldn't review the design (LLM unavailable).", "error"); return; }
+    if (res.error) { toast(res.message || "Couldn't review the design.", "error"); return; }
+    const p = explainPanel(); p.hidden = false;
+    const esc = (s) => String(s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    let html = '<div class="ex-head"><span>Design review</span><button class="icon-btn" id="ex-close" title="Close">×</button></div>';
+    if (res.summary) html += `<div class="ex-summary">${esc(res.summary)}</div>`;
+    if (res.strengths && res.strengths.length) {
+      html += '<div class="ex-sec">✓ Strengths</div><ul class="ex-list good">'
+        + res.strengths.map(s => `<li>${esc(s)}</li>`).join("") + "</ul>";
+    }
+    if (res.issues && res.issues.length) {
+      html += '<div class="ex-sec">Issues &amp; tips</div>';
+      res.issues.forEach(it => {
+        html += `<div class="ex-issue ${esc(it.severity)}">`
+          + `<div class="ex-issue-title"><span class="ex-dot"></span>${esc(it.title)}</div>`
+          + `<div class="ex-issue-detail">${esc(it.detail)}</div>`
+          + (it.fix ? `<div class="ex-issue-fix">→ ${esc(it.fix)}</div>` : "")
+          + "</div>";
+      });
+    }
+    if (res.next_steps && res.next_steps.length) {
+      html += '<div class="ex-sec">Next steps</div><ul class="ex-list">'
+        + res.next_steps.map(s => `<li>${esc(s)}</li>`).join("") + "</ul>";
+    }
+    p.innerHTML = html;
+    makeDraggable(p, p.querySelector(".ex-head"));
+    $("ex-close").onclick = () => { p.hidden = true; };
+  }
+
+  // ---- load / readonly ----
+  function loadDocument(payload) {
+    const doc = payload.document || payload;
+    design = { design_id: doc.design_id || "local", name: doc.name || "Untitled", nodes: doc.nodes || [], edges: doc.edges || [], viewport: doc.viewport || { x: 40, y: 60, zoom: 1 }, groups: doc.groups || [], callouts: doc.callouts || [] };
+    // ensure seq beyond existing ids
+    const nums = [...design.nodes.map(n => n.id), ...design.edges.map(e => e.id)].map(s => parseInt(String(s).replace(/\D/g, ""), 10)).filter(Number.isFinite);
+    seq = (nums.length ? Math.max(...nums) : 0) + 1;
+    ["suggest-panel", "explain-panel"].forEach(id => { const el = $(id); if (el) el.hidden = true; });
+    clearSelection(); applyViewport(); render();
+    try { post({ type: "loaded", design_id: design.design_id, node_count: design.nodes.length }); } catch (err) {}
+  }
+  function setReadonly(on) {
+    readonly = on; $("readonly-badge").hidden = !on;
+    document.querySelectorAll(".pal-item").forEach(el => el.draggable = !on);
+  }
+
+  // Make a floating panel draggable by a handle element (e.g. its header).
+  function makeDraggable(panel, handle) {
+    if (!handle || handle.dataset.draggable) return;
+    handle.dataset.draggable = "1";
+    handle.style.cursor = "move";
+    handle.addEventListener("mousedown", (e) => {
+      if (e.target.closest("button")) return; // don't drag when clicking a header button
+      const rect = panel.getBoundingClientRect();
+      const wrap = $("canvas-wrap").getBoundingClientRect();
+      const offX = e.clientX - rect.left, offY = e.clientY - rect.top;
+      function mv(ev) {
+        panel.style.right = "auto";
+        panel.style.left = Math.max(0, ev.clientX - wrap.left - offX) + "px";
+        panel.style.top = Math.max(0, ev.clientY - wrap.top - offY) + "px";
+      }
+      function up() { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); }
+      window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+      e.preventDefault();
+    });
+  }
+
+  function toast(msg, kind) {
+    const t = $("toast"); t.textContent = msg; t.className = "toast " + (kind || ""); t.hidden = false;
+    clearTimeout(toast._t); toast._t = setTimeout(() => { t.hidden = true; }, 3500);
+  }
+
+  boot();
+})();

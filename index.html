@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RL Post-Training Canvas</title>
+  <link rel="stylesheet" href="host/host.css?v=1" />
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand"><span class="logo">◆</span> RL Post-Training Canvas</div>
+    <input id="design-name" value="Untitled pipeline" title="Design name" />
+    <nav>
+      <button id="btn-scenarios" class="primary">Scenarios &amp; demos</button>
+      <button id="btn-wizard">Which method?</button>
+      <span class="sep"></span>
+      <button id="btn-new">New</button>
+      <button id="btn-open">Open</button>
+      <button id="btn-save">Save</button>
+      <button id="btn-export">Export recipe</button>
+      <button id="btn-help" title="How to use">?</button>
+    </nav>
+  </header>
+  <section id="coverage" aria-label="Pipeline coverage">
+    <div class="cov-score"><span id="cov-num">0%</span><span id="cov-family">empty</span></div>
+    <div id="cov-stages"></div>
+    <button id="btn-fix" class="ghost" title="Show what the pipeline still needs">What does it still need?</button>
+  </section>
+  <main>
+    <iframe id="editor" src="editor/index.html" title="Pipeline canvas"></iframe>
+  </main>
+  <div id="modal" class="modal" hidden>
+    <div class="modal-card">
+      <div class="modal-head"><span id="modal-title"></span><button id="modal-close" class="x" title="Close">×</button></div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+  <div id="banner" class="banner" hidden></div>
+  <input id="file-import" type="file" accept="application/json" hidden />
+  <script src="host/assistant.js?v=1"></script>
+  <script src="host/recipe.js?v=1"></script>
+  <script src="host/host.js?v=1"></script>
+</body>
+</html>

@@ -1,0 +1,196 @@
+{
+  "port_types": [
+    "text",
+    "tokens",
+    "embeddings",
+    "hidden_states",
+    "attention_scores",
+    "kv_cache",
+    "logits",
+    "probabilities",
+    "gradients",
+    "weights",
+    "loss",
+    "expert_assignment",
+    "retrieved_context",
+    "control",
+    "compute",
+    "interconnect",
+    "memory",
+    "metric",
+    "image",
+    "audio",
+    "video",
+    "multimodal_embeddings"
+  ],
+  "allow": {
+    "text": [
+      "text",
+      "tokens"
+    ],
+    "tokens": [
+      "tokens",
+      "embeddings",
+      "loss"
+    ],
+    "embeddings": [
+      "embeddings",
+      "hidden_states",
+      "retrieved_context"
+    ],
+    "hidden_states": [
+      "hidden_states",
+      "logits",
+      "expert_assignment",
+      "kv_cache",
+      "attention_scores",
+      "loss"
+    ],
+    "attention_scores": [
+      "attention_scores",
+      "hidden_states"
+    ],
+    "kv_cache": [
+      "kv_cache",
+      "hidden_states"
+    ],
+    "logits": [
+      "logits",
+      "probabilities",
+      "weights",
+      "text"
+    ],
+    "probabilities": [
+      "probabilities",
+      "loss",
+      "metric",
+      "text"
+    ],
+    "expert_assignment": [
+      "hidden_states"
+    ],
+    "retrieved_context": [
+      "retrieved_context",
+      "hidden_states",
+      "embeddings",
+      "text"
+    ],
+    "gradients": [
+      "gradients",
+      "weights"
+    ],
+    "weights": [
+      "weights",
+      "hidden_states"
+    ],
+    "loss": [
+      "loss",
+      "gradients"
+    ],
+    "compute": [
+      "compute",
+      "interconnect"
+    ],
+    "interconnect": [
+      "interconnect",
+      "weights",
+      "compute"
+    ],
+    "memory": [
+      "memory"
+    ],
+    "metric": [
+      "metric",
+      "control"
+    ],
+    "control": [
+      "control"
+    ],
+    "image": [
+      "image",
+      "embeddings",
+      "tokens",
+      "text",
+      "multimodal_embeddings"
+    ],
+    "audio": [
+      "audio",
+      "embeddings",
+      "text",
+      "multimodal_embeddings"
+    ],
+    "video": [
+      "video",
+      "image",
+      "embeddings"
+    ],
+    "multimodal_embeddings": [
+      "multimodal_embeddings",
+      "hidden_states",
+      "embeddings"
+    ]
+  },
+  "flow": {
+    "text->text": "data",
+    "text->tokens": "data",
+    "tokens->tokens": "data",
+    "tokens->embeddings": "data",
+    "tokens->loss": "data",
+    "embeddings->embeddings": "data",
+    "embeddings->hidden_states": "data",
+    "embeddings->retrieved_context": "data",
+    "hidden_states->hidden_states": "data",
+    "hidden_states->logits": "data",
+    "hidden_states->expert_assignment": "data",
+    "hidden_states->kv_cache": "cached",
+    "hidden_states->attention_scores": "data",
+    "hidden_states->loss": "data",
+    "attention_scores->attention_scores": "data",
+    "attention_scores->hidden_states": "data",
+    "kv_cache->kv_cache": "cached",
+    "kv_cache->hidden_states": "cached",
+    "logits->logits": "data",
+    "logits->probabilities": "data",
+    "logits->weights": "data",
+    "logits->text": "data",
+    "probabilities->probabilities": "data",
+    "probabilities->loss": "data",
+    "probabilities->metric": "data",
+    "probabilities->text": "data",
+    "expert_assignment->hidden_states": "control",
+    "retrieved_context->retrieved_context": "data",
+    "retrieved_context->hidden_states": "data",
+    "retrieved_context->embeddings": "data",
+    "retrieved_context->text": "data",
+    "gradients->gradients": "data",
+    "gradients->weights": "data",
+    "weights->weights": "data",
+    "weights->hidden_states": "data",
+    "loss->loss": "data",
+    "loss->gradients": "data",
+    "compute->compute": "data",
+    "compute->interconnect": "data",
+    "interconnect->interconnect": "data",
+    "interconnect->weights": "data",
+    "interconnect->compute": "data",
+    "memory->memory": "data",
+    "metric->metric": "data",
+    "metric->control": "control",
+    "control->control": "control",
+    "image->image": "data",
+    "image->embeddings": "data",
+    "image->tokens": "data",
+    "image->text": "data",
+    "image->multimodal_embeddings": "data",
+    "audio->audio": "data",
+    "audio->embeddings": "data",
+    "audio->text": "data",
+    "audio->multimodal_embeddings": "data",
+    "video->video": "data",
+    "video->image": "data",
+    "video->embeddings": "data",
+    "multimodal_embeddings->multimodal_embeddings": "data",
+    "multimodal_embeddings->hidden_states": "data",
+    "multimodal_embeddings->embeddings": "data"
+  }
+}

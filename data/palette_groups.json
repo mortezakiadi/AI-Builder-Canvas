@@ -1,0 +1,172 @@
+[
+ {
+  "name": "Patterns · one-drop pipelines",
+  "color": "#FF9900",
+  "blurb": "Drop a complete, wired pipeline in one move.",
+  "rl": true,
+  "patterns": true
+ },
+ {
+  "name": "RL · Data & Feedback",
+  "color": "#38bdf8",
+  "blurb": "What you learn from: prompts, demonstrations, preference pairs, thumbs up/down.",
+  "rl": true
+ },
+ {
+  "name": "RL · Models",
+  "color": "#a78bfa",
+  "blurb": "The policy you train and the frozen or helper models around it.",
+  "rl": true
+ },
+ {
+  "name": "RL · Reward Signals",
+  "color": "#f59e0b",
+  "blurb": "Where the score for a completion comes from.",
+  "rl": true
+ },
+ {
+  "name": "RL · Rollout & Sampling",
+  "color": "#22d3ee",
+  "blurb": "How completions are generated, filtered and picked.",
+  "rl": true
+ },
+ {
+  "name": "RL · Trainers",
+  "color": "#34d399",
+  "blurb": "The post-training algorithms: SFT, reward modelling, PPO, GRPO, DPO and friends.",
+  "rl": true
+ },
+ {
+  "name": "RL · Objective & Regularization",
+  "color": "#f472b6",
+  "blurb": "Pieces that keep the policy close to where it started.",
+  "rl": true
+ },
+ {
+  "name": "RL · Evaluation & Ablation",
+  "color": "#4ade80",
+  "blurb": "How you prove the change helped, and which part of it helped.",
+  "rl": true
+ },
+ {
+  "name": "RL · Frameworks & Infra",
+  "color": "#f87171",
+  "blurb": "Which library runs the job and on what hardware.",
+  "rl": true
+ },
+ {
+  "name": "RL · Deploy",
+  "color": "#60a5fa",
+  "blurb": "Merge, register and serve the trained policy.",
+  "rl": true
+ },
+ {
+  "name": "Data & Tokenization",
+  "color": "#38bdf8",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Transformer Architecture",
+  "color": "#a78bfa",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Alternative Architectures",
+  "color": "#f472b6",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Training",
+  "color": "#34d399",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Training Optimization",
+  "color": "#22d3ee",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Quantization",
+  "color": "#fbbf24",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Inference Optimization",
+  "color": "#fb923c",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Serving & Runtime",
+  "color": "#60a5fa",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Hardware & Compute",
+  "color": "#f87171",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Memory Management",
+  "color": "#c084fc",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Networking & Interconnect",
+  "color": "#2dd4bf",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Context Management",
+  "color": "#facc15",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Evaluation & Observability",
+  "color": "#4ade80",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Orchestration & Agents",
+  "color": "#e879f9",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Multimodal & Vision",
+  "color": "#fb7185",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Safety & Alignment",
+  "color": "#dc2626",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "AWS SageMaker & Bedrock",
+  "color": "#FF9900",
+  "blurb": "",
+  "rl": false
+ },
+ {
+  "name": "Composites",
+  "color": "#94a3b8",
+  "blurb": "General AI composites from the original canvas.",
+  "rl": false,
+  "composites": true
+ }
+]

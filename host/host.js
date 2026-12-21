@@ -1,0 +1,307 @@
+/* RL Post-Training Canvas — host page.
+ * Owns everything around the editor iframe: the assistant replies, the
+ * coverage strip, scenarios and demos, the method picker, save/open and export.
+ */
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const frame = $("editor");
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const AUTOSAVE = "rlc_autosave_v1", STORE = "rlc_designs_v1";
+  let cat = null, scenarios = [], paths = [], wizard = null;
+  let graph = { nodes: [], edges: [] };
+  let editorReady = false, pending = [];
+  let demoScenario = null;
+
+  function send(command, payload) {
+    const msg = { command, payload };
+    if (!editorReady) { pending.push(msg); return; }
+    frame.contentWindow.postMessage(msg, "*");
+  }
+
+  async function loadData() {
+    const get = (f) => fetch(`data/${f}`, { cache: "no-store" }).then(r => r.json());
+    const [components, compat, rules, frameworks, stages, sc, gp, wz] = await Promise.all([
+      get("components.json"), get("compatibility.json"), get("must_have_rules.json"), get("frameworks.json"),
+      get("stages.json"), get("scenarios.json"), get("guided_paths.json"), get("wizard.json")]);
+    cat = { components: Object.fromEntries(components.map(c => [c.id, c])), allow: compat.allow, rules, frameworks, stages };
+    scenarios = sc; paths = gp; wizard = wz;
+  }
+
+  // ------------------------------------------------------------ editor bridge
+  window.addEventListener("message", (e) => {
+    if (e.source !== frame.contentWindow) return;
+    const m = e.data || {};
+    switch (m.type) {
+      case "ready": {
+        editorReady = true;
+        let restored = null;
+        try { restored = JSON.parse(localStorage.getItem(AUTOSAVE) || "null"); } catch (err) {}
+        if (restored && restored.nodes && restored.nodes.length) { send("load", restored); $("design-name").value = restored.name || "Untitled pipeline"; graph = restored; }
+        pending.forEach(p => frame.contentWindow.postMessage(p, "*")); pending = [];
+        updateCoverage();
+        if (!restored || !(restored.nodes || []).length) setTimeout(showWelcome, 300);
+        break;
+      }
+      case "graph_changed": case "graph":
+        graph = m.graph || graph; graph.name = $("design-name").value;
+        try { localStorage.setItem(AUTOSAVE, JSON.stringify(graph)); } catch (err) {}
+        updateCoverage();
+        if (m.type === "graph" && m.reason === "export") openExport();
+        break;
+      case "loaded": updateCoverage(); break;
+      case "request_suggest": graph = m.graph; send("suggestions", RLAssistant.suggestNext(graph, cat)); break;
+      case "request_missing": graph = m.graph; send("missing", RLAssistant.analyzeMissing(graph, cat)); break;
+      case "request_validate": graph = m.graph; send("validation", RLAssistant.validate(graph, cat)); break;
+      case "request_explain": graph = m.graph; send("explain", RLAssistant.explain(graph, cat)); break;
+      case "request_guide": {
+        const p = RLAssistant.resolveGoal(m.objective, paths);
+        if (p) send("guide", p);
+        else { send("guide", { error: true, message: "No scenario matches that goal yet.", objectives: scenarios.slice(0, 5).map(s => ({ title: s.title })) }); openWizard(); }
+        break;
+      }
+      case "request_teach": showLesson(m.type_id); break;
+      case "guide_done":
+        if (m.demo && demoScenario) {
+          // Redraw the finished pipeline in its clean, boxed pattern layout.
+          const s = demoScenario; demoScenario = null;
+          setTimeout(() => { send("close_guide"); send("clear"); graph = { nodes: [], edges: [] }; send("drop_pattern", s.pattern); }, 900);
+          setTimeout(() => showDemoWrapUp(s), 2000);
+        }
+        break;
+      case "pattern_dropped": { const s = scenarios.find(x => x.id === m.scenario); if (s) banner(`<b>${esc(s.title)}</b>: ${esc(s.when)} <a href="#" data-sc="${s.id}">What to watch</a>`); break; }
+      default: break;
+    }
+  });
+
+  // ------------------------------------------------------------ coverage strip
+  function updateCoverage() {
+    if (!cat) return;
+    const cov = RLAssistant.coverage(graph, cat);
+    $("cov-num").textContent = cov.nodeCount ? cov.score + "%" : "–";
+    const famLabel = { online: "online RL", offline_pref: "offline preferences", sft: "supervised", inference: "inference-time", none: cov.nodeCount ? "no trainer yet" : "empty canvas" }[cov.family];
+    $("cov-family").textContent = famLabel + (cov.missingInputs ? ` · ${cov.missingInputs} unwired input${cov.missingInputs > 1 ? "s" : ""}` : "");
+    $("cov-stages").innerHTML = cov.stages.map(s => `<span class="stage ${s.status.replace("/", "")}" title="${esc(s.hint)} (${s.status})">${s.status === "done" ? "✓ " : ""}${esc(s.label)}</span>`).join("");
+    const n = $("cov-num"); n.className = cov.score >= 90 ? "good" : cov.score >= 60 ? "ok" : "low";
+  }
+
+  // ------------------------------------------------------------ modal helpers
+  function modal(title, html, wide) {
+    $("modal-title").textContent = title; $("modal-body").innerHTML = html; $("modal").hidden = false;
+    $("modal").classList.toggle("wide", !!wide);
+  }
+  function closeModal() { $("modal").hidden = true; }
+  $("modal-close").onclick = closeModal;
+  $("modal").addEventListener("mousedown", (e) => { if (e.target === $("modal")) closeModal(); });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+  function banner(html, ms = 9000) {
+    const b = $("banner"); b.innerHTML = html + '<button class="x" title="Dismiss">×</button>'; b.hidden = false;
+    b.querySelector(".x").onclick = () => { b.hidden = true; };
+    b.querySelectorAll("[data-sc]").forEach(a => a.onclick = (ev) => { ev.preventDefault(); showScenarioDetail(a.dataset.sc); });
+    clearTimeout(banner._t); banner._t = setTimeout(() => { b.hidden = true; }, ms);
+  }
+
+  // ------------------------------------------------------------ scenarios
+  const cost = (n) => `compute ${"●".repeat(n)}<span class="dim">${"●".repeat(5 - n)}</span>`;
+  function scenarioCard(s) {
+    return `<div class="sc-card" data-id="${s.id}">
+      <div class="sc-title">${esc(s.title)}</div>
+      <div class="sc-tags"><span>${esc(s.signal)}</span><span>${esc(s.policy)}</span><span title="relative compute cost">${cost(s.cost)}</span><span>${s.size} parts</span></div>
+      <div class="sc-when">${esc(s.when)}</div>
+      <div class="sc-actions">
+        <button class="primary" data-act="demo">▶ Watch demo</button>
+        <button data-act="guide">Build step by step</button>
+        <button data-act="drop">Drop whole pipeline</button>
+        <button class="ghost" data-act="detail">Details</button>
+      </div></div>`;
+  }
+  function wireScenarioButtons(root) {
+    root.querySelectorAll(".sc-card button").forEach(b => b.onclick = () => {
+      const id = b.closest(".sc-card").dataset.id;
+      runScenario(id, b.dataset.act);
+    });
+  }
+  function runScenario(id, act) {
+    const s = scenarios.find(x => x.id === id); if (!s) return;
+    const path = paths.find(p => p.id === id);
+    if (act === "detail") return showScenarioDetail(id);
+    closeModal();
+    if (act === "drop") { send("drop_pattern", s.pattern); return; }
+    const start = () => {
+      if (act === "demo") { demoScenario = s; graph = { nodes: [], edges: [] }; send("clear"); setTimeout(() => send("guide", { ...path, autoplay: true, speed: Number(new URLSearchParams(location.search).get("demoSpeed")) || 1 }), 120); banner(`▶ Demo: <b>${esc(s.title)}</b>. ${esc(s.when)}`, 12000); }
+      else send("guide", path);
+    };
+    if (act === "demo" && graph.nodes && graph.nodes.length) {
+      if (!confirm("The demo starts from an empty canvas. Your current design is kept in the autosave only until the demo changes it. Save it first?")) start();
+      else { saveDesign(); start(); }
+    } else start();
+  }
+  function showScenarios() {
+    const groups = [["Online RL", s => s.policy === "online"], ["Offline and semi-online", s => s.policy === "offline" || s.policy === "semi-online"], ["No training", s => s.policy === "none"]];
+    let html = '<p class="lead">Each scenario is a complete post-training pipeline. Watch it build itself with narration, build it yourself one step at a time, or drop the whole wired pipeline in one move and edit it.</p>';
+    groups.forEach(([label, f]) => {
+      const list = scenarios.filter(f); if (!list.length) return;
+      html += `<h3>${label}</h3><div class="sc-grid">${list.map(scenarioCard).join("")}</div>`;
+    });
+    modal("Scenarios & demos", html, true);
+    wireScenarioButtons($("modal-body"));
+  }
+  function showScenarioDetail(id) {
+    const s = scenarios.find(x => x.id === id), path = paths.find(p => p.id === id); if (!s) return;
+    const steps = path.steps.filter(x => x.action === "add").map(x => `<li><b>${esc(cat.components[x.type_id].display_name)}</b>: ${esc(x.explanation || x.instruction)}</li>`).join("");
+    modal(s.title, `<div class="detail">
+      <p><b>Use it when:</b> ${esc(s.when)}</p>
+      <p><b>Watch these curves:</b> ${esc(s.watch)}</p>
+      <p><b>Ablations to run:</b> ${esc(s.ablate)}</p>
+      <p><b>Parts, in build order:</b></p><ol>${steps}</ol></div>
+      <div class="sc-actions">${["demo", "guide", "drop"].map(a => `<button data-act="${a}" class="${a === "demo" ? "primary" : ""}">${{ demo: "▶ Watch demo", guide: "Build step by step", drop: "Drop whole pipeline" }[a]}</button>`).join("")}</div>`, true);
+    $("modal-body").querySelectorAll(".sc-actions button").forEach(b => b.onclick = () => runScenario(id, b.dataset.act));
+  }
+  function showDemoWrapUp(s) {
+    const val = RLAssistant.validate(graph, cat);
+    const warn = val.issues.filter(i => i.severity === "warning");
+    modal("Demo finished: " + s.title, `<div class="detail">
+      <p>The canvas now holds the full pipeline. Click any part to see its hyperparameters, where each default comes from, and a short lesson.</p>
+      <p><b>Watch these curves when you run it:</b> ${esc(s.watch)}</p>
+      <p><b>Ablations to run:</b> ${esc(s.ablate)}</p>
+      ${warn.length ? `<p><b>Validate found ${warn.length} warning${warn.length > 1 ? "s" : ""} to look at:</b></p><ul>${warn.map(w => `<li>${esc(w.message)}</li>`).join("")}</ul>` : "<p>Validate finds no errors or warnings.</p>"}
+      </div><div class="sc-actions"><button class="primary" id="wrap-export">Export the recipe</button><button id="wrap-close">Keep editing</button></div>`);
+    $("wrap-export").onclick = () => { closeModal(); openExport(); };
+    $("wrap-close").onclick = closeModal;
+  }
+
+  // ------------------------------------------------------------ method picker
+  function openWizard() {
+    const answers = {};
+    const render = () => {
+      let html = '<p class="lead">Answer four questions. The canvas picks the scenario that fits your data and budget, and says why.</p>';
+      wizard.questions.forEach(q => {
+        html += `<div class="wz-q"><div class="wz-text">${esc(q.text)}</div><div class="wz-opts">` + q.options.map(o =>
+          `<button class="wz-opt ${answers[q.id] === o.id ? "on" : ""}" data-q="${q.id}" data-o="${o.id}">${esc(o.label)}</button>`).join("") + "</div></div>";
+      });
+      const done = wizard.questions.every(q => answers[q.id]);
+      if (done) {
+        const r = RLAssistant.recommend(answers);
+        const s = scenarios.find(x => x.id === r.scenario);
+        html += `<div class="wz-result"><div class="wz-pick">Recommended: <b>${esc(s.title)}</b></div><p>${esc(r.why)}</p>${scenarioCard(s)}`
+          + (r.alternatives.length ? `<p class="dim">Also worth comparing: ${r.alternatives.map(a => esc((scenarios.find(x => x.id === a) || {}).title || a)).join("; ")}.</p>` : "") + "</div>";
+      }
+      modal("Which post-training method?", html, true);
+      $("modal-body").querySelectorAll(".wz-opt").forEach(b => b.onclick = () => { answers[b.dataset.q] = b.dataset.o; render(); });
+      wireScenarioButtons($("modal-body"));
+    };
+    render();
+  }
+
+  // ------------------------------------------------------------ lessons
+  function showLesson(typeId) {
+    const ct = cat.components[typeId]; if (!ct) return;
+    const t = ct.teach || {};
+    const ports = (ct.ports || []).map(p => `<li>${p.direction === "in" ? "Input" : "Output"}: <b>${esc(p.label || p.name.replace(/^(in|out)_/, ""))}</b> (${esc(p.port_type)})${p.direction === "in" ? (p.required ? (p.required === true ? ", required" : `, required when ${esc(p.required.param)} ${esc(p.required.op)} ${esc(p.required.value)}`) : ", optional") : ""}</li>`).join("");
+    const params = (ct.params || []).map(p => `<li><b>${esc(p.label)}</b>: default ${esc(p.default)}${p.rec ? `, usual ${p.rec[0]} to ${p.rec[1]}` : ""} <span class="dim">(${p.src === "trl" ? "TRL default" : "typical starting point"})</span>${p.hint ? ". " + esc(p.hint) : ""}</li>`).join("");
+    const used = scenarios.filter(s => paths.find(p => p.id === s.id).steps.some(x => x.type_id === typeId));
+    modal(ct.display_name, `<div class="detail">
+      <p>${esc(ct.description)}</p>
+      ${t.what ? `<p><b>How it works:</b> ${esc(t.what)}</p>` : ""}
+      ${t.when ? `<p><b>Use it when:</b> ${esc(t.when)}</p>` : ""}
+      ${t.math ? `<p><b>The math:</b></p><pre>${esc(t.math)}</pre>` : ""}
+      ${(t.pitfalls || []).length ? `<p><b>Watch out:</b></p><ul>${t.pitfalls.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+      ${ports ? `<p><b>Connections:</b></p><ul>${ports}</ul>` : ""}
+      ${params ? `<p><b>Hyperparameters:</b></p><ul>${params}</ul>` : ""}
+      ${(t.papers || []).length ? `<p><b>Read:</b> ${t.papers.map(esc).join("; ")}</p>` : ""}
+      ${used.length ? `<p><b>Used in scenarios:</b> ${used.map(s => `<a href="#" data-sc="${s.id}">${esc(s.title)}</a>`).join(", ")}</p>` : ""}
+      </div>`, true);
+    $("modal-body").querySelectorAll("[data-sc]").forEach(a => a.onclick = (e) => { e.preventDefault(); showScenarioDetail(a.dataset.sc); });
+  }
+
+  // ------------------------------------------------------------ save / open / export
+  function designs() { try { return JSON.parse(localStorage.getItem(STORE) || "{}"); } catch (e) { return {}; } }
+  function saveDesign() {
+    const name = ($("design-name").value || "Untitled pipeline").trim();
+    const all = designs();
+    all[name] = { name, graph: { ...graph, name }, saved_at: new Date().toISOString() };
+    localStorage.setItem(STORE, JSON.stringify(all));
+    banner(`Saved “${esc(name)}” in this browser.`, 3000);
+  }
+  function openDesigns() {
+    const all = Object.values(designs()).sort((a, b) => b.saved_at.localeCompare(a.saved_at));
+    const rows = all.map(d => `<div class="row"><span><b>${esc(d.name)}</b> <span class="dim">${(d.graph.nodes || []).length} parts · ${new Date(d.saved_at).toLocaleString()}</span></span>
+      <span><button data-open="${esc(d.name)}">Open</button><button class="ghost" data-del="${esc(d.name)}">Delete</button></span></div>`).join("");
+    modal("Open a design", `${rows || '<p class="dim">No saved designs in this browser yet.</p>'}<div class="sc-actions"><button id="imp">Import a design file…</button></div>`);
+    $("modal-body").querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const d = designs()[b.dataset.open]; if (d) { send("load", d.graph); graph = d.graph; $("design-name").value = d.name; updateCoverage(); closeModal(); } });
+    $("modal-body").querySelectorAll("[data-del]").forEach(b => b.onclick = () => { if (!confirm(`Delete “${b.dataset.del}” from this browser?`)) return; const a = designs(); delete a[b.dataset.del]; localStorage.setItem(STORE, JSON.stringify(a)); openDesigns(); });
+    $("imp").onclick = () => $("file-import").click();
+  }
+  $("file-import").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      const g = d.graph || d;
+      if (!Array.isArray(g.nodes) || !Array.isArray(g.edges)) throw new Error("not a design file");
+      const unknown = g.nodes.filter(n => !cat.components[n.type_id]).map(n => n.type_id);
+      if (unknown.length) throw new Error("unknown components: " + [...new Set(unknown)].join(", "));
+      send("load", g); graph = g; $("design-name").value = g.name || f.name.replace(/\.json$/, ""); updateCoverage(); closeModal();
+    } catch (err) { alert("Could not import: " + err.message); }
+    e.target.value = "";
+  };
+  function download(name, text, type) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  function openExport() {
+    graph.name = $("design-name").value;
+    const recipe = RLRecipe.build(graph, cat);
+    const script = RLRecipe.trlScript(recipe);
+    const val = RLAssistant.validate(graph, cat);
+    const errs = val.issues.filter(i => i.severity === "error");
+    const files = { "train_trl.py": script, "recipe.json": JSON.stringify(recipe, null, 2), "design.json": JSON.stringify(graph, null, 2) };
+    let tab = "train_trl.py";
+    const render = () => {
+      modal("Export recipe", `${errs.length ? `<p class="warnline">Validate still reports ${errs.length} error${errs.length > 1 ? "s" : ""}. The export below is incomplete until they are fixed.</p>` : ""}
+        ${recipe.stages.length ? "" : '<p class="warnline">No trainer on the canvas, so the script has no training stage.</p>'}
+        <div class="tabs">${Object.keys(files).map(f => `<button class="${f === tab ? "on" : ""}" data-tab="${f}">${f}</button>`).join("")}</div>
+        <pre class="code">${esc(files[tab])}</pre>
+        <div class="sc-actions"><button class="primary" id="dl">Download ${tab}</button><button id="cp">Copy</button></div>
+        <p class="dim">The script follows the TRL documentation (v1.20.0). Review dataset column names and any TODO before running.</p>`, true);
+      $("modal-body").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+      $("dl").onclick = () => download(tab, files[tab], tab.endsWith(".py") ? "text/x-python" : "application/json");
+      $("cp").onclick = () => navigator.clipboard.writeText(files[tab]).then(() => banner("Copied.", 1500));
+    };
+    render();
+  }
+
+  // ------------------------------------------------------------ welcome / help
+  function showWelcome() {
+    modal("Welcome to the RL Post-Training Canvas", `<div class="detail">
+      <p>Build an SFT, RLHF, DPO, GRPO or KTO pipeline by dragging parts from the palettes on the left and wiring them together. A part only connects to parts that can feed it: drag from a port and the valid targets light up green.</p>
+      <p>The strip above the canvas shows which pipeline stages you have. Red dashed parts are missing a required input; the red number says how many. <b>What's missing</b>, <b>Validate</b> and <b>Explain my design</b> in the canvas toolbar check the wiring and the hyperparameters.</p>
+      <p>Not sure where to start?</p></div>
+      <div class="sc-actions"><button class="primary" id="w-demo">▶ Watch the GRPO demo</button><button id="w-sc">Browse all scenarios</button><button id="w-wz">Which method fits my data?</button><button class="ghost" id="w-x">Start from an empty canvas</button></div>`);
+    $("w-demo").onclick = () => runScenario("grpo_rlvr", "demo");
+    $("w-sc").onclick = showScenarios; $("w-wz").onclick = openWizard; $("w-x").onclick = closeModal;
+  }
+  function showHelp() {
+    modal("How to use the canvas", `<div class="detail"><ul>
+      <li><b>Palettes:</b> RL parts are grouped by role (data, models, reward signals, rollouts, trainers, regularisers, evaluation, frameworks, deploy). The general AI building blocks from the original canvas are below them, collapsed.</li>
+      <li><b>Patterns:</b> the first palette. Dragging one drops a complete, wired pipeline in a labelled box.</li>
+      <li><b>Connecting:</b> drag from a port to a port. Hover a port to see what it carries. An invalid connection is refused with the reason.</li>
+      <li><b>After dropping a part</b>, parts it can connect to turn green and a panel offers one-click connections.</li>
+      <li><b>Hyperparameters:</b> select a part. Each field says whether its default is the TRL default or a typical starting point, and warns outside the usual range.</li>
+      <li><b>Learn:</b> the Learn button on a palette item opens its lesson: how it works, the math, pitfalls, papers.</li>
+      <li><b>Saving:</b> the design autosaves in this browser. Save names it; Open lists saved designs and imports files.</li>
+      <li><b>Export recipe:</b> a TRL starting script, a framework-neutral recipe, and the design file.</li></ul></div>`);
+  }
+
+  // ------------------------------------------------------------ top bar
+  $("btn-scenarios").onclick = showScenarios;
+  $("btn-wizard").onclick = openWizard;
+  $("btn-new").onclick = () => { if (graph.nodes.length && !confirm("Start a new, empty design? Unsaved changes stay only in the autosave until you edit the new one.")) return; send("clear"); $("design-name").value = "Untitled pipeline"; graph = { nodes: [], edges: [] }; updateCoverage(); };
+  $("btn-open").onclick = openDesigns;
+  $("btn-save").onclick = saveDesign;
+  $("btn-export").onclick = () => { send("request_graph", "export"); };
+  $("btn-help").onclick = showHelp;
+  $("btn-fix").onclick = () => send("missing", RLAssistant.analyzeMissing(graph, cat));
+  $("design-name").onchange = () => { graph.name = $("design-name").value; try { localStorage.setItem(AUTOSAVE, JSON.stringify(graph)); } catch (e) {} };
+
+  loadData().then(() => { updateCoverage(); if (editorReady) updateCoverage(); }).catch(err => { document.body.insertAdjacentHTML("afterbegin", `<div class="fatal">Could not load the catalog: ${esc(err)}. Serve this folder over HTTP (see README).</div>`); });
+})();

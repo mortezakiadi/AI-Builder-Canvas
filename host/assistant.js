@@ -1,0 +1,559 @@
+/* RL Post-Training Canvas — assistant.
+ * Pure functions over a design graph and the catalog. No network, no LLM, so
+ * the same design always gets the same answer. Used by the host page and by
+ * the Node tests (tests/assistant.test.mjs).
+ */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.RLAssistant = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  const ONLINE = new Set(["ppo", "grpo", "rloo", "reinforce_pp", "online_dpo"]);
+  const OFFLINE_PREF = new Set(["dpo", "ipo", "simpo", "orpo", "kto"]);
+  const NEEDS_GROUP = new Set(["grpo", "rloo"]);
+  const GPU_GB = { "L4 24GB": 24, "A10G 24GB": 24, "L40S 48GB": 48, "A100 80GB": 80, "H100 80GB": 80, "H200 141GB": 141 };
+
+  // Which component to suggest first for an empty input of a given type,
+  // optionally depending on the trainer method that needs it.
+  const PREFERRED = {
+    model: ["base_model"],
+    prompts: ["prompt_dataset", "curriculum_filter"],
+    demos: ["sft_dataset", "rejection_sampler"],
+    pref_pairs: ["preference_dataset", "ai_labeler", "pair_builder"],
+    labels: ["binary_feedback_dataset"],
+    ref_model: ["reference_model"],
+    critic: ["value_model"],
+    rollouts: ["rollout_engine"],
+    metric: ["experiment_tracker"],
+    compute: ["gpu_pool"],
+    control: ["constitution"],
+    reward_fn: {
+      grpo: ["answer_verifier", "format_reward", "reward_combiner"], rloo: ["unit_test_reward", "answer_verifier"],
+      ppo: ["reward_trainer", "reward_model_pretrained"], reinforce_pp: ["answer_verifier", "reward_model_pretrained"],
+      online_dpo: ["llm_judge_reward", "reward_model_pretrained"], _: ["answer_verifier", "llm_judge_reward", "reward_model_pretrained"],
+    },
+  };
+
+  // ---------------------------------------------------------------- graph view
+  function view(graph, cat) {
+    const nodes = (graph && graph.nodes) || [];
+    const edges = (graph && graph.edges) || [];
+    const byId = {};
+    nodes.forEach(n => { byId[n.id] = n; });
+    const comp = (n) => n && cat.components[n.type_id];
+    const inEdges = (id, port) => edges.filter(e => e.target.node === id && (!port || e.target.port === port));
+    const outEdges = (id, port) => edges.filter(e => e.source.node === id && (!port || e.source.port === port));
+    const present = new Set();
+    nodes.forEach(n => {
+      present.add(n.type_id);
+      ((n.container || {}).children || []).forEach(c => present.add(c.type_id));
+    });
+    return { nodes, edges, byId, comp, inEdges, outEdges, present, cat };
+  }
+  function param(n, key, cat) {
+    if (n.params && key in n.params) return n.params[key];
+    const ct = cat.components[n.type_id];
+    const p = ct && (ct.params || []).find(x => x.key === key);
+    return p ? p.default : undefined;
+  }
+  function name(v, n) { const ct = v.comp(n); return (n && n.label) || (ct && ct.display_name) || (n && n.type_id) || "?"; }
+  function portRequired(n, p, cat) {
+    const r = p.required;
+    if (!r) return false;
+    if (r === true) return true;
+    const val = Number(param(n, r.param, cat));
+    if (r.op === ">") return val > r.value;
+    if (r.op === ">=") return val >= r.value;
+    if (r.op === "==") return val === r.value;
+    return false;
+  }
+  function missingInputs(v) {
+    const out = [];
+    v.nodes.forEach(n => {
+      const ct = v.comp(n); if (!ct) return;
+      (ct.ports || []).filter(p => p.direction === "in").forEach(p => {
+        if (portRequired(n, p, v.cat) && !v.inEdges(n.id, p.name).length) out.push({ node: n, port: p });
+      });
+    });
+    return out;
+  }
+  // Walk upstream through any input port and return every ancestor node.
+  function ancestors(v, id, seen = new Set()) {
+    v.inEdges(id).forEach(e => {
+      if (seen.has(e.source.node)) return;
+      seen.add(e.source.node);
+      ancestors(v, e.source.node, seen);
+    });
+    return seen;
+  }
+  function upstreamOf(v, id, port) {
+    const e = v.inEdges(id, port)[0];
+    return e ? v.byId[e.source.node] : null;
+  }
+  // Follow model edges back to the node that produced this model, skipping
+  // adapters, so "same starting checkpoint" can be compared.
+  function modelRoot(v, n) {
+    let cur = n, guard = 0;
+    while (cur && guard++ < 50) {
+      const ct = v.comp(cur);
+      if (!ct) return cur;
+      if (["lora_adapter", "qlora_adapter", "model_merge", "model_registry_rl", "reference_model", "value_model"].includes(cur.type_id)) {
+        const up = upstreamOf(v, cur.id, "in_model");
+        if (!up) return cur;
+        cur = up;
+      } else return cur;
+    }
+    return cur;
+  }
+  function trainers(v) { return v.nodes.filter(n => { const ct = v.comp(n); return ct && ct.method; }); }
+  function methods(v) { return trainers(v).map(n => v.comp(n).method); }
+  function family(v) {
+    const ms = methods(v);
+    if (ms.some(m => ONLINE.has(m))) return "online";
+    if (ms.some(m => OFFLINE_PREF.has(m))) return "offline_pref";
+    if (ms.includes("sft") || ms.includes("reward")) return "sft";
+    if (v.present.has("best_of_n") || v.present.has("rollout_engine")) return "inference";
+    return "none";
+  }
+  // True when the trainer's model input passes through a LoRA/QLoRA adapter,
+  // directly or via an earlier trainer stage. Only the model path counts.
+  function hasLoraUpstream(v, trainer, depth = 0) {
+    let cur = upstreamOf(v, trainer.id, "in_model"), guard = 0;
+    while (cur && guard++ < 50 && depth < 20) {
+      if (cur.type_id === "lora_adapter" || cur.type_id === "qlora_adapter") return true;
+      if (v.comp(cur) && v.comp(cur).method) return hasLoraUpstream(v, cur, depth + 1);
+      cur = upstreamOf(v, cur.id, "in_model");
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------- coverage
+  function coverage(graph, cat) {
+    const v = view(graph, cat);
+    const fam = family(v);
+    const has = {};
+    v.nodes.forEach(n => { const ct = v.comp(n); if (ct && ct.stage) has[ct.stage] = true; if (ct && ct.general) has.__general = true; });
+    if (fam === "online") has.rollout = true;            // online trainers generate their own rollouts
+    if (fam === "inference" && v.present.has("eval_prompt_set")) has.data = true;  // no training data needed, only prompts to answer
+    if (fam === "offline_pref" && (v.present.has("preference_dataset") || v.present.has("binary_feedback_dataset")
+      || v.present.has("ai_labeler") || v.present.has("pair_builder") || v.present.has("human_labeling"))) has.reward = true;
+    const req = {
+      online: ["data", "base", "reward", "optimize", "rollout", "eval"],
+      offline_pref: ["data", "base", "reward", "optimize", "eval"],
+      sft: ["data", "base", "optimize", "eval"],
+      inference: ["data", "base", "reward", "rollout", "eval"],
+      none: ["data", "base", "optimize"],
+    }[fam];
+    const rec = ["ablation", "infra"];
+    const stages = (cat.stages || []).map(s => {
+      let status = has[s.id] ? "done" : (req.includes(s.id) ? "missing" : (rec.includes(s.id) ? "recommended" : "optional"));
+      if (!has[s.id] && fam === "sft" && s.id === "reward") status = "n/a";
+      if (!has[s.id] && (fam === "sft" || fam === "offline_pref") && s.id === "rollout") status = "n/a";
+      return { id: s.id, label: s.label, hint: s.hint, status };
+    });
+    const need = stages.filter(s => s.status !== "optional" && s.status !== "n/a");
+    const weight = (s) => (req.includes(s.id) ? 2 : 1);
+    const total = need.reduce((a, s) => a + weight(s), 0);
+    const got = need.filter(s => s.status === "done").reduce((a, s) => a + weight(s), 0);
+    const missingInputsN = missingInputs(v).length;
+    let score = total ? Math.round(100 * got / total) : 0;
+    if (missingInputsN) score = Math.max(0, score - Math.min(30, missingInputsN * 6));
+    return { family: fam, methods: methods(v), stages, score, missingInputs: missingInputsN, nodeCount: v.nodes.length };
+  }
+
+  // ---------------------------------------------------------------- suggest
+  function candidatesFor(v, ptype, method) {
+    let pref = PREFERRED[ptype];
+    if (pref && !Array.isArray(pref)) pref = pref[method] || pref._;
+    const seen = new Set(), out = [];
+    (pref || []).forEach(id => { if (v.cat.components[id] && !seen.has(id)) { seen.add(id); out.push(id); } });
+    // anything else whose output can feed this type
+    Object.values(v.cat.components).forEach(ct => {
+      if (ct.general || seen.has(ct.id)) return;
+      if ((ct.ports || []).some(p => p.direction === "out" && (v.cat.allow[p.port_type] || []).includes(ptype))) { seen.add(ct.id); out.push(ct.id); }
+    });
+    return out;
+  }
+  function stageSuggestions(v, cov) {
+    const out = [];
+    const want = {
+      data: ["prompt_dataset", "sft_dataset", "preference_dataset"], base: ["base_model"], reward: ["answer_verifier", "llm_judge_reward"],
+      optimize: ["sft_trainer", "grpo_trainer", "dpo_trainer"], rollout: ["rollout_engine"], eval: ["eval_prompt_set", "benchmark_eval", "win_rate_eval"],
+      ablation: ["ablation_sweep", "seed_replicates"], infra: ["fw_trl", "gpu_pool"], deploy: ["model_merge", "serve_policy"],
+    };
+    cov.stages.forEach(s => {
+      if (s.status === "missing" || s.status === "recommended") {
+        (want[s.id] || []).forEach(id => {
+          if (v.present.has(id) || !v.cat.components[id]) return;
+          out.push({ type_id: id, stage: s.id, required: s.status === "missing", reason: `${s.status === "missing" ? "Missing" : "Recommended"} stage: ${s.label}. ${s.hint}` });
+        });
+      }
+    });
+    return out;
+  }
+  function suggestNext(graph, cat, max = 5) {
+    const v = view(graph, cat);
+    const picks = [], seen = new Set();
+    const push = (type_id, reason) => {
+      if (seen.has(type_id) || !cat.components[type_id]) return;
+      seen.add(type_id); picks.push({ type_id, display_name: cat.components[type_id].display_name, reason });
+    };
+    if (!v.nodes.length) {
+      push("base_model", "Every pipeline starts from a model.");
+      push("prompt_dataset", "Online RL (GRPO, PPO, RLOO) learns from prompts only.");
+      push("sft_dataset", "SFT learns from example answers.");
+      push("preference_dataset", "DPO and reward models learn from chosen/rejected pairs.");
+      push("binary_feedback_dataset", "KTO learns from thumbs up/down.");
+      return { suggestions: picks, message: "" };
+    }
+    // 1. fill required inputs that are still empty
+    missingInputs(v).forEach(({ node, port }) => {
+      const method = (v.comp(node) || {}).method;
+      const cands = candidatesFor(v, port.port_type, method);
+      const existing = v.nodes.find(n => n.id !== node.id && cands.includes(n.type_id));
+      if (existing) {
+        push(existing.type_id, `${name(v, existing)} is already on the canvas: connect it into ${name(v, node)}'s ${port.label || port.name.replace(/^in_/, "")} input.`);
+      } else if (cands[0]) {
+        push(cands[0], `${name(v, node)} needs a ${port.port_type.replace("_", " ")} input.`);
+      }
+    });
+    // 2. pipeline stages that are missing or recommended
+    const cov = coverage(graph, cat);
+    stageSuggestions(v, cov).sort((a, b) => b.required - a.required).forEach(s => push(s.type_id, s.reason));
+    // 3. components related to what is already there
+    v.nodes.forEach(n => { const ct = v.comp(n); (ct && ct.related || []).forEach(r => { if (!v.present.has(r)) push(r, `Often used with ${ct.display_name}.`); }); });
+    return picks.length ? { suggestions: picks.slice(0, max), message: "" } : { suggestions: [], message: "No suggestions: the design covers every stage." };
+  }
+
+  // ---------------------------------------------------------------- missing
+  function analyzeMissing(graph, cat) {
+    const v = view(graph, cat);
+    if (!v.nodes.length) return { items: [], message: "Add at least one component, or drop a pattern, to see what is missing." };
+    const items = [];
+    missingInputs(v).forEach(({ node, port }) => {
+      const method = (v.comp(node) || {}).method;
+      const cands = candidatesFor(v, port.port_type, method);
+      const existing = v.nodes.find(n => n.id !== node.id && cands.includes(n.type_id));
+      if (existing) { items.push({ ref: existing.type_id, is_category: false, explanation: `${name(v, node)} needs its ${port.label || port.name.replace(/^in_/, "")} input (${port.port_type}). ${name(v, existing)} is already on the canvas: connect it.` }); return; }
+      const c = cands[0];
+      if (c) items.push({ ref: c, is_category: false, explanation: `${name(v, node)} cannot run without its ${port.label || port.name.replace(/^in_/, "")} input (${port.port_type}). Add ${cat.components[c].display_name} and connect it.` });
+    });
+    const cov = coverage(graph, cat);
+    stageSuggestions(v, cov).filter(s => s.required).forEach(s => {
+      if (!items.some(i => i.ref === s.type_id)) items.push({ ref: s.type_id, is_category: false, explanation: s.reason });
+    });
+    rlChecks(v).filter(i => i.add).forEach(i => {
+      if (!items.some(x => x.ref === i.add)) items.push({ ref: i.add, is_category: false, explanation: i.message });
+    });
+    generalRules(v).forEach(i => items.push(i.item));
+    const seen = new Set();
+    const uniq = items.filter(i => { const k = i.ref + i.explanation; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 20);
+    return uniq.length ? { items: uniq } : { items: [], message: "No gaps found. Run Validate to check hyperparameters and wiring." };
+  }
+
+  // Must-have rules inherited from the original canvas (general components).
+  function generalRules(v) {
+    const out = [];
+    const cats = new Set([...v.present].map(t => (v.cat.components[t] || {}).category));
+    const match = (b) => (b.any_type || []).some(t => v.present.has(t)) || (b.any_category || []).some(c => cats.has(c));
+    (v.cat.rules || []).forEach(r => {
+      if (!match(r.applies_when) || match(r.requires_present)) return;
+      const first = (r.requires_present.any_type || [])[0];
+      out.push({ issue: { rule_id: r.id, severity: r.severity, message: r.message, node_id: "" },
+                 item: { ref: first || (r.requires_present.any_category || [])[0], is_category: !first, explanation: r.message } });
+    });
+    return out;
+  }
+
+  // ---------------------------------------------------------------- RL checks
+  // Each finding: {rule_id, severity: error|warning, message, node_id, add?: type_id, fix?}
+  function rlChecks(v) {
+    const out = [];
+    const cat = v.cat;
+    const P = (n, k) => param(n, k, cat);
+    const tr = trainers(v);
+    tr.forEach(t => {
+      const ct = v.comp(t), m = ct.method, nm = name(v, t);
+      // group size
+      if (NEEDS_GROUP.has(m) && Number(P(t, "num_generations")) < 2)
+        out.push({ rule_id: "group_size", severity: "error", node_id: t.id, message: `${nm}: group size must be at least 2. With one answer per prompt there is nothing to compare, so every advantage is 0.` });
+      // temperature
+      if (NEEDS_GROUP.has(m) && Number(P(t, "temperature")) < 0.5)
+        out.push({ rule_id: "low_temperature", severity: "warning", node_id: t.id, message: `${nm}: temperature ${P(t, "temperature")} makes the answers in a group nearly identical, so most groups have zero reward variance. Try 0.7 to 1.0.` });
+      // PPO KL
+      if (m === "ppo" && Number(P(t, "kl_coef")) === 0)
+        out.push({ rule_id: "ppo_no_kl", severity: "warning", node_id: t.id, message: `${nm}: KL coefficient is 0. With a learned reward model this usually ends in reward hacking. Start at 0.05.` });
+      // learning rate vs LoRA
+      const lr = Number(P(t, "learning_rate"));
+      if (Number.isFinite(lr)) {
+        const lora = hasLoraUpstream(v, t);
+        if (lora && lr < 1e-5 && m !== "reward")
+          out.push({ rule_id: "lora_lr_low", severity: "warning", node_id: t.id, message: `${nm} trains a LoRA adapter at learning rate ${lr}. LoRA usually needs about 10x the full fine-tuning rate; try ${(lr * 10).toExponential(0)}.` });
+        if (!lora && lr > 1e-4 && m !== "reward")
+          out.push({ rule_id: "full_ft_lr_high", severity: "warning", node_id: t.id, message: `${nm}: learning rate ${lr} is high for full fine-tuning; it can destroy what the model already knows. Typical is 1e-6 to 2e-5.` });
+      }
+      // hyperparameter usual ranges
+      (ct.params || []).forEach(p => {
+        const val = Number(P(t, p.key));
+        if (p.rec && (p.type === "number" || p.type === "int") && Number.isFinite(val) && (val < p.rec[0] || val > p.rec[1]) && p.key !== "learning_rate")
+          out.push({ rule_id: "param_range", severity: "warning", node_id: t.id, message: `${nm}: ${p.label} = ${val} is outside the usual range ${p.rec[0]} to ${p.rec[1]}.` });
+      });
+      // reference must be the same checkpoint the policy starts from
+      const refNode = upstreamOf(v, t.id, "in_ref");
+      const polNode = upstreamOf(v, t.id, "in_model");
+      if (refNode && polNode) {
+        const r = modelRoot(v, refNode), pr = modelRoot(v, polNode);
+        if (r && pr && r.id !== pr.id)
+          out.push({ rule_id: "ref_mismatch", severity: "warning", node_id: refNode.id, message: `${name(v, refNode)} is frozen from ${name(v, r)}, but ${nm} starts from ${name(v, pr)}. The KL / DPO term should measure distance from the policy's own starting point.` });
+      }
+      // off-policy preference data without SFT first
+      if ((m === "dpo" || m === "ipo" || m === "simpo") && polNode) {
+        const root = modelRoot(v, polNode);
+        const sftBefore = root && v.comp(root) && v.comp(root).method === "sft";
+        const dataNode = upstreamOf(v, t.id, "in_pairs");
+        const onPolicy = dataNode && ["ai_labeler", "pair_builder", "human_labeling"].includes(dataNode.type_id);
+        if (!sftBefore && !onPolicy && root && root.type_id === "base_model")
+          out.push({ rule_id: "offpolicy_no_sft", severity: "warning", node_id: t.id, add: "sft_trainer", message: `${nm} learns from pairs that your model did not write. Results are usually much better after an SFT stage on the chosen answers.` });
+      }
+      // KTO weight balance (TRL docs: ratio between 1:1 and 4:3)
+      if (m === "kto") {
+        const d = upstreamOf(v, t.id, "in_labels");
+        if (d && d.type_id === "binary_feedback_dataset") {
+          const r = Number(P(d, "desirable_ratio")), dw = Number(P(t, "desirable_weight")), uw = Number(P(t, "undesirable_weight"));
+          if (r > 0 && r < 1 && uw > 0) {
+            const ratio = (dw * r) / (uw * (1 - r));
+            if (ratio < 1 || ratio > 4 / 3) {
+              const suggest = Math.round(((1 - r) / r) * uw * 100) / 100;
+              out.push({ rule_id: "kto_balance", severity: "warning", node_id: t.id, message: `${nm}: (desirable_weight ${dw} x ${Math.round(r * 100)}% good) : (undesirable_weight ${uw} x ${Math.round((1 - r) * 100)}% bad) = ${ratio.toFixed(2)} : 1. The TRL docs ask for 1:1 to 4:3. Set desirable_weight to about ${suggest}.` });
+            }
+          }
+        }
+      }
+      // reward signal shape
+      if (ONLINE.has(m)) {
+        const rewardAnc = [];
+        const rw = upstreamOf(v, t.id, m === "online_dpo" ? "in_judge" : "in_reward");
+        if (rw) { rewardAnc.push(rw); ancestors(v, rw.id).forEach(id => rewardAnc.push(v.byId[id])); }
+        const types = new Set(rewardAnc.map(n => n.type_id));
+        if (types.has("llm_judge_reward") && !types.has("length_penalty"))
+          out.push({ rule_id: "judge_no_length", severity: "warning", node_id: t.id, add: "length_penalty", message: `${nm} is rewarded by an LLM judge with no length penalty. Judges tend to reward longer answers, so length usually grows.` });
+        const verifiable = ["answer_verifier", "unit_test_reward"];
+        if (rewardAnc.length && rewardAnc.every(n => verifiable.includes(n.type_id) || n.type_id === "reward_combiner") && types.has("answer_verifier") && !types.has("format_reward"))
+          out.push({ rule_id: "verifier_no_format", severity: "warning", node_id: t.id, add: "format_reward", message: `${nm} gets only a correctness reward. Add a small format reward so answers land where the verifier looks, and check the answer distribution for collapse.` });
+      }
+      // framework support
+      v.inEdges(t.id, "in_addons").forEach(e => {
+        const f = v.byId[e.source.node];
+        const fw = f && (cat.frameworks || {})[f.type_id];
+        if (!fw) return;
+        if (fw.methods.includes(m)) return;
+        if ((fw.experimental || []).includes(m))
+          out.push({ rule_id: "framework_experimental", severity: "warning", node_id: t.id, message: `${fw.name} runs ${ct.display_name} only from its experimental package; its API may change between versions.` });
+        else out.push({ rule_id: "framework_unsupported", severity: "error", node_id: t.id, message: `${fw.name} does not list ${ct.display_name}. Use ${Object.values(cat.frameworks).filter(x => x.methods.includes(m) || (x.experimental || []).includes(m)).map(x => x.name).join(" or ") || "another framework"}.` });
+      });
+    });
+    // evaluating on training prompts
+    v.nodes.filter(n => ["benchmark_eval", "win_rate_eval", "safety_eval"].includes(n.type_id)).forEach(ev => {
+      const src = upstreamOf(v, ev.id, "in_prompts");
+      if (!src) return;
+      const feedsTrainer = v.outEdges(src.id).some(e => { const tn = v.byId[e.target.node]; return tn && v.comp(tn) && (v.comp(tn).method || tn.type_id === "curriculum_filter" || tn.type_id === "rollout_engine"); });
+      if (src.type_id === "prompt_dataset" || feedsTrainer)
+        out.push({ rule_id: "eval_on_train", severity: "error", node_id: ev.id, add: "eval_prompt_set", message: `${name(v, ev)} measures on ${name(v, src)}, which is training data. Use Held-out Eval Prompts instead, or the score is memorisation.` });
+    });
+    // same judge for training and evaluation
+    const trainJudges = v.nodes.filter(n => n.type_id === "llm_judge_reward").map(n => String(P(n, "judge")).trim().toLowerCase());
+    v.nodes.filter(n => n.type_id === "win_rate_eval").forEach(n => {
+      if (trainJudges.includes(String(P(n, "judge")).trim().toLowerCase()))
+        out.push({ rule_id: "same_judge", severity: "warning", node_id: n.id, message: `${name(v, n)} uses the same judge that produced the training reward. The policy has learned to please that judge, so the win rate is inflated. Use a different judge.` });
+    });
+    // no evaluation at all for a training design
+    if (tr.length && !v.nodes.some(n => ["benchmark_eval", "win_rate_eval", "human_eval", "safety_eval", "final_checker"].includes(n.type_id)))
+      out.push({ rule_id: "no_eval", severity: "warning", node_id: "", add: "benchmark_eval", message: "Nothing measures the trained model on held-out prompts, so there is no evidence it improved." });
+    // online RL without monitoring
+    if (tr.some(t => ONLINE.has(v.comp(t).method)) && !v.present.has("reward_hacking_monitor") && !v.present.has("experiment_tracker"))
+      out.push({ rule_id: "no_monitor", severity: "warning", node_id: "", add: "experiment_tracker", message: "Online RL with nothing tracking reward, KL and length. Reward hacking is only visible on those curves." });
+    // ablation
+    if (tr.length && !v.present.has("ablation_sweep") && !v.present.has("seed_replicates"))
+      out.push({ rule_id: "no_ablation", severity: "warning", node_id: "", add: "seed_replicates", message: "One run with one seed cannot show that a change helped. Add seed replicates (3 or more) or an ablation sweep." });
+    // memory estimate
+    out.push(...memoryCheck(v));
+    return out;
+  }
+
+  // Rough memory estimate (bytes per parameter): trained weights with Adam in
+  // mixed precision about 16, frozen bf16 copy 2, LoRA-trained base 2 (QLoRA 0.6).
+  // This is a planning estimate, not a measurement; activations and the KV
+  // cache come on top.
+  function memoryCheck(v) {
+    const out = [];
+    const gpus = v.nodes.filter(n => n.type_id === "gpu_pool");
+    if (!gpus.length) return out;
+    const totalGb = gpus.reduce((a, g) => a + (GPU_GB[param(g, "gpu", v.cat)] || 48) * Number(param(g, "count", v.cat) || 1), 0);
+    const P = (n, k) => param(n, k, v.cat);
+    trainers(v).forEach(t => {
+      const m = v.comp(t).method;
+      const pol = upstreamOf(v, t.id, "in_model");
+      const root = pol && modelRoot(v, pol);
+      let base = root;
+      let guard = 0;
+      while (base && v.comp(base) && v.comp(base).method && guard++ < 20) base = modelRoot(v, upstreamOf(v, base.id, "in_model"));
+      if (!base || base.type_id !== "base_model") return;
+      const b = Number(P(base, "size_b")) || 1;
+      let chain = pol, lora = false, q = false;
+      while (chain && guard++ < 60) { if (chain.type_id === "lora_adapter") lora = true; if (chain.type_id === "qlora_adapter") { lora = true; q = true; } chain = upstreamOf(v, chain.id, "in_model"); }
+      let gb = b * (lora ? (q ? 0.6 : 2) : 16);
+      const parts = [`policy ${gb.toFixed(0)} GB`];
+      const ref = upstreamOf(v, t.id, "in_ref");
+      if (ref && !(lora && P(ref, "share_weights_lora"))) { gb += b * 2; parts.push(`reference ${(b * 2).toFixed(0)} GB`); }
+      if (upstreamOf(v, t.id, "in_critic")) { gb += b * 16; parts.push(`critic ${(b * 16).toFixed(0)} GB`); }
+      if (m === "ppo") { gb += b * 2; parts.push(`reward model ${(b * 2).toFixed(0)} GB`); }
+      if (gb > totalGb * 0.85)
+        out.push({ rule_id: "memory_estimate", severity: "warning", node_id: t.id, message: `${name(v, t)}: rough estimate ${gb.toFixed(0)} GB (${parts.join(", ")}) against ${totalGb} GB of GPU memory, before activations. Add LoRA/QLoRA, more GPUs, or ZeRO-3 with offload.` });
+    });
+    return out;
+  }
+
+  // ---------------------------------------------------------------- validate
+  function validate(graph, cat) {
+    const v = view(graph, cat);
+    const issues = [];
+    // edges still legal
+    v.edges.forEach(e => {
+      const s = v.byId[e.source.node], t = v.byId[e.target.node];
+      const sc = v.comp(s), tc = v.comp(t); if (!sc || !tc) return;
+      const sp = (sc.ports || []).find(p => p.name === e.source.port), tp = (tc.ports || []).find(p => p.name === e.target.port);
+      if (sp && tp && !(cat.allow[sp.port_type] || []).includes(tp.port_type))
+        issues.push({ rule_id: "connection_compatibility", severity: "error", node_id: t.id, message: `${name(v, s)} outputs ${sp.port_type}, which ${name(v, t)}'s ${tp.name.replace(/^in_/, "")} input cannot take.` });
+    });
+    // required inputs
+    missingInputs(v).forEach(({ node, port }) => {
+      const cond = port.required && port.required !== true ? ` (required because ${port.required.param} ${port.required.op} ${port.required.value})` : "";
+      issues.push({ rule_id: "required_input", severity: "error", node_id: node.id, message: `${name(v, node)} has nothing connected to its ${port.label || port.name.replace(/^in_/, "")} input (${port.port_type})${cond}.` });
+    });
+    // connectivity
+    if (v.nodes.length >= 2) {
+      const adj = {}; v.nodes.forEach(n => { adj[n.id] = new Set(); });
+      v.edges.forEach(e => { if (adj[e.source.node] && adj[e.target.node]) { adj[e.source.node].add(e.target.node); adj[e.target.node].add(e.source.node); } });
+      const seen = new Set(); let groups = 0;
+      v.nodes.forEach(n => { if (seen.has(n.id)) return; groups++; const st = [n.id]; seen.add(n.id); while (st.length) { const u = st.pop(); adj[u].forEach(w => { if (!seen.has(w)) { seen.add(w); st.push(w); } }); } });
+      // Add-on pieces (frameworks, sweeps, GPUs) floating alone are a lighter problem.
+      v.nodes.forEach(n => { if (!adj[n.id].size) issues.push({ rule_id: "disconnected_component", severity: "warning", node_id: n.id, message: `${name(v, n)} is not connected to anything.` }); });
+      if (groups > 1) issues.push({ rule_id: "fragmented_design", severity: "warning", node_id: "", message: `The design has ${groups} separate pieces. Connect them so data flows end to end.` });
+    }
+    rlChecks(v).forEach(i => issues.push({ rule_id: i.rule_id, severity: i.severity, node_id: i.node_id, message: i.message }));
+    generalRules(v).forEach(r => issues.push(r.issue));
+    const order = { error: 0, warning: 1 };
+    issues.sort((a, b) => (order[a.severity] - order[b.severity]) || a.rule_id.localeCompare(b.rule_id) || String(a.node_id).localeCompare(String(b.node_id)));
+    const valid = !issues.some(i => i.severity === "error");
+    return { valid, issues, message: issues.length ? `${issues.length} issue(s) found.` : "Design is valid." };
+  }
+
+  // ---------------------------------------------------------------- explain
+  const METHOD_TEXT = {
+    sft: "supervised fine-tuning", reward: "reward-model training", ppo: "PPO (online RL with a critic)", grpo: "GRPO (online RL, group-relative advantages)",
+    rloo: "RLOO (online RL, leave-one-out baseline)", reinforce_pp: "REINFORCE++", dpo: "DPO (offline preferences)", ipo: "IPO", simpo: "SimPO (reference-free preferences)",
+    orpo: "ORPO (single-stage SFT + preferences)", kto: "KTO (thumbs up/down)", online_dpo: "Online DPO (on-policy pairs judged live)",
+  };
+  function stageOrder(v) {
+    // trainers in data-flow order
+    const tr = trainers(v);
+    const depth = (n, seen = new Set()) => { if (seen.has(n.id)) return 0; seen.add(n.id); const ups = v.inEdges(n.id).map(e => v.byId[e.source.node]).filter(Boolean); return ups.length ? 1 + Math.max(...ups.map(u => depth(u, seen))) : 0; };
+    return tr.map(t => ({ t, d: depth(t) })).sort((a, b) => a.d - b.d).map(x => x.t);
+  }
+  function explain(graph, cat) {
+    const v = view(graph, cat);
+    if (!v.nodes.length) return { summary: "The canvas is empty.", strengths: [], issues: [], next_steps: ["Open Scenarios and drop a pattern, or use Which method? to pick one."] };
+    const cov = coverage(graph, cat);
+    const order = stageOrder(v);
+    const famText = { online: "an online RL pipeline", offline_pref: "an offline preference-tuning pipeline", sft: "a supervised fine-tuning pipeline", inference: "an inference-time selection setup (no training)", none: "a pipeline with no trainer yet" }[cov.family];
+    let summary = `This is ${famText}`;
+    if (order.length) summary += ` with ${order.length} training stage${order.length > 1 ? "s" : ""}: ` + order.map(t => METHOD_TEXT[v.comp(t).method] || v.comp(t).display_name).join(", then ") + ".";
+    else summary += ".";
+    summary += ` Pipeline coverage is ${cov.score}%.`;
+    const strengths = [];
+    if (v.present.has("eval_prompt_set")) strengths.push("Evaluation uses a held-out prompt set.");
+    if (v.present.has("answer_verifier") || v.present.has("unit_test_reward")) strengths.push("The reward includes a check that code can verify, which is hard to game.");
+    if (v.present.has("curriculum_filter")) strengths.push("Prompts are filtered by difficulty, so groups carry learning signal.");
+    if (v.present.has("reward_hacking_monitor")) strengths.push("A monitor watches for reward hacking.");
+    if (v.present.has("ablation_sweep") || v.present.has("seed_replicates")) strengths.push("Ablations or seeds are planned, so gains can be attributed.");
+    if (order.length > 1 && v.comp(order[0]).method === "sft") strengths.push("SFT comes first, so later stages start from a policy that already follows the format.");
+    if (v.present.has("lora_adapter") || v.present.has("qlora_adapter")) strengths.push("LoRA keeps memory low and lets you run more experiments.");
+    if (v.present.has("final_checker")) strengths.push("Winners are scored by an independent checker, not by the scorer that picked them.");
+    const val = validate(graph, cat);
+    const issues = val.issues.slice(0, 6).map(i => ({
+      severity: i.severity === "error" ? "error" : "warning",
+      title: i.rule_id.replace(/_/g, " "),
+      detail: i.message,
+      fix: fixFor(i, v),
+    }));
+    const next = [];
+    cov.stages.filter(s => s.status === "missing").forEach(s => next.push(`Add the ${s.label} stage: ${s.hint}`));
+    cov.stages.filter(s => s.status === "recommended").forEach(s => next.push(`Consider ${s.label}: ${s.hint}`));
+    if (!next.length) next.push("Export the recipe and run the smallest version first (a few hundred prompts) to check the curves before scaling.");
+    return { summary, strengths, issues, next_steps: next.slice(0, 5) };
+  }
+  function fixFor(i, v) {
+    const map = {
+      required_input: "Click What's missing and add the suggested component, then connect it.",
+      group_size: "Set the group size to 4 or more.", low_temperature: "Raise the rollout temperature to about 1.0.",
+      ppo_no_kl: "Set the KL coefficient to 0.05, or add a KL Penalty to Reference.", lora_lr_low: "Raise the learning rate about 10x.",
+      full_ft_lr_high: "Lower the learning rate, or add a LoRA Adapter before the trainer.", ref_mismatch: "Connect the Reference Model to the same model that feeds the trainer.",
+      offpolicy_no_sft: "Add an SFT Trainer before this stage.", kto_balance: "Change desirable_weight as suggested.", judge_no_length: "Add a Length Penalty and combine it with the judge.",
+      verifier_no_format: "Add a Format Reward and combine it with the verifier.", framework_unsupported: "Swap the framework node.",
+      eval_on_train: "Add Held-out Eval Prompts and connect them to the evaluator instead.", same_judge: "Change the evaluation judge to a different model.",
+      no_eval: "Add Held-out Eval Prompts and a Benchmark or Win-Rate evaluator.", no_monitor: "Add an Experiment Tracker and a Reward-Hacking Monitor.",
+      no_ablation: "Add Seed Replicates (3) to the trainer's add-ons.", memory_estimate: "Add a LoRA or QLoRA adapter, or more GPUs.",
+      disconnected_component: "Connect it, or delete it.", connection_compatibility: "Remove the connection; hover the ports to see what each accepts.",
+      param_range: "Check the value; the properties panel shows the usual range.",
+    };
+    return map[i.rule_id] || "";
+  }
+
+  // ---------------------------------------------------------------- guide / recommend
+  const STOP = new Set(["i", "want", "to", "learn", "the", "a", "an", "of", "how", "works", "work", "understand", "show", "me", "build", "explain", "about", "is", "in", "on", "for", "and", "with", "my", "model", "train", "training", "improve", "make", "using", "use"]);
+  function tokens(text) { return new Set(String(text || "").toLowerCase().match(/[a-z0-9+\-]+/g)?.filter(t => !STOP.has(t)) || []); }
+  function resolveGoal(text, paths) {
+    const toks = tokens(text);
+    if (!toks.size) return null;
+    const low = String(text).toLowerCase();
+    let best = null, bestScore = 0;
+    (paths || []).forEach(p => {
+      let score = 0;
+      (p.keywords || []).forEach(k => { const kl = k.toLowerCase(); if (kl.includes(" ") ? low.includes(kl) : toks.has(kl)) score += kl.includes(" ") ? 4 : 3; });
+      const title = (p.title || "").toLowerCase();
+      toks.forEach(t => { if (title.includes(t)) score += 1; });
+      if (p.scenario) score += 0.5;  // prefer RL scenarios over general paths on ties
+      if (score > bestScore) { best = p; bestScore = score; }
+    });
+    return bestScore >= 3 ? best : null;
+  }
+  function recommend(a) {
+    // a = {signal, online, compute, task}
+    const one = a.compute === "one";
+    const pick = (id, why, alts = []) => ({ scenario: id, why, alternatives: alts });
+    switch (a.signal) {
+      case "demos":
+        return pick(a.task === "math" || a.task === "code" ? "rejection_sampling_ft" : "sft_baseline",
+          a.task === "math" || a.task === "code" ? "You have examples and a checkable task: start with SFT, then let the model write more examples and keep only the correct ones." : "With example answers only, SFT is the right first stage. Collect preferences next.",
+          ["sft_baseline", "rejection_sampling_ft"]);
+      case "pairs":
+        if (a.online === "yes" && !one && a.compute === "cluster") return pick("classic_rlhf_ppo", "Pairs plus a cluster and online sampling: train a reward model and run PPO.", ["sft_then_dpo", "iterative_dpo"]);
+        if (one) return pick("orpo_single_stage", "Pairs on one GPU: ORPO does SFT and preference learning in one stage with no reference model.", ["sft_then_dpo"]);
+        if (a.online === "yes") return pick("iterative_dpo", "Pairs and some online budget: iterative DPO regenerates pairs from the policy between rounds.", ["sft_then_dpo", "classic_rlhf_ppo"]);
+        return pick("sft_then_dpo", "Pairs, offline: SFT then DPO is stable and cheap.", ["orpo_single_stage", "iterative_dpo"]);
+      case "thumbs": return pick("kto_thumbs", "Single answers marked good or bad: KTO learns from that shape directly.", ["sft_then_dpo"]);
+      case "checker":
+        if (a.online === "no") return pick("rejection_sampling_ft", "A checker but no online budget: sample many answers, keep the correct ones, fine-tune.", ["best_of_n_prm"]);
+        if (a.task === "code") return pick("rloo_code", "Code with tests: RLOO works with as few as 2 samples per problem.", ["grpo_rlvr"]);
+        return pick("grpo_rlvr", "A checker and online sampling: GRPO with verifiable rewards needs no critic and no reward model.", ["rloo_code", "rejection_sampling_ft"]);
+      case "judge":
+        if (a.online === "no") return pick("iterative_dpo", "A judge or reward model offline: score sampled answers and train DPO on best-vs-worst pairs.", ["best_of_n_prm"]);
+        return pick("online_dpo_judge", "A judge and online sampling: Online DPO builds fresh pairs every step.", ["iterative_dpo", "classic_rlhf_ppo"]);
+      case "rules": return pick("rlaif_constitutional", "Written rules only: let an AI labeler apply them to your model's answers, then train DPO.", ["online_dpo_judge"]);
+      default: return pick("sft_baseline", "Start simple.");
+    }
+  }
+
+  return { coverage, suggestNext, analyzeMissing, validate, explain, resolveGoal, recommend, missingInputsOf: (g, c) => missingInputs(view(g, c)), _view: view, _param: param };
+});

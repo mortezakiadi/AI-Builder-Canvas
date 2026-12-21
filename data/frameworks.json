@@ -1,0 +1,58 @@
+{
+ "fw_trl": {
+  "name": "TRL",
+  "methods": [
+   "sft",
+   "reward",
+   "grpo",
+   "rloo",
+   "dpo",
+   "ipo",
+   "kto"
+  ],
+  "experimental": [
+   "ppo",
+   "orpo",
+   "online_dpo",
+   "simpo"
+  ],
+  "imports": {
+   "sft": "from trl import SFTConfig, SFTTrainer",
+   "reward": "from trl import RewardConfig, RewardTrainer",
+   "grpo": "from trl import GRPOConfig, GRPOTrainer",
+   "rloo": "from trl import RLOOConfig, RLOOTrainer",
+   "dpo": "from trl import DPOConfig, DPOTrainer",
+   "ipo": "from trl import DPOConfig, DPOTrainer",
+   "kto": "from trl import KTOConfig, KTOTrainer",
+   "ppo": "from trl.experimental.ppo import PPOConfig, PPOTrainer",
+   "orpo": "from trl.experimental.orpo import ORPOConfig, ORPOTrainer",
+   "online_dpo": "from trl.experimental.online_dpo import OnlineDPOConfig, OnlineDPOTrainer",
+   "simpo": "from trl.experimental.cpo import CPOConfig, CPOTrainer"
+  }
+ },
+ "fw_openrlhf": {
+  "name": "OpenRLHF",
+  "methods": [
+   "sft",
+   "reward",
+   "ppo",
+   "reinforce_pp",
+   "grpo",
+   "rloo",
+   "dpo",
+   "ipo"
+  ],
+  "experimental": []
+ },
+ "fw_verl": {
+  "name": "veRL",
+  "methods": [
+   "sft",
+   "ppo",
+   "grpo",
+   "rloo",
+   "reinforce_pp"
+  ],
+  "experimental": []
+ }
+}

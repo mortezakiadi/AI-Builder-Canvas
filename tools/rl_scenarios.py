@@ -1,0 +1,315 @@
+"""Prefabricated post-training scenarios.
+
+Each scenario is written once and becomes three things in the app:
+  * a Pattern in the palette (drop the whole pipeline in one move),
+  * a guided path (build it step by step with an explanation per step),
+  * a demo (the guided path plays itself, with narration).
+
+A step is (ref, type_id, connect_from, params, instruction, explanation).
+`connect_from` lists earlier refs; build_catalog.py picks the port pair and
+fails the build if any connection is not allowed by the port rules.
+"""
+
+def step(ref, type_id, frm=(), params=None, instruction="", why=""):
+    if isinstance(frm, dict):
+        # Short form for unconnected steps: step(ref, type, {params}, instruction, why)
+        if isinstance(params, str):
+            why, instruction = instruction, params
+        frm, params = (), frm
+    return {"ref": ref, "type_id": type_id, "from": list(frm), "params": params or {}, "instruction": instruction, "why": why}
+
+
+def note(instruction, why=""):
+    return {"note": True, "instruction": instruction, "why": why}
+
+
+SCENARIOS = [
+    {
+        "id": "sft_baseline",
+        "title": "SFT baseline: teach the format first",
+        "family": "sft", "policy": "offline", "signal": "demonstrations", "cost": 1,
+        "keywords": ["sft", "supervised", "fine-tune", "fine-tuning", "demonstrations", "instruction", "baseline", "lora"],
+        "when": "You have good example answers and the model does not yet follow your format or task.",
+        "watch": "Held-out accuracy and the share of answers in the right format. Stop when held-out loss stops falling.",
+        "ablate": "Epochs (1 vs 3), LoRA rank (8 vs 64), with and without general chat data mixed in.",
+        "steps": [
+            step("base", "base_model", instruction="Add the starting model.", why="Pick the smallest model that fails your task; it is cheapest and shows the clearest change."),
+            step("lora", "lora_adapter", ["base"], instruction="Wrap it with a LoRA adapter.", why="LoRA trains about 1% of the weights, so one GPU is enough."),
+            step("data", "sft_dataset", instruction="Add the demonstration dataset.", why="Each row is a prompt with the answer you want the model to copy."),
+            step("tmpl", "chat_template", ["data"], instruction="Format with the chat template and mask the loss.", why="The loss should count only the assistant's tokens."),
+            step("sft", "sft_trainer", ["lora", "tmpl"], {"learning_rate": 2e-4, "epochs": 2}, "Add the SFT Trainer.", "LoRA tolerates a higher learning rate than full fine-tuning, so 2e-4 is used here."),
+            step("evp", "eval_prompt_set", instruction="Add held-out evaluation prompts.", why="Never measure on training prompts."),
+            step("bench", "benchmark_eval", ["sft", "evp"], instruction="Benchmark the result.", why="An objective checker on held-out prompts is the number you report."),
+            step("trk", "experiment_tracker", ["sft", "bench"], instruction="Log everything to the tracker.", why="Training curves and eval scores side by side make problems visible."),
+        ],
+    },
+    {
+        "id": "classic_rlhf_ppo",
+        "title": "Classic RLHF (InstructGPT): SFT, reward model, PPO",
+        "family": "ppo", "policy": "online", "signal": "pairwise preferences", "cost": 5,
+        "keywords": ["rlhf", "ppo", "instructgpt", "reward model", "critic", "classic", "chatgpt", "human feedback"],
+        "when": "You have preference pairs, want the strongest online optimisation, and can afford four models in memory.",
+        "watch": "KL to the reference, mean answer length, reward on held-out prompts, and win rate judged by a different model.",
+        "ablate": "KL coefficient (0.01, 0.05, 0.2), with and without reward normalisation, 3 seeds each.",
+        "steps": [
+            step("base", "base_model", instruction="Add the starting model.", why="This becomes the policy."),
+            step("demo", "sft_dataset", instruction="Add demonstrations for stage 1.", why="InstructGPT starts by imitating human-written answers."),
+            step("sft", "sft_trainer", ["base", "demo"], instruction="Stage 1: SFT.", why="PPO explores from where SFT leaves the model; a bad start wastes RL compute."),
+            step("pairs", "preference_dataset", instruction="Add preference pairs.", why="People compared two answers and picked one."),
+            step("rm", "reward_trainer", ["sft", "pairs"], instruction="Stage 2: train the reward model from the SFT checkpoint.", why="The reward model learns to score answers the way the labellers would."),
+            step("norm", "reward_normalizer", ["rm"], instruction="Normalise and clip the reward.", why="Raw reward-model scores drift; whitening keeps PPO's step size stable."),
+            step("ref", "reference_model", ["sft"], instruction="Freeze a copy of the SFT model as the reference.", why="The KL penalty measures distance from this copy."),
+            step("critic", "value_model", ["sft"], instruction="Add the value model (critic).", why="PPO's advantage estimate (GAE) needs a prediction of future reward."),
+            step("prompts", "prompt_dataset", {"dataset": "your prompt-only split"}, instruction="Add prompts for RL.", why="PPO writes its own answers to these."),
+            step("ppo", "ppo_trainer", ["sft", "prompts", "norm", "ref", "critic"], instruction="Stage 3: PPO.", why="The policy is updated to raise reward minus the KL penalty."),
+            step("evp", "eval_prompt_set", instruction="Add held-out prompts.", why="Measure on prompts PPO never saw."),
+            step("win", "win_rate_eval", ["ppo", "evp"], instruction="Measure win rate against the SFT model.", why="Use a different judge than the reward model, or you only measure how well PPO fooled it."),
+            step("trk", "experiment_tracker", ["ppo", "win"], instruction="Track the run.", why="KL, length and reward curves belong on one dashboard."),
+            step("mon", "reward_hacking_monitor", ["trk"], instruction="Watch for reward hacking.", why="Reward rising while win rate stays flat is the classic sign."),
+        ],
+    },
+    {
+        "id": "sft_then_dpo",
+        "title": "SFT, then DPO on preference pairs",
+        "family": "dpo", "policy": "offline", "signal": "pairwise preferences", "cost": 2,
+        "keywords": ["dpo", "direct preference", "preference", "pairs", "offline", "zephyr", "ultrafeedback", "chosen", "rejected"],
+        "when": "You have preference pairs and want a stable, cheap method with no reward model and no sampling.",
+        "watch": "Chosen and rejected log-probabilities (both should not fall together), reward accuracy, held-out win rate.",
+        "ablate": "Beta (0.01, 0.1, 0.5) and loss type (sigmoid vs ipo), 3 seeds.",
+        "steps": [
+            step("base", "base_model", instruction="Add the starting model.", why=""),
+            step("demo", "sft_dataset", instruction="Add demonstrations.", why="Often the chosen answers from the preference set itself."),
+            step("sft", "sft_trainer", ["base", "demo"], instruction="Stage 1: SFT.", why="DPO works best when the pairs are close to what the policy would write; SFT moves it there."),
+            step("ref", "reference_model", ["sft"], instruction="Freeze the SFT model as the reference.", why="DPO's loss is measured relative to this model."),
+            step("pairs", "preference_dataset", instruction="Add preference pairs.", why=""),
+            step("dpo", "dpo_trainer", ["sft", "pairs", "ref"], instruction="Stage 2: DPO.", why="Raises the chosen-over-rejected margin directly. No reward model, no sampling."),
+            step("anchor", "nll_anchor", [], {"alpha": 0.5}, "Optionally anchor with an SFT loss.", "Stops the chosen answer's probability from falling along with the rejected one."),
+            step("evp", "eval_prompt_set", instruction="Add held-out prompts.", why=""),
+            step("win", "win_rate_eval", ["dpo", "evp"], instruction="Measure win rate against the SFT model.", why=""),
+            step("sweep", "ablation_sweep", [], {"variable": "beta", "values": "0.01, 0.1, 0.5"}, "Sweep beta.", "Beta is the setting that matters most in DPO."),
+            note("Connect the SFT Loss Anchor and the Ablation Sweep to the DPO Trainer's add-ons port.", "Add-ons are optional pieces that change how a trainer runs."),
+        ],
+        "extra_edges": [("anchor", "dpo"), ("sweep", "dpo")],
+    },
+    {
+        "id": "grpo_rlvr",
+        "title": "GRPO with verifiable rewards (DeepSeek-R1 style)",
+        "family": "grpo", "policy": "online", "signal": "automatic checker", "cost": 3,
+        "keywords": ["grpo", "verifiable", "rlvr", "math", "reasoning", "deepseek", "r1", "verifier", "gsm8k", "think"],
+        "when": "Correctness can be checked by code (math answers, unit tests, formats) and you want reasoning to improve without a critic.",
+        "watch": "Share of groups with zero reward variance, answer-letter or answer-value distribution (collapse), accuracy on held-out prompts, mean length.",
+        "ablate": "Group size G (4, 8, 16), with and without the difficulty filter, beta 0 vs 0.04, 3 seeds.",
+        "steps": [
+            step("base", "base_model", instruction="Add the starting model.", why="An instruct model that sometimes solves the task. If it never solves it, GRPO has nothing to reinforce."),
+            step("prompts", "prompt_dataset", instruction="Add prompts with reference answers.", why="The verifier compares each answer with the reference."),
+            step("filter", "curriculum_filter", ["prompts"], instruction="Keep prompts of medium difficulty.", why="A prompt the model always or never solves gives every answer in the group the same reward, so its advantage is zero."),
+            step("ver", "answer_verifier", instruction="Add the answer verifier.", why="A reward that code checks cannot be talked into a high score."),
+            step("fmt", "format_reward", instruction="Add a small format reward.", why="Rewards putting the answer where the verifier can find it."),
+            step("comb", "reward_combiner", ["ver", "fmt"], instruction="Combine the two rewards.", why="TRL sums the reward functions with weights."),
+            step("grpo", "grpo_trainer", ["base", "filter", "comb"], {"num_generations": 8, "beta": 0.0}, "Add the GRPO Trainer.", "Each prompt gets 8 answers; each answer is judged relative to the other 7. No critic is needed."),
+            step("trl", "fw_trl", instruction="Run it with TRL.", why=""),
+            step("gpu", "gpu_pool", instruction="Add the GPUs.", why=""),
+            step("vllm", "vllm_colocate", ["gpu"], instruction="Generate with vLLM on the training GPUs.", why="Generation is most of the time in GRPO; vLLM makes it several times faster."),
+            step("evp", "eval_prompt_set", instruction="Add held-out prompts.", why=""),
+            step("bench", "benchmark_eval", ["grpo", "evp"], {"k": 1}, "Benchmark accuracy.", ""),
+            step("trk", "experiment_tracker", ["grpo", "bench"], instruction="Track the run.", why=""),
+            step("mon", "reward_hacking_monitor", ["trk"], instruction="Watch for collapse and hacking.", why="A known failure is the policy giving the same answer to everything; check the answer distribution."),
+        ],
+        "extra_edges": [("trl", "grpo"), ("vllm", "grpo")],
+    },
+    {
+        "id": "kto_thumbs",
+        "title": "KTO from thumbs up / thumbs down logs",
+        "family": "kto", "policy": "offline", "signal": "binary feedback", "cost": 2,
+        "keywords": ["kto", "thumbs", "binary", "feedback", "like", "dislike", "unpaired", "logs", "product"],
+        "when": "Your feedback is a good/bad label on single answers, not a comparison of two.",
+        "watch": "Desirable vs undesirable reward margins, held-out win rate.",
+        "ablate": "Desirable/undesirable weights, beta (0.05, 0.1, 0.3).",
+        "steps": [
+            step("base", "base_model", instruction="Add the starting model.", why=""),
+            step("ref", "reference_model", ["base"], instruction="Freeze a reference copy.", why="KTO measures each answer's log-ratio against the reference."),
+            step("logs", "binary_feedback_dataset", {"desirable_ratio": 0.25}, "Add the thumbs up/down data.", "In this example only 25% of rows are thumbs-up."),
+            step("kto", "kto_trainer", ["base", "logs", "ref"], {"desirable_weight": 2.5}, "Add the KTO Trainer.",
+                 "With 25% good rows, desirable_weight 2.5 gives 2.5 x 25 : 1 x 75 = 62.5 : 75, which is below 1:1. Validate will tell you; try 3.0 to land at 75 : 75."),
+            step("evp", "eval_prompt_set", instruction="Add held-out prompts.", why=""),
+            step("win", "win_rate_eval", ["kto", "evp"], instruction="Measure win rate.", why=""),
+        ],
+    },
+    {
+        "id": "orpo_single_stage",
+        "title": "ORPO: one stage, no reference model",
+        "family": "orpo", "policy": "offline", "signal": "pairwise preferences", "cost": 1,
+        "keywords": ["orpo", "odds ratio", "single stage", "one stage", "no reference", "cheap", "one gpu"],
+        "when": "You start from a base model, have preference pairs, and want SFT and alignment in one cheap run.",
+        "watch": "Chosen NLL and the odds-ratio term separately; held-out win rate.",
+        "ablate": "Lambda (0.05, 0.1, 0.25).",
+        "steps": [
+            step("base", "base_model", instruction="Add the starting model.", why="ORPO does not need a separate SFT stage."),
+            step("q", "qlora_adapter", ["base"], instruction="Use QLoRA.", why="Fits on one GPU."),
+            step("pairs", "preference_dataset", instruction="Add preference pairs.", why=""),
+            step("orpo", "orpo_trainer", ["q", "pairs"], {"learning_rate": 2e-5}, instruction="Add the ORPO Trainer.", why="Learns the chosen answer and penalises the rejected one at the same time, without a reference model."),
+            step("evp", "eval_prompt_set", instruction="Add held-out prompts.", why=""),
+            step("win", "win_rate_eval", ["orpo", "evp"], instruction="Measure win rate.", why=""),
+            step("merge", "model_merge", ["orpo"], instruction="Merge the adapter.", why="One set of weights is simpler to serve."),
+        ],
+    },
+    {
+        "id": "rlaif_constitutional",
+        "title": "RLAIF / Constitutional AI: AI-labelled pairs, then DPO",
+        "family": "dpo", "policy": "offline", "signal": "AI judge", "cost": 2,
+        "keywords": ["rlaif", "constitutional", "ai feedback", "principles", "judge", "self-critique", "safety", "harmless"],
+        "when": "You have no human labels, but you can write the rules a good answer follows.",
+        "watch": "Agreement of the AI labeler with a small human-labelled sample, answer length, refusal rate.",
+        "ablate": "With and without position swapping; principle sets A vs B.",
+        "steps": [
+            step("base", "base_model", instruction="Add the starting model.", why=""),
+            step("prompts", "prompt_dataset", instruction="Add prompts.", why=""),
+            step("roll", "rollout_engine", ["base", "prompts"], {"n": 2}, "Sample two answers per prompt from the policy.", "Pairs from the policy itself are on-policy."),
+            step("con", "constitution", instruction="Write the principles.", why=""),
+            step("lab", "ai_labeler", ["roll", "con"], instruction="Let the AI labeler pick winners.", why="It judges both orders and keeps the pair only if they agree."),
+            step("ref", "reference_model", ["base"], instruction="Freeze a reference copy.", why=""),
+            step("dpo", "dpo_trainer", ["base", "lab", "ref"], instruction="Train with DPO on the AI-labelled pairs.", why=""),
+            step("evp", "eval_prompt_set", instruction="Add held-out prompts (including red-team prompts).", why=""),
+            step("safe", "safety_eval", ["dpo", "evp"], instruction="Measure harmful compliance and over-refusal.", why="Constitutional training can make a model refuse too much."),
+            step("win", "win_rate_eval", ["dpo", "evp"], instruction="Measure helpfulness win rate.", why=""),
+        ],
+    },
+    {
+        "id": "online_dpo_judge",
+        "title": "Online DPO with an LLM judge",
+        "family": "online_dpo", "policy": "online", "signal": "AI judge", "cost": 3,
+        "keywords": ["online dpo", "online", "judge", "llm judge", "on-policy", "iterative"],
+        "when": "You have a judge or reward model, no fixed preference set, and want on-policy pairs every step.",
+        "watch": "Judge score on held-out prompts, length, win rate judged by a different model.",
+        "ablate": "Judge A vs judge B, with and without the length penalty.",
+        "steps": [
+            step("base", "base_model", instruction="Add the starting model.", why=""),
+            step("ref", "reference_model", ["base"], instruction="Freeze a reference copy.", why=""),
+            step("prompts", "prompt_dataset", instruction="Add prompts.", why=""),
+            step("judge", "llm_judge_reward", instruction="Add the LLM judge.", why=""),
+            step("len", "length_penalty", instruction="Add a length penalty.", why="Judges tend to prefer longer answers."),
+            step("comb", "reward_combiner", ["judge", "len"], instruction="Combine judge and penalty.", why=""),
+            step("odpo", "online_dpo_trainer", ["base", "prompts", "comb", "ref"], instruction="Add the Online DPO Trainer.", why="Two answers are sampled per prompt and the judge picks the winner on the spot."),
+            step("evp", "eval_prompt_set", instruction="Add held-out prompts.", why=""),
+            step("win", "win_rate_eval", ["odpo", "evp"], {"judge": "a different model than the training judge"}, "Measure win rate with a different judge.", "Evaluating with the training judge hides reward hacking."),
+        ],
+    },
+    {
+        "id": "rejection_sampling_ft",
+        "title": "Rejection-sampling fine-tuning (expert iteration)",
+        "family": "sft", "policy": "offline", "signal": "automatic checker", "cost": 2,
+        "keywords": ["rejection sampling", "rft", "expert iteration", "star", "self-training", "filter", "best answers"],
+        "when": "You can check answers automatically but want the simplicity and stability of SFT instead of online RL.",
+        "watch": "Pass rate of the sampled answers per round; held-out accuracy after each round.",
+        "ablate": "Samples per prompt (4, 16), rounds (1, 2, 3).",
+        "steps": [
+            step("base", "base_model", instruction="Add the starting model.", why=""),
+            step("prompts", "prompt_dataset", instruction="Add prompts with reference answers.", why=""),
+            step("roll", "rollout_engine", ["base", "prompts"], {"n": 16}, "Sample 16 answers per prompt.", ""),
+            step("ver", "answer_verifier", instruction="Add the answer verifier.", why=""),
+            step("rs", "rejection_sampler", ["roll", "ver"], instruction="Keep only correct answers.", why="The kept answers become new demonstrations written by the model itself."),
+            step("sft", "sft_trainer", ["base", "rs"], instruction="Fine-tune on the kept answers.", why="Repeat the loop for 2 or 3 rounds."),
+            step("evp", "eval_prompt_set", instruction="Add held-out prompts.", why=""),
+            step("bench", "benchmark_eval", ["sft", "evp"], instruction="Benchmark.", why=""),
+        ],
+    },
+    {
+        "id": "rloo_code",
+        "title": "RLOO for code generation with unit tests",
+        "family": "rloo", "policy": "online", "signal": "automatic checker", "cost": 2,
+        "keywords": ["rloo", "code", "unit tests", "programming", "leave one out", "reinforce", "humaneval", "mbpp"],
+        "when": "The task is code with tests, and you want online RL that works with as few as 2 samples per prompt.",
+        "watch": "Test pass rate on held-out problems, timeouts, answer length.",
+        "ablate": "k (2, 4, 8) and partial vs all-or-nothing test credit.",
+        "steps": [
+            step("base", "base_model", {"model_id": "a small code model"}, "Add the starting model.", ""),
+            step("prompts", "prompt_dataset", {"dataset": "coding problems with tests"}, "Add coding problems with tests.", ""),
+            step("tests", "unit_test_reward", instruction="Add the unit-test executor.", why="Runs in a sandbox; reward is the share of tests passed."),
+            step("ref", "reference_model", ["base"], instruction="Freeze a reference copy.", why="RLOO in TRL uses beta 0.05 by default, so the reference is loaded."),
+            step("rloo", "rloo_trainer", ["base", "prompts", "tests", "ref"], {"num_generations": 4}, "Add the RLOO Trainer.", "Each answer's baseline is the mean reward of the other 3 answers to the same problem."),
+            step("evp", "eval_prompt_set", instruction="Add held-out problems.", why=""),
+            step("bench", "benchmark_eval", ["rloo", "evp"], {"k": 1}, "Measure pass@1.", ""),
+        ],
+    },
+    {
+        "id": "best_of_n_prm",
+        "title": "Inference-time Best-of-N: PRM vs ORM",
+        "family": "inference", "policy": "none", "signal": "reward models", "cost": 1,
+        "keywords": ["best of n", "best-of-n", "prm", "orm", "process reward", "verify step by step", "inference time", "search", "test-time compute"],
+        "when": "You want better answers without training, or a strong baseline that any RL run must beat.",
+        "watch": "Accuracy vs N for each scorer at the same token budget, scored by an independent final checker.",
+        "ablate": "N (4, 16, 64) and PRM aggregation (min, product, last).",
+        "steps": [
+            step("base", "base_model", instruction="Add the model.", why="No training in this scenario."),
+            step("evp", "eval_prompt_set", instruction="Add held-out prompts.", why=""),
+            step("roll", "rollout_engine", ["base", "evp"], {"n": 16}, "Sample 16 answers per prompt.", ""),
+            step("prm", "process_reward_model", {"aggregate": "product"}, "Add a process reward model.", "Scores every step. Multiplying the step scores punishes any single bad step."),
+            step("bon", "best_of_n", ["roll", "prm"], {"n": 16, "strategy": "PRM best-of-N"}, "Pick the best answer with the PRM.", ""),
+            step("check", "final_checker", ["bon"], instruction="Score the winners with an independent checker.", why="Never score winners with the scorer that picked them."),
+            step("trk", "experiment_tracker", ["check"], instruction="Track accuracy against N.", why=""),
+        ],
+    },
+    {
+        "id": "iterative_dpo",
+        "title": "Iterative DPO with a reward model",
+        "family": "dpo", "policy": "semi-online", "signal": "reward model", "cost": 3,
+        "keywords": ["iterative dpo", "self-rewarding", "semi-online", "rounds", "best worst", "pairs from rollouts"],
+        "when": "You want most of the benefit of online RL with the stability of DPO, by regenerating pairs between rounds.",
+        "watch": "Reward-model score per round, held-out win rate per round.",
+        "ablate": "Number of rounds; pairs per prompt; reward model A vs B.",
+        "steps": [
+            step("base", "base_model", instruction="Add the starting model.", why=""),
+            step("prompts", "prompt_dataset", instruction="Add prompts.", why=""),
+            step("roll", "rollout_engine", ["base", "prompts"], {"n": 8}, "Sample 8 answers per prompt.", ""),
+            step("rm", "reward_model_pretrained", instruction="Add a reward model.", why=""),
+            step("pairs", "pair_builder", ["roll", "rm"], instruction="Turn best and worst into a pair.", why=""),
+            step("ref", "reference_model", ["base"], instruction="Freeze a reference copy.", why=""),
+            step("dpo", "dpo_trainer", ["base", "pairs", "ref"], instruction="Train with DPO.", why="Then sample again from the new policy and repeat."),
+            step("evp", "eval_prompt_set", instruction="Add held-out prompts.", why=""),
+            step("win", "win_rate_eval", ["dpo", "evp"], instruction="Measure win rate per round.", why=""),
+        ],
+    },
+]
+
+# The "Which method?" helper: answers -> scenario id.
+WIZARD = {
+    "questions": [
+        {"id": "signal", "text": "What feedback do you have?", "options": [
+            {"id": "demos", "label": "Good example answers"},
+            {"id": "pairs", "label": "Pairs: answer A is better than answer B"},
+            {"id": "thumbs", "label": "Thumbs up / down on single answers"},
+            {"id": "checker", "label": "Code can check if an answer is right"},
+            {"id": "judge", "label": "A judge model or reward model, no labels"},
+            {"id": "rules", "label": "Only written rules of what is good"}]},
+        {"id": "online", "text": "Can the model generate answers during training?", "options": [
+            {"id": "yes", "label": "Yes, I can afford sampling during training"},
+            {"id": "no", "label": "No, keep it offline and cheap"}]},
+        {"id": "compute", "text": "How much compute?", "options": [
+            {"id": "one", "label": "One GPU"}, {"id": "node", "label": "One node (up to 8 GPUs)"}, {"id": "cluster", "label": "A cluster"}]},
+        {"id": "task", "text": "What kind of task?", "options": [
+            {"id": "chat", "label": "Open-ended chat or writing"}, {"id": "math", "label": "Math or short answers"},
+            {"id": "code", "label": "Code"}, {"id": "safety", "label": "Safety / policy behaviour"}]},
+    ],
+}
+
+
+# Every training scenario ends with seed replicates on its last trainer, so a
+# demo never claims a gain from a single run. Online scenarios also get a
+# tracker and a reward-hacking monitor if they do not have one.
+_TRAINERS = {"sft_trainer", "reward_trainer", "ppo_trainer", "grpo_trainer", "rloo_trainer", "reinforce_pp_trainer", "dpo_trainer",
+             "ipo_trainer", "simpo_trainer", "orpo_trainer", "kto_trainer", "online_dpo_trainer"}
+_ONLINE = {"ppo_trainer", "grpo_trainer", "rloo_trainer", "reinforce_pp_trainer", "online_dpo_trainer"}
+for _sc in SCENARIOS:
+    _adds = [s for s in _sc["steps"] if not s.get("note")]
+    _types = {s["type_id"] for s in _adds}
+    _tr = [s for s in _adds if s["type_id"] in _TRAINERS]
+    if not _tr:
+        continue
+    _last = _tr[-1]["ref"]
+    if _types & _ONLINE and "experiment_tracker" not in _types:
+        _evals = [s["ref"] for s in _adds if s["type_id"] in ("benchmark_eval", "win_rate_eval")]
+        _sc["steps"].append(step("trk", "experiment_tracker", [_last] + _evals, instruction="Track reward, KL and length.", why="Reward hacking is only visible on these curves."))
+        _sc["steps"].append(step("mon", "reward_hacking_monitor", ["trk"], instruction="Watch for reward hacking.", why="Alarm when training reward rises but held-out quality does not."))
+    if not _types & {"ablation_sweep", "seed_replicates"}:
+        _sc["steps"].append(step("seeds", "seed_replicates", instruction="Repeat with 3 seeds.", why="Run-to-run noise in RL is large; one run proves nothing."))
+        _sc.setdefault("extra_edges", []).append(("seeds", _last))

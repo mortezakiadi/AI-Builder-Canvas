@@ -1,0 +1,88 @@
+{
+ "questions": [
+  {
+   "id": "signal",
+   "text": "What feedback do you have?",
+   "options": [
+    {
+     "id": "demos",
+     "label": "Good example answers"
+    },
+    {
+     "id": "pairs",
+     "label": "Pairs: answer A is better than answer B"
+    },
+    {
+     "id": "thumbs",
+     "label": "Thumbs up / down on single answers"
+    },
+    {
+     "id": "checker",
+     "label": "Code can check if an answer is right"
+    },
+    {
+     "id": "judge",
+     "label": "A judge model or reward model, no labels"
+    },
+    {
+     "id": "rules",
+     "label": "Only written rules of what is good"
+    }
+   ]
+  },
+  {
+   "id": "online",
+   "text": "Can the model generate answers during training?",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes, I can afford sampling during training"
+    },
+    {
+     "id": "no",
+     "label": "No, keep it offline and cheap"
+    }
+   ]
+  },
+  {
+   "id": "compute",
+   "text": "How much compute?",
+   "options": [
+    {
+     "id": "one",
+     "label": "One GPU"
+    },
+    {
+     "id": "node",
+     "label": "One node (up to 8 GPUs)"
+    },
+    {
+     "id": "cluster",
+     "label": "A cluster"
+    }
+   ]
+  },
+  {
+   "id": "task",
+   "text": "What kind of task?",
+   "options": [
+    {
+     "id": "chat",
+     "label": "Open-ended chat or writing"
+    },
+    {
+     "id": "math",
+     "label": "Math or short answers"
+    },
+    {
+     "id": "code",
+     "label": "Code"
+    },
+    {
+     "id": "safety",
+     "label": "Safety / policy behaviour"
+    }
+   ]
+  }
+ ]
+}

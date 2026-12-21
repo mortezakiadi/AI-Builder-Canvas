@@ -1,0 +1,2227 @@
+{
+ "pattern_sft_baseline": {
+  "display_name": "SFT baseline: teach the format first",
+  "scenario": "sft_baseline",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "lora",
+    "type_id": "lora_adapter",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "data",
+    "type_id": "sft_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "tmpl",
+    "type_id": "chat_template",
+    "dx": 230,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "sft",
+    "type_id": "sft_trainer",
+    "dx": 460,
+    "dy": 0,
+    "params": {
+     "learning_rate": 0.0002,
+     "epochs": 2
+    }
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "bench",
+    "type_id": "benchmark_eval",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "trk",
+    "type_id": "experiment_tracker",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 276,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "lora",
+    "to_port": "in_model"
+   },
+   {
+    "from": "data",
+    "from_port": "out_demos",
+    "to": "tmpl",
+    "to_port": "in_demos"
+   },
+   {
+    "from": "lora",
+    "from_port": "out_model",
+    "to": "sft",
+    "to_port": "in_model"
+   },
+   {
+    "from": "tmpl",
+    "from_port": "out_demos",
+    "to": "sft",
+    "to_port": "in_demos"
+   },
+   {
+    "from": "sft",
+    "from_port": "out_model",
+    "to": "bench",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "bench",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "sft",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "bench",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "sft",
+    "to_port": "in_addons"
+   }
+  ]
+ },
+ "pattern_classic_rlhf_ppo": {
+  "display_name": "Classic RLHF (InstructGPT): SFT, reward model, PPO",
+  "scenario": "classic_rlhf_ppo",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "demo",
+    "type_id": "sft_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "sft",
+    "type_id": "sft_trainer",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "pairs",
+    "type_id": "preference_dataset",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "rm",
+    "type_id": "reward_trainer",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "norm",
+    "type_id": "reward_normalizer",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "dx": 460,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "critic",
+    "type_id": "value_model",
+    "dx": 460,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 276,
+    "params": {
+     "dataset": "your prompt-only split"
+    }
+   },
+   {
+    "ref": "ppo",
+    "type_id": "ppo_trainer",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 368,
+    "params": {}
+   },
+   {
+    "ref": "win",
+    "type_id": "win_rate_eval",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "trk",
+    "type_id": "experiment_tracker",
+    "dx": 1380,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "mon",
+    "type_id": "reward_hacking_monitor",
+    "dx": 1610,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 460,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "sft",
+    "to_port": "in_model"
+   },
+   {
+    "from": "demo",
+    "from_port": "out_demos",
+    "to": "sft",
+    "to_port": "in_demos"
+   },
+   {
+    "from": "sft",
+    "from_port": "out_model",
+    "to": "rm",
+    "to_port": "in_model"
+   },
+   {
+    "from": "pairs",
+    "from_port": "out_pairs",
+    "to": "rm",
+    "to_port": "in_pairs"
+   },
+   {
+    "from": "rm",
+    "from_port": "out_reward",
+    "to": "norm",
+    "to_port": "in_reward"
+   },
+   {
+    "from": "sft",
+    "from_port": "out_model",
+    "to": "ref",
+    "to_port": "in_model"
+   },
+   {
+    "from": "sft",
+    "from_port": "out_model",
+    "to": "critic",
+    "to_port": "in_model"
+   },
+   {
+    "from": "sft",
+    "from_port": "out_model",
+    "to": "ppo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "ppo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "norm",
+    "from_port": "out_reward",
+    "to": "ppo",
+    "to_port": "in_reward"
+   },
+   {
+    "from": "ref",
+    "from_port": "out_ref",
+    "to": "ppo",
+    "to_port": "in_ref"
+   },
+   {
+    "from": "critic",
+    "from_port": "out_critic",
+    "to": "ppo",
+    "to_port": "in_critic"
+   },
+   {
+    "from": "ppo",
+    "from_port": "out_model",
+    "to": "win",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "win",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "ppo",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "win",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "trk",
+    "from_port": "out_metrics",
+    "to": "mon",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "ppo",
+    "to_port": "in_addons"
+   }
+  ]
+ },
+ "pattern_sft_then_dpo": {
+  "display_name": "SFT, then DPO on preference pairs",
+  "scenario": "sft_then_dpo",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "demo",
+    "type_id": "sft_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "sft",
+    "type_id": "sft_trainer",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "pairs",
+    "type_id": "preference_dataset",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "dpo",
+    "type_id": "dpo_trainer",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "anchor",
+    "type_id": "nll_anchor",
+    "dx": 0,
+    "dy": 276,
+    "params": {
+     "alpha": 0.5
+    }
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 368,
+    "params": {}
+   },
+   {
+    "ref": "win",
+    "type_id": "win_rate_eval",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "sweep",
+    "type_id": "ablation_sweep",
+    "dx": 0,
+    "dy": 460,
+    "params": {
+     "variable": "beta",
+     "values": "0.01, 0.1, 0.5"
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "sft",
+    "to_port": "in_model"
+   },
+   {
+    "from": "demo",
+    "from_port": "out_demos",
+    "to": "sft",
+    "to_port": "in_demos"
+   },
+   {
+    "from": "sft",
+    "from_port": "out_model",
+    "to": "ref",
+    "to_port": "in_model"
+   },
+   {
+    "from": "sft",
+    "from_port": "out_model",
+    "to": "dpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "pairs",
+    "from_port": "out_pairs",
+    "to": "dpo",
+    "to_port": "in_pairs"
+   },
+   {
+    "from": "ref",
+    "from_port": "out_ref",
+    "to": "dpo",
+    "to_port": "in_ref"
+   },
+   {
+    "from": "dpo",
+    "from_port": "out_model",
+    "to": "win",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "win",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "anchor",
+    "from_port": "out_reg",
+    "to": "dpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "sweep",
+    "from_port": "out_sweep",
+    "to": "dpo",
+    "to_port": "in_addons"
+   }
+  ]
+ },
+ "pattern_grpo_rlvr": {
+  "display_name": "GRPO with verifiable rewards (DeepSeek-R1 style)",
+  "scenario": "grpo_rlvr",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "filter",
+    "type_id": "curriculum_filter",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ver",
+    "type_id": "answer_verifier",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "fmt",
+    "type_id": "format_reward",
+    "dx": 0,
+    "dy": 276,
+    "params": {}
+   },
+   {
+    "ref": "comb",
+    "type_id": "reward_combiner",
+    "dx": 230,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "grpo",
+    "type_id": "grpo_trainer",
+    "dx": 460,
+    "dy": 0,
+    "params": {
+     "num_generations": 8,
+     "beta": 0.0
+    }
+   },
+   {
+    "ref": "trl",
+    "type_id": "fw_trl",
+    "dx": 0,
+    "dy": 368,
+    "params": {}
+   },
+   {
+    "ref": "gpu",
+    "type_id": "gpu_pool",
+    "dx": 0,
+    "dy": 460,
+    "params": {}
+   },
+   {
+    "ref": "vllm",
+    "type_id": "vllm_colocate",
+    "dx": 230,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 552,
+    "params": {}
+   },
+   {
+    "ref": "bench",
+    "type_id": "benchmark_eval",
+    "dx": 690,
+    "dy": 0,
+    "params": {
+     "k": 1
+    }
+   },
+   {
+    "ref": "trk",
+    "type_id": "experiment_tracker",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "mon",
+    "type_id": "reward_hacking_monitor",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 644,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "filter",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "ver",
+    "from_port": "out_reward",
+    "to": "comb",
+    "to_port": "in_rewards"
+   },
+   {
+    "from": "fmt",
+    "from_port": "out_reward",
+    "to": "comb",
+    "to_port": "in_rewards"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "grpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "filter",
+    "from_port": "out_prompts",
+    "to": "grpo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "comb",
+    "from_port": "out_reward",
+    "to": "grpo",
+    "to_port": "in_reward"
+   },
+   {
+    "from": "gpu",
+    "from_port": "out_compute",
+    "to": "vllm",
+    "to_port": "in_compute"
+   },
+   {
+    "from": "grpo",
+    "from_port": "out_model",
+    "to": "bench",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "bench",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "grpo",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "bench",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "trk",
+    "from_port": "out_metrics",
+    "to": "mon",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "trl",
+    "from_port": "out_fw",
+    "to": "grpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "vllm",
+    "from_port": "out_compute",
+    "to": "grpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "grpo",
+    "to_port": "in_addons"
+   }
+  ]
+ },
+ "pattern_kto_thumbs": {
+  "display_name": "KTO from thumbs up / thumbs down logs",
+  "scenario": "kto_thumbs",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "logs",
+    "type_id": "binary_feedback_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {
+     "desirable_ratio": 0.25
+    }
+   },
+   {
+    "ref": "kto",
+    "type_id": "kto_trainer",
+    "dx": 460,
+    "dy": 0,
+    "params": {
+     "desirable_weight": 2.5
+    }
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "win",
+    "type_id": "win_rate_eval",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 276,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "ref",
+    "to_port": "in_model"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "kto",
+    "to_port": "in_model"
+   },
+   {
+    "from": "logs",
+    "from_port": "out_labels",
+    "to": "kto",
+    "to_port": "in_labels"
+   },
+   {
+    "from": "ref",
+    "from_port": "out_ref",
+    "to": "kto",
+    "to_port": "in_ref"
+   },
+   {
+    "from": "kto",
+    "from_port": "out_model",
+    "to": "win",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "win",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "kto",
+    "to_port": "in_addons"
+   }
+  ]
+ },
+ "pattern_orpo_single_stage": {
+  "display_name": "ORPO: one stage, no reference model",
+  "scenario": "orpo_single_stage",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "q",
+    "type_id": "qlora_adapter",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "pairs",
+    "type_id": "preference_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "orpo",
+    "type_id": "orpo_trainer",
+    "dx": 460,
+    "dy": 0,
+    "params": {
+     "learning_rate": 2e-05
+    }
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "win",
+    "type_id": "win_rate_eval",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "merge",
+    "type_id": "model_merge",
+    "dx": 690,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 276,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "q",
+    "to_port": "in_model"
+   },
+   {
+    "from": "q",
+    "from_port": "out_model",
+    "to": "orpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "pairs",
+    "from_port": "out_pairs",
+    "to": "orpo",
+    "to_port": "in_pairs"
+   },
+   {
+    "from": "orpo",
+    "from_port": "out_model",
+    "to": "win",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "win",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "orpo",
+    "from_port": "out_model",
+    "to": "merge",
+    "to_port": "in_model"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "orpo",
+    "to_port": "in_addons"
+   }
+  ]
+ },
+ "pattern_rlaif_constitutional": {
+  "display_name": "RLAIF / Constitutional AI: AI-labelled pairs, then DPO",
+  "scenario": "rlaif_constitutional",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "roll",
+    "type_id": "rollout_engine",
+    "dx": 230,
+    "dy": 0,
+    "params": {
+     "n": 2
+    }
+   },
+   {
+    "ref": "con",
+    "type_id": "constitution",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "lab",
+    "type_id": "ai_labeler",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "dx": 230,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "dpo",
+    "type_id": "dpo_trainer",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 276,
+    "params": {}
+   },
+   {
+    "ref": "safe",
+    "type_id": "safety_eval",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "win",
+    "type_id": "win_rate_eval",
+    "dx": 920,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 368,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "roll",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "roll",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "roll",
+    "from_port": "out_rollouts",
+    "to": "lab",
+    "to_port": "in_rollouts"
+   },
+   {
+    "from": "con",
+    "from_port": "out_principles",
+    "to": "lab",
+    "to_port": "in_principles"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "ref",
+    "to_port": "in_model"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "dpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "lab",
+    "from_port": "out_pairs",
+    "to": "dpo",
+    "to_port": "in_pairs"
+   },
+   {
+    "from": "ref",
+    "from_port": "out_ref",
+    "to": "dpo",
+    "to_port": "in_ref"
+   },
+   {
+    "from": "dpo",
+    "from_port": "out_model",
+    "to": "safe",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "safe",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "dpo",
+    "from_port": "out_model",
+    "to": "win",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "win",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "dpo",
+    "to_port": "in_addons"
+   }
+  ]
+ },
+ "pattern_online_dpo_judge": {
+  "display_name": "Online DPO with an LLM judge",
+  "scenario": "online_dpo_judge",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "judge",
+    "type_id": "llm_judge_reward",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "len",
+    "type_id": "length_penalty",
+    "dx": 0,
+    "dy": 276,
+    "params": {}
+   },
+   {
+    "ref": "comb",
+    "type_id": "reward_combiner",
+    "dx": 230,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "odpo",
+    "type_id": "online_dpo_trainer",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 368,
+    "params": {}
+   },
+   {
+    "ref": "win",
+    "type_id": "win_rate_eval",
+    "dx": 690,
+    "dy": 0,
+    "params": {
+     "judge": "a different model than the training judge"
+    }
+   },
+   {
+    "ref": "trk",
+    "type_id": "experiment_tracker",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "mon",
+    "type_id": "reward_hacking_monitor",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 460,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "ref",
+    "to_port": "in_model"
+   },
+   {
+    "from": "judge",
+    "from_port": "out_reward",
+    "to": "comb",
+    "to_port": "in_rewards"
+   },
+   {
+    "from": "len",
+    "from_port": "out_reward",
+    "to": "comb",
+    "to_port": "in_rewards"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "odpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "odpo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "comb",
+    "from_port": "out_reward",
+    "to": "odpo",
+    "to_port": "in_judge"
+   },
+   {
+    "from": "ref",
+    "from_port": "out_ref",
+    "to": "odpo",
+    "to_port": "in_ref"
+   },
+   {
+    "from": "odpo",
+    "from_port": "out_model",
+    "to": "win",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "win",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "odpo",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "win",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "trk",
+    "from_port": "out_metrics",
+    "to": "mon",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "odpo",
+    "to_port": "in_addons"
+   }
+  ]
+ },
+ "pattern_rejection_sampling_ft": {
+  "display_name": "Rejection-sampling fine-tuning (expert iteration)",
+  "scenario": "rejection_sampling_ft",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "roll",
+    "type_id": "rollout_engine",
+    "dx": 230,
+    "dy": 0,
+    "params": {
+     "n": 16
+    }
+   },
+   {
+    "ref": "ver",
+    "type_id": "answer_verifier",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "rs",
+    "type_id": "rejection_sampler",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "sft",
+    "type_id": "sft_trainer",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 276,
+    "params": {}
+   },
+   {
+    "ref": "bench",
+    "type_id": "benchmark_eval",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 368,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "roll",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "roll",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "roll",
+    "from_port": "out_rollouts",
+    "to": "rs",
+    "to_port": "in_rollouts"
+   },
+   {
+    "from": "ver",
+    "from_port": "out_reward",
+    "to": "rs",
+    "to_port": "in_scorer"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "sft",
+    "to_port": "in_model"
+   },
+   {
+    "from": "rs",
+    "from_port": "out_demos",
+    "to": "sft",
+    "to_port": "in_demos"
+   },
+   {
+    "from": "sft",
+    "from_port": "out_model",
+    "to": "bench",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "bench",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "sft",
+    "to_port": "in_addons"
+   }
+  ]
+ },
+ "pattern_rloo_code": {
+  "display_name": "RLOO for code generation with unit tests",
+  "scenario": "rloo_code",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {
+     "model_id": "a small code model"
+    }
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {
+     "dataset": "coding problems with tests"
+    }
+   },
+   {
+    "ref": "tests",
+    "type_id": "unit_test_reward",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "rloo",
+    "type_id": "rloo_trainer",
+    "dx": 460,
+    "dy": 0,
+    "params": {
+     "num_generations": 4
+    }
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 276,
+    "params": {}
+   },
+   {
+    "ref": "bench",
+    "type_id": "benchmark_eval",
+    "dx": 690,
+    "dy": 0,
+    "params": {
+     "k": 1
+    }
+   },
+   {
+    "ref": "trk",
+    "type_id": "experiment_tracker",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "mon",
+    "type_id": "reward_hacking_monitor",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 368,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "ref",
+    "to_port": "in_model"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "rloo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "rloo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "tests",
+    "from_port": "out_reward",
+    "to": "rloo",
+    "to_port": "in_reward"
+   },
+   {
+    "from": "ref",
+    "from_port": "out_ref",
+    "to": "rloo",
+    "to_port": "in_ref"
+   },
+   {
+    "from": "rloo",
+    "from_port": "out_model",
+    "to": "bench",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "bench",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "rloo",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "bench",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "trk",
+    "from_port": "out_metrics",
+    "to": "mon",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "rloo",
+    "to_port": "in_addons"
+   }
+  ]
+ },
+ "pattern_best_of_n_prm": {
+  "display_name": "Inference-time Best-of-N: PRM vs ORM",
+  "scenario": "best_of_n_prm",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "roll",
+    "type_id": "rollout_engine",
+    "dx": 230,
+    "dy": 0,
+    "params": {
+     "n": 16
+    }
+   },
+   {
+    "ref": "prm",
+    "type_id": "process_reward_model",
+    "dx": 0,
+    "dy": 184,
+    "params": {
+     "aggregate": "product"
+    }
+   },
+   {
+    "ref": "bon",
+    "type_id": "best_of_n",
+    "dx": 460,
+    "dy": 0,
+    "params": {
+     "n": 16,
+     "strategy": "PRM best-of-N"
+    }
+   },
+   {
+    "ref": "check",
+    "type_id": "final_checker",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "trk",
+    "type_id": "experiment_tracker",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "roll",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "roll",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "roll",
+    "from_port": "out_rollouts",
+    "to": "bon",
+    "to_port": "in_rollouts"
+   },
+   {
+    "from": "prm",
+    "from_port": "out_reward",
+    "to": "bon",
+    "to_port": "in_scorer"
+   },
+   {
+    "from": "bon",
+    "from_port": "out_rollouts",
+    "to": "check",
+    "to_port": "in_rollouts"
+   },
+   {
+    "from": "check",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   }
+  ]
+ },
+ "pattern_iterative_dpo": {
+  "display_name": "Iterative DPO with a reward model",
+  "scenario": "iterative_dpo",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "roll",
+    "type_id": "rollout_engine",
+    "dx": 230,
+    "dy": 0,
+    "params": {
+     "n": 8
+    }
+   },
+   {
+    "ref": "rm",
+    "type_id": "reward_model_pretrained",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "pairs",
+    "type_id": "pair_builder",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "dx": 230,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "dpo",
+    "type_id": "dpo_trainer",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 276,
+    "params": {}
+   },
+   {
+    "ref": "win",
+    "type_id": "win_rate_eval",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 368,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "roll",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "roll",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "roll",
+    "from_port": "out_rollouts",
+    "to": "pairs",
+    "to_port": "in_rollouts"
+   },
+   {
+    "from": "rm",
+    "from_port": "out_reward",
+    "to": "pairs",
+    "to_port": "in_reward"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "ref",
+    "to_port": "in_model"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "dpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "pairs",
+    "from_port": "out_pairs",
+    "to": "dpo",
+    "to_port": "in_pairs"
+   },
+   {
+    "from": "ref",
+    "from_port": "out_ref",
+    "to": "dpo",
+    "to_port": "in_ref"
+   },
+   {
+    "from": "dpo",
+    "from_port": "out_model",
+    "to": "win",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "win",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "dpo",
+    "to_port": "in_addons"
+   }
+  ]
+ },
+ "transformer_decoder_block": {
+  "display_name": "Transformer Decoder Block",
+  "nodes": [
+   {
+    "ref": "n0",
+    "type_id": "rmsnorm",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "n1",
+    "type_id": "multi_head_attention",
+    "dx": 0,
+    "dy": 130
+   },
+   {
+    "ref": "n2",
+    "type_id": "kv_cache",
+    "dx": 200,
+    "dy": 130
+   },
+   {
+    "ref": "n3",
+    "type_id": "residual_connection",
+    "dx": 0,
+    "dy": 260
+   },
+   {
+    "ref": "n4",
+    "type_id": "rmsnorm",
+    "dx": 0,
+    "dy": 390
+   },
+   {
+    "ref": "n5",
+    "type_id": "feed_forward_network",
+    "dx": 0,
+    "dy": 520
+   },
+   {
+    "ref": "n6",
+    "type_id": "activation",
+    "dx": 0,
+    "dy": 650
+   },
+   {
+    "ref": "n7",
+    "type_id": "residual_connection",
+    "dx": 0,
+    "dy": 780
+   }
+  ],
+  "edges": [
+   {
+    "from": "n0",
+    "from_port": "out_hidden_states",
+    "to": "n1",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "n1",
+    "from_port": "out_kv_cache",
+    "to": "n2",
+    "to_port": "in_kv_cache"
+   },
+   {
+    "from": "n1",
+    "from_port": "out_hidden_states",
+    "to": "n3",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "n3",
+    "from_port": "out_hidden_states",
+    "to": "n4",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "n4",
+    "from_port": "out_hidden_states",
+    "to": "n5",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "n5",
+    "from_port": "out_hidden_states",
+    "to": "n6",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "n6",
+    "from_port": "out_hidden_states",
+    "to": "n7",
+    "to_port": "in_hidden_states"
+   }
+  ]
+ },
+ "transformer_encoder_block": {
+  "display_name": "Transformer Encoder Block",
+  "nodes": [
+   {
+    "ref": "n0",
+    "type_id": "multi_head_attention",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "n1",
+    "type_id": "layer_normalization",
+    "dx": 0,
+    "dy": 130
+   },
+   {
+    "ref": "n2",
+    "type_id": "residual_connection",
+    "dx": 0,
+    "dy": 260
+   },
+   {
+    "ref": "n3",
+    "type_id": "feed_forward_network",
+    "dx": 0,
+    "dy": 390
+   },
+   {
+    "ref": "n4",
+    "type_id": "activation",
+    "dx": 0,
+    "dy": 520
+   },
+   {
+    "ref": "n5",
+    "type_id": "residual_connection",
+    "dx": 0,
+    "dy": 650
+   }
+  ],
+  "edges": [
+   {
+    "from": "n0",
+    "from_port": "out_hidden_states",
+    "to": "n1",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "n1",
+    "from_port": "out_hidden_states",
+    "to": "n2",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "n2",
+    "from_port": "out_hidden_states",
+    "to": "n3",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "n3",
+    "from_port": "out_hidden_states",
+    "to": "n4",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "n4",
+    "from_port": "out_hidden_states",
+    "to": "n5",
+    "to_port": "in_hidden_states"
+   }
+  ]
+ },
+ "standard_llm_pretraining_stack": {
+  "display_name": "Standard LLM Pretraining Stack",
+  "nodes": [
+   {
+    "ref": "n0",
+    "type_id": "dataset_corpus",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "n1",
+    "type_id": "tokenizer_bpe",
+    "dx": 0,
+    "dy": 130
+   },
+   {
+    "ref": "n2",
+    "type_id": "input_embedding_layer",
+    "dx": 0,
+    "dy": 260
+   },
+   {
+    "ref": "n3",
+    "type_id": "decoder_block",
+    "dx": 0,
+    "dy": 390
+   },
+   {
+    "ref": "n4",
+    "type_id": "output_projection_lm_head",
+    "dx": 0,
+    "dy": 520
+   },
+   {
+    "ref": "n5",
+    "type_id": "output_softmax_logits",
+    "dx": 0,
+    "dy": 650
+   },
+   {
+    "ref": "n6",
+    "type_id": "loss_cross_entropy",
+    "dx": 0,
+    "dy": 780
+   },
+   {
+    "ref": "n7",
+    "type_id": "backprop_autograd",
+    "dx": 260,
+    "dy": 780
+   },
+   {
+    "ref": "n8",
+    "type_id": "optimizer_adam_adamw",
+    "dx": 260,
+    "dy": 650
+   },
+   {
+    "ref": "n9",
+    "type_id": "ddp",
+    "dx": 260,
+    "dy": 520
+   }
+  ],
+  "edges": [
+   {
+    "from": "n0",
+    "from_port": "out_text",
+    "to": "n1",
+    "to_port": "in_text"
+   },
+   {
+    "from": "n1",
+    "from_port": "out_tokens",
+    "to": "n2",
+    "to_port": "in_tokens"
+   },
+   {
+    "from": "n2",
+    "from_port": "out_embeddings",
+    "to": "n3",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "n3",
+    "from_port": "out_hidden_states",
+    "to": "n4",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "n4",
+    "from_port": "out_logits",
+    "to": "n5",
+    "to_port": "in_logits"
+   },
+   {
+    "from": "n5",
+    "from_port": "out_probabilities",
+    "to": "n6",
+    "to_port": "in_probabilities"
+   },
+   {
+    "from": "n6",
+    "from_port": "out_loss",
+    "to": "n7",
+    "to_port": "in_loss"
+   },
+   {
+    "from": "n7",
+    "from_port": "out_gradients",
+    "to": "n8",
+    "to_port": "in_gradients"
+   }
+  ]
+ },
+ "quantized_inference_server": {
+  "display_name": "Quantized Inference Server",
+  "nodes": [
+   {
+    "ref": "n0",
+    "type_id": "ptq_int4",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "n1",
+    "type_id": "paged_attention",
+    "dx": 0,
+    "dy": 130
+   },
+   {
+    "ref": "n2",
+    "type_id": "kv_cache_inference",
+    "dx": 260,
+    "dy": 130
+   },
+   {
+    "ref": "n3",
+    "type_id": "continuous_batching",
+    "dx": 0,
+    "dy": 260
+   },
+   {
+    "ref": "n4",
+    "type_id": "inference_endpoint_api",
+    "dx": 0,
+    "dy": 390
+   }
+  ],
+  "edges": [
+   {
+    "from": "n1",
+    "from_port": "out_kv_cache",
+    "to": "n2",
+    "to_port": "in_kv_cache"
+   }
+  ]
+ },
+ "rag_inference_pipeline": {
+  "display_name": "RAG Inference Pipeline",
+  "nodes": [
+   {
+    "ref": "n0",
+    "type_id": "embedding_model",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "n1",
+    "type_id": "vector_store",
+    "dx": 0,
+    "dy": 130
+   },
+   {
+    "ref": "n2",
+    "type_id": "retriever_rag",
+    "dx": 0,
+    "dy": 260
+   },
+   {
+    "ref": "n3",
+    "type_id": "prompt_template",
+    "dx": 0,
+    "dy": 390
+   },
+   {
+    "ref": "n4",
+    "type_id": "context_window",
+    "dx": 0,
+    "dy": 520
+   },
+   {
+    "ref": "n5",
+    "type_id": "inference_endpoint_api",
+    "dx": 0,
+    "dy": 650
+   }
+  ],
+  "edges": [
+   {
+    "from": "n0",
+    "from_port": "out_embeddings",
+    "to": "n1",
+    "to_port": "in_embeddings"
+   },
+   {
+    "from": "n1",
+    "from_port": "out_retrieved_context",
+    "to": "n2",
+    "to_port": "in_embeddings"
+   },
+   {
+    "from": "n2",
+    "from_port": "out_retrieved_context",
+    "to": "n3",
+    "to_port": "in_text"
+   },
+   {
+    "from": "n3",
+    "from_port": "out_text",
+    "to": "n4",
+    "to_port": "in_text"
+   }
+  ]
+ },
+ "multi_gpu_training_cluster": {
+  "display_name": "Multi-GPU Training Cluster",
+  "nodes": [
+   {
+    "ref": "n0",
+    "type_id": "gpu_cluster_node",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "n1",
+    "type_id": "nvlink",
+    "dx": 260,
+    "dy": 0
+   },
+   {
+    "ref": "n2",
+    "type_id": "nccl",
+    "dx": 260,
+    "dy": 130
+   },
+   {
+    "ref": "n3",
+    "type_id": "fsdp",
+    "dx": 0,
+    "dy": 130
+   },
+   {
+    "ref": "n4",
+    "type_id": "all_reduce",
+    "dx": 260,
+    "dy": 260
+   }
+  ],
+  "edges": [
+   {
+    "from": "n0",
+    "from_port": "out_interconnect",
+    "to": "n1",
+    "to_port": "in_interconnect"
+   },
+   {
+    "from": "n1",
+    "from_port": "out_interconnect",
+    "to": "n2",
+    "to_port": "in_interconnect"
+   },
+   {
+    "from": "n2",
+    "from_port": "out_interconnect",
+    "to": "n4",
+    "to_port": "in_interconnect"
+   }
+  ]
+ }
+}

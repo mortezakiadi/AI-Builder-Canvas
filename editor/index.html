@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RL Post-Training Canvas — editor</title>
+  <link rel="stylesheet" href="style.css?v=1" />
+</head>
+<body>
+  <div id="app">
+    <!-- Left panel: component palette (collapsible) -->
+    <aside id="palette" class="panel">
+      <div class="panel-head">
+        <span>Palettes</span>
+        <button id="hide-palette" class="icon-btn" title="Hide palette">‹</button>
+      </div>
+      <input id="palette-search" type="text" placeholder="Search, e.g. GRPO, KL, verifier…" />
+      <div id="palette-list"></div>
+    </aside>
+    <button id="show-palette" class="edge-toggle left" title="Show palette" hidden>›</button>
+
+    <!-- Center: canvas -->
+    <main id="canvas-wrap">
+      <div id="toolbar">
+        <input id="objective" class="obj-input" type="text" placeholder="Goal, e.g. improve math reasoning with verifiable rewards…" />
+        <button data-act="guide" class="tb primary">Guide me</button>
+        <span class="tb-sep"></span>
+        <button data-act="suggest" class="tb">Suggest next</button>
+        <button data-act="missing" class="tb">What's missing</button>
+        <button data-act="validate" class="tb">Validate</button>
+        <button data-act="explain" class="tb">Explain my design</button>
+        <button data-act="autolayout" class="tb">Auto-layout</button>
+        <button data-act="group" class="tb" title="Wrap the selected components in a ×N Layers box">Group ×N</button>
+        <button data-act="diagram-look" class="tb" title="Toggle a light, paper-style diagram look">Diagram look</button>
+        <span class="sep"></span>
+        <button data-act="zoom-out" class="tb icon">−</button>
+        <span id="zoom-label">100%</span>
+        <button data-act="zoom-in" class="tb icon">+</button>
+        <button data-act="fit" class="tb">Fit</button>
+        <span id="readonly-badge" hidden>Read-only</span>
+      </div>
+      <svg id="scene" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"></path>
+          </marker>
+        </defs>
+        <g id="viewport">
+          <g id="groups-layer"></g>
+          <g id="edges-layer"></g>
+          <g id="nodes-layer"></g>
+          <g id="callouts-layer"></g>
+          <g id="wire-layer"></g>
+        </g>
+      </svg>
+      <div id="legend" class="legend"></div>
+      <div id="toast" class="toast" hidden></div>
+    </main>
+
+    <!-- Right panel: properties (collapsible) -->
+    <aside id="properties" class="panel">
+      <div class="panel-head">
+        <button id="hide-props" class="icon-btn" title="Hide properties">›</button>
+        <span>Properties</span>
+      </div>
+      <div id="props-body"><p class="muted">Select a component or connection.</p></div>
+    </aside>
+    <button id="show-props" class="edge-toggle right" title="Show properties" hidden>‹</button>
+  </div>
+  <script src="app.js?v=1"></script>
+</body>
+</html>

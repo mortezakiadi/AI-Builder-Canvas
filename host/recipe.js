@@ -1,0 +1,234 @@
+/* RL Post-Training Canvas — recipe export.
+ * Turns a design into (1) a framework-neutral recipe JSON and (2) a runnable
+ * TRL starting script, one block per training stage in data-flow order.
+ * Class names, imports, argument names and defaults follow the TRL docs
+ * (main, v1.20.0) as checked on 2026-12-21. The script is a starting point:
+ * dataset columns and reward functions still need your data's field names.
+ */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.RLRecipe = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  const CLASS = {
+    sft: ["SFTConfig", "SFTTrainer"], reward: ["RewardConfig", "RewardTrainer"], grpo: ["GRPOConfig", "GRPOTrainer"], rloo: ["RLOOConfig", "RLOOTrainer"],
+    dpo: ["DPOConfig", "DPOTrainer"], ipo: ["DPOConfig", "DPOTrainer"], kto: ["KTOConfig", "KTOTrainer"], ppo: ["PPOConfig", "PPOTrainer"],
+    orpo: ["ORPOConfig", "ORPOTrainer"], online_dpo: ["OnlineDPOConfig", "OnlineDPOTrainer"], simpo: ["CPOConfig", "CPOTrainer"],
+  };
+  const DATA_PORT = { sft: "in_demos", reward: "in_pairs", grpo: "in_prompts", rloo: "in_prompts", dpo: "in_pairs", ipo: "in_pairs", kto: "in_labels",
+    ppo: "in_prompts", orpo: "in_pairs", online_dpo: "in_prompts", simpo: "in_pairs", reinforce_pp: "in_prompts" };
+
+  function build(graph, cat) {
+    const A = (typeof RLAssistant !== "undefined") ? RLAssistant : require("./assistant.js");
+    const v = A._view(graph, cat);
+    const P = (n, k) => A._param(n, k, cat);
+    const up = (id, port) => { const e = v.inEdges(id, port)[0]; return e ? v.byId[e.source.node] : null; };
+    const trainers = v.nodes.filter(n => v.comp(n) && v.comp(n).method);
+    // topological order of trainers
+    const depth = (n, seen = new Set()) => { if (seen.has(n.id)) return 0; seen.add(n.id); const u = v.inEdges(n.id).map(e => v.byId[e.source.node]).filter(Boolean); return u.length ? 1 + Math.max(...u.map(x => depth(x, seen))) : 0; };
+    trainers.sort((a, b) => depth(a) - depth(b));
+    const outDir = {};
+    trainers.forEach((t, i) => { outDir[t.id] = `stage${i + 1}-${v.comp(t).method}`; });
+
+    function datasetOf(t, port) {
+      let n = up(t.id, port), guard = 0;
+      const chain = [];
+      while (n && guard++ < 30) {
+        chain.push(n);
+        const ct = v.comp(n);
+        const ds = (ct.params || []).find(p => p.key === "dataset");
+        if (ds) return { dataset: P(n, "dataset"), via: chain.map(x => v.comp(x).display_name) };
+        const inPort = (ct.ports || []).find(p => p.direction === "in" && ["prompts", "demos", "pref_pairs", "labels", "rollouts"].includes(p.port_type));
+        if (!inPort) return { dataset: null, generated: ct.display_name, via: chain.map(x => v.comp(x).display_name) };
+        n = up(n.id, inPort.name);
+      }
+      return { dataset: null, via: chain.map(x => v.comp(x).display_name) };
+    }
+    function modelOf(t) {
+      let n = up(t.id, "in_model"), guard = 0;
+      let lora = null, qlora = null;
+      while (n && guard++ < 30) {
+        if (n.type_id === "lora_adapter") lora = lora || n;
+        if (n.type_id === "qlora_adapter") qlora = qlora || n;
+        if (n.type_id === "base_model" || n.type_id === "teacher_model") return { id: P(n, "model_id"), lora, qlora };
+        if (outDir[n.id]) return { id: outDir[n.id], fromStage: true, lora, qlora };
+        n = up(n.id, "in_model");
+      }
+      return { id: "MODEL_ID", lora, qlora };
+    }
+    function rewardsOf(t, port) {
+      const r = up(t.id, port); if (!r) return [];
+      if (r.type_id === "reward_combiner" || r.type_id === "reward_normalizer") return v.inEdges(r.id).map(e => v.byId[e.source.node]).filter(Boolean).flatMap(x => x.type_id === "reward_combiner" ? rewardsOf({ id: x.id }, "in_rewards") : [x]);
+      if (r.type_id === "reward_trainer" && outDir[r.id]) return [{ type_id: "__stage_rm", dir: outDir[r.id] }];
+      return [r];
+    }
+    const stages = trainers.map(t => {
+      const ct = v.comp(t), m = ct.method;
+      const args = {};
+      (ct.params || []).forEach(p => { if (p.trl || p.key === "learning_rate") args[p.trl || p.key] = P(t, p.key); });
+      if (m === "ipo") args.loss_type = ["ipo"];
+      if (m === "simpo") {
+        // TRL's simpo_gamma is the absolute margin; the canvas stores the paper's gamma/beta ratio.
+        const beta = Number(P(t, "beta"));
+        Object.assign(args, { loss_type: "simpo", cpo_alpha: 0.0, beta, simpo_gamma: Math.round(beta * Number(P(t, "gamma_ratio")) * 1000) / 1000 });
+      }
+      if (m === "sft") {
+        const tmpl = up(t.id, "in_demos");
+        if (tmpl && tmpl.type_id === "chat_template") { args.assistant_only_loss = !!P(tmpl, "assistant_only_loss"); args.packing = !!P(tmpl, "packing"); }
+      }
+      // add-ons: SFT anchor -> multi-loss DPO, vLLM mode
+      v.inEdges(t.id, "in_addons").forEach(e => {
+        const a = v.byId[e.source.node]; if (!a) return;
+        if (a.type_id === "nll_anchor" && (m === "dpo")) { args.loss_type = [String(P(t, "loss_type")), "sft"]; args.loss_weights = [1.0, Number(P(a, "alpha"))]; }
+        if (a.type_id === "vllm_colocate" && (m === "grpo" || m === "rloo" || m === "online_dpo")) { args.use_vllm = true; args.vllm_mode = P(a, "mode"); if (P(a, "mode") === "colocate") args.vllm_gpu_memory_utilization = P(a, "gpu_memory_utilization"); }
+      });
+      if (m === "dpo" && Array.isArray(args.loss_type) === false) args.loss_type = [String(args.loss_type)];
+      const fw = v.inEdges(t.id, "in_addons").map(e => v.byId[e.source.node]).find(n => n && (cat.frameworks || {})[n.type_id]);
+      return {
+        node_id: t.id, method: m, name: ct.display_name, output_dir: outDir[t.id], framework: fw ? cat.frameworks[fw.type_id].name : "TRL",
+        model: modelOf(t), data: datasetOf(t, DATA_PORT[m]), args,
+        rewards: ["grpo", "rloo", "reinforce_pp", "ppo"].includes(m) ? rewardsOf(t, "in_reward") : (m === "online_dpo" ? rewardsOf(t, "in_judge") : []),
+        has_ref: !!up(t.id, "in_ref"), has_critic: !!up(t.id, "in_critic"),
+      };
+    });
+    const evals = v.nodes.filter(n => ["benchmark_eval", "win_rate_eval", "safety_eval", "human_eval", "final_checker"].includes(n.type_id)).map(n => ({ name: v.comp(n).display_name, params: n.params || {} }));
+    const ablations = v.nodes.filter(n => ["ablation_sweep", "seed_replicates"].includes(n.type_id)).map(n => ({ name: v.comp(n).display_name, params: n.params || {} }));
+    return { name: graph.name || "Untitled", stages, evals, ablations };
+  }
+
+  const py = (x) => {
+    if (typeof x === "boolean") return x ? "True" : "False";
+    if (typeof x === "number") return (x !== 0 && Math.abs(x) < 1e-3) ? x.toExponential() : String(x);
+    if (Array.isArray(x)) return "[" + x.map(py).join(", ") + "]";
+    return JSON.stringify(String(x));
+  };
+
+  function rewardFunctions(stage) {
+    const defs = [], names = [], weights = [];
+    const imports = new Set();
+    stage.rewards.forEach((r, i) => {
+      const w = Number((r.params || {}).weight ?? 1.0);
+      if (r.type_id === "answer_verifier") {
+        const match = (r.params || {}).match || "math-equivalence";
+        if (match === "math-equivalence") { imports.add("from trl.rewards import accuracy_reward  # needs: pip install trl[math_verify]"); names.push("accuracy_reward"); }
+        else {
+          defs.push(`def answer_reward(completions, answer, **kwargs):
+    """1.0 when the text inside <answer>...</answer> equals the dataset's 'answer' column (rule: ${match})."""
+    import re
+    out = []
+    for c, a in zip(completions, answer):
+        text = c[0]["content"] if isinstance(c, list) else c
+        m = re.search(r"<answer>(.*?)</answer>", text, re.S)
+        out.append(1.0 if m and m.group(1).strip() == str(a).strip() else 0.0)
+    return out`); names.push("answer_reward");
+        }
+        weights.push(w);
+      } else if (r.type_id === "format_reward") {
+        const pat = (r.params || {}).pattern || "^<think>.*?</think>\\s*<answer>.*?</answer>$";
+        defs.push(`def format_reward(completions, **kwargs):
+    """1.0 when the completion matches the required shape."""
+    import re
+    pattern = re.compile(${JSON.stringify(pat)}, re.S)
+    texts = [c[0]["content"] if isinstance(c, list) else c for c in completions]
+    return [1.0 if pattern.match(t.strip()) else 0.0 for t in texts]`); names.push("format_reward"); weights.push(w);
+      } else if (r.type_id === "length_penalty") {
+        const tgt = (r.params || {}).target_tokens ?? 512, coef = (r.params || {}).coef ?? 0.05;
+        defs.push(`def length_penalty(completion_ids, **kwargs):
+    """-${coef} per 100 tokens beyond ${tgt}."""
+    return [-${coef} * max(0, len(ids) - ${tgt}) / 100 for ids in completion_ids]`); names.push("length_penalty"); weights.push(1.0);
+      } else if (r.type_id === "unit_test_reward") {
+        defs.push(`def unit_test_reward(completions, tests, **kwargs):
+    """Share of tests passed. TODO: run each completion against its tests in an isolated sandbox
+    (timeout ${(r.params || {}).timeout_s ?? 10}s). Never execute model-written code on the training host."""
+    raise NotImplementedError("connect your sandbox runner here")`); names.push("unit_test_reward"); weights.push(1.0);
+      } else if (r.type_id === "llm_judge_reward") {
+        defs.push(`def judge_reward(prompts, completions, **kwargs):
+    """Score each completion ${((r.params || {}).scale) || "1-10"} with your judge model against the rubric:
+    ${((r.params || {}).rubric) || ""}. TODO: call your judge and parse the number."""
+    raise NotImplementedError("call your judge model here")`); names.push("judge_reward"); weights.push(w);
+      } else if (r.type_id === "reward_model_pretrained") { names.push(py((r.params || {}).model_id || "REWARD_MODEL_ID")); weights.push(1.0); }
+      else if (r.type_id === "__stage_rm") { names.push(py(r.dir)); weights.push(1.0); }
+      else if (r.type_id === "tool_environment") { defs.push("# Agent environment: pass environment_factory=... to GRPOTrainer; see the TRL GRPO docs."); }
+      else if (r.type_id === "process_reward_model") { defs.push("# PRM: TRL 1.20 has no PRM trainer; wrap your PRM as a reward function that returns one score per completion."); }
+    });
+    return { defs, names, weights, imports: [...imports] };
+  }
+
+  function trlScript(recipe) {
+    const lines = [];
+    lines.push(`# ${recipe.name} — generated by RL Post-Training Canvas`);
+    lines.push("# Starting point for TRL (checked against the TRL docs, v1.20.0). Review dataset columns and TODOs before running.");
+    lines.push("# Run each stage with: accelerate launch this_file.py  (or torchrun --nproc_per_node N)");
+    lines.push("from datasets import load_dataset");
+    const imports = new Set();
+    let needPeft = false;
+    recipe.stages.forEach(s => {
+      if (s.framework !== "TRL") return;
+      const mod = { ppo: "trl.experimental.ppo", orpo: "trl.experimental.orpo", online_dpo: "trl.experimental.online_dpo", simpo: "trl.experimental.cpo" }[s.method] || "trl";
+      const c = CLASS[s.method]; if (c) imports.add(`from ${mod} import ${c[0]}, ${c[1]}`);
+      if (s.model.lora || s.model.qlora) needPeft = true;
+    });
+    imports.forEach(i => lines.push(i));
+    if (needPeft) lines.push("from peft import LoraConfig");
+    if (recipe.stages.some(s => s.method === "ppo" || s.method === "kto" || s.method === "orpo" || s.method === "online_dpo" || s.method === "simpo"))
+      lines.push("from transformers import AutoModelForCausalLM, AutoModelForSequenceClassification, AutoTokenizer");
+    const rf = recipe.stages.map(rewardFunctions);
+    [...new Set(rf.flatMap(x => x.imports))].forEach(i => lines.push(i));
+    lines.push("");
+    const seenDefs = new Set();
+    rf.forEach(x => x.defs.forEach(d => { if (!seenDefs.has(d)) { seenDefs.add(d); lines.push(d, ""); } }));
+    recipe.stages.forEach((s, i) => {
+      lines.push(`# ---------------------------------------------------------------- stage ${i + 1}: ${s.name}`);
+      if (s.framework !== "TRL") { lines.push(`# This stage is set to run on ${s.framework}. Use recipe.json with ${s.framework}'s own launcher; no TRL code is generated for it.`, ""); return; }
+      if (!CLASS[s.method]) { lines.push(`# ${s.name} is not a TRL trainer. Use OpenRLHF or veRL with recipe.json.`, ""); return; }
+      const [Cfg, Tr] = CLASS[s.method];
+      const ds = s.data.dataset ? py(s.data.dataset) : '"YOUR_DATASET"';
+      if (!s.data.dataset && s.data.generated) lines.push(`# The data for this stage is produced by '${s.data.generated}' on the canvas. Save it to disk and point load_dataset at it.`);
+      lines.push(`train_dataset_${i + 1} = load_dataset(${ds}, split="train")`);
+      const args = Object.entries(s.args).filter(([k]) => k !== "temperature" || ["grpo", "rloo", "online_dpo", "ppo"].includes(s.method));
+      lines.push(`args_${i + 1} = ${Cfg}(`);
+      lines.push(`    output_dir=${py(s.output_dir)},`);
+      args.forEach(([k, val]) => lines.push(`    ${k}=${py(val)},`));
+      if (rf[i].weights.length > 1 && (s.method === "grpo" || s.method === "rloo")) lines.push(`    reward_weights=${py(rf[i].weights)},`);
+      lines.push(")");
+      let peft = "";
+      if (s.model.lora || s.model.qlora) {
+        const L = s.model.lora || s.model.qlora;
+        const p = L.params || {};
+        lines.push(`peft_${i + 1} = LoraConfig(r=${p.r ?? 16}, lora_alpha=${p.alpha ?? 32}, lora_dropout=${p.dropout ?? 0.05}, target_modules=${py(p.target_modules || "all-linear")}, task_type="CAUSAL_LM")`);
+        if (s.model.qlora) lines.push(`# QLoRA: also load the base in 4-bit (BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type=${py((s.model.qlora.params || {}).quant || "nf4")})) via args.model_init_kwargs.`);
+        peft = `, peft_config=peft_${i + 1}`;
+      }
+      const model = py(s.model.id);
+      const rfuncs = rf[i].names.length === 1 ? rf[i].names[0] : `[${rf[i].names.join(", ")}]`;
+      if (["sft", "reward", "dpo", "ipo"].includes(s.method)) {
+        lines.push(`trainer_${i + 1} = ${Tr}(model=${model}, args=args_${i + 1}, train_dataset=train_dataset_${i + 1}${peft})`);
+      } else if (s.method === "grpo" || s.method === "rloo") {
+        lines.push(`trainer_${i + 1} = ${Tr}(model=${model}, reward_funcs=${rf[i].names.length ? rfuncs : "None  # TODO: add a reward"}, args=args_${i + 1}, train_dataset=train_dataset_${i + 1}${peft})`);
+      } else if (s.method === "online_dpo") {
+        lines.push(`trainer_${i + 1} = ${Tr}(model=${model}, reward_funcs=${rf[i].names.length ? rfuncs : "None  # TODO: add a judge"}, args=args_${i + 1}, train_dataset=train_dataset_${i + 1}${peft})`);
+      } else if (["kto", "orpo", "simpo"].includes(s.method)) {
+        lines.push(`tok_${i + 1} = AutoTokenizer.from_pretrained(${model})`);
+        lines.push(`model_${i + 1} = AutoModelForCausalLM.from_pretrained(${model})`);
+        lines.push(`trainer_${i + 1} = ${Tr}(model=model_${i + 1}, args=args_${i + 1}, processing_class=tok_${i + 1}, train_dataset=train_dataset_${i + 1}${peft})`);
+      } else if (s.method === "ppo") {
+        const rm = rf[i].names[0] || '"REWARD_MODEL_ID"';
+        lines.push(`tok_${i + 1} = AutoTokenizer.from_pretrained(${model})`);
+        lines.push(`policy_${i + 1} = AutoModelForCausalLM.from_pretrained(${model})`);
+        lines.push(`ref_${i + 1} = AutoModelForCausalLM.from_pretrained(${model})`);
+        lines.push(`reward_${i + 1} = AutoModelForSequenceClassification.from_pretrained(${rm}, num_labels=1)`);
+        lines.push(`value_${i + 1} = AutoModelForSequenceClassification.from_pretrained(${rm}, num_labels=1)`);
+        lines.push(`# PPO expects tokenized prompts (input_ids); tokenize train_dataset_${i + 1} first, as in the TRL PPO example.`);
+        lines.push(`trainer_${i + 1} = ${Tr}(args=args_${i + 1}, processing_class=tok_${i + 1}, model=policy_${i + 1}, ref_model=ref_${i + 1}, reward_model=reward_${i + 1}, value_model=value_${i + 1}, train_dataset=train_dataset_${i + 1})`);
+      }
+      lines.push(`trainer_${i + 1}.train()`);
+      lines.push(`trainer_${i + 1}.save_model(${py(s.output_dir)})`, "");
+    });
+    if (recipe.evals.length) lines.push("# Evaluation planned on the canvas: " + recipe.evals.map(e => e.name).join(", ") + ". Run it on held-out prompts after the last stage.");
+    if (recipe.ablations.length) lines.push("# Ablations planned: " + recipe.ablations.map(a => `${a.name} ${JSON.stringify(a.params)}`).join("; "));
+    return lines.join("\n") + "\n";
+  }
+
+  return { build, trlScript };
+});

@@ -1,0 +1,47 @@
+[
+ {
+  "id": "data",
+  "label": "Data",
+  "hint": "Prompts, demonstrations or feedback to learn from."
+ },
+ {
+  "id": "base",
+  "label": "Models",
+  "hint": "Starting policy and any frozen helpers."
+ },
+ {
+  "id": "reward",
+  "label": "Reward signal",
+  "hint": "Verifier, judge, reward model, or preference labels."
+ },
+ {
+  "id": "optimize",
+  "label": "Trainer",
+  "hint": "The algorithm that updates the policy."
+ },
+ {
+  "id": "rollout",
+  "label": "Rollouts",
+  "hint": "Generation from the policy (inside online trainers or explicit)."
+ },
+ {
+  "id": "eval",
+  "label": "Evaluation",
+  "hint": "Held-out measurement with a checker the policy never trained against."
+ },
+ {
+  "id": "ablation",
+  "label": "Ablation",
+  "hint": "Sweeps and seeds that show which part helped."
+ },
+ {
+  "id": "infra",
+  "label": "Framework & compute",
+  "hint": "Which library and hardware run it."
+ },
+ {
+  "id": "deploy",
+  "label": "Deploy",
+  "hint": "Merge, register, serve."
+ }
+]
