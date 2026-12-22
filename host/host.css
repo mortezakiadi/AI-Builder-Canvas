@@ -111,3 +111,14 @@ pre.log { max-height: 46vh; white-space: pre-wrap; }
 .box-item img { width: 22px; height: 22px; margin-top: 2px; }
 .role { font-size: 11px; font-weight: 700; } .role.trainable { color: #fb923c; } .role.frozen { color: #a78bfa; } .role.synced { color: #22d3ee; }
 .role.noweights { color: #94a3b8; } .role.state { color: #facc15; } .role.service { color: #e879f9; }
+.tabs.wrap { flex-wrap: wrap; }
+.infra-wrap { display: flex; gap: 16px; align-items: flex-start; overflow-x: auto; }
+.infra-svg { flex: 0 0 auto; }
+.infra-svg .ib-h { fill: #cbd5e1; font-size: 11px; font-weight: 700; }
+.infra-svg .ib-t { fill: #f1f5f9; font-size: 12px; font-weight: 700; }
+.infra-svg .ib-s { fill: #94a3b8; font-size: 10px; }
+.infra-svg .ib-i { fill: #cbd5e1; font-size: 10.5px; }
+.infra-legend { font-size: 11.5px; line-height: 1.5; color: var(--text2); min-width: 260px; }
+.infra-legend b { color: var(--text); display: block; margin-bottom: 4px; }
+.ib-k { display: inline-block; width: 18px; height: 0; border-top: 2px solid #94a3b8; margin-right: 6px; vertical-align: middle; }
+.ib-k.sync { border-top: 2px dashed #22d3ee; } .ib-k.metric { border-top: 2px dotted #4ade80; }

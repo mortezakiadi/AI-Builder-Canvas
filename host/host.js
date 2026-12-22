@@ -50,6 +50,7 @@
         try { localStorage.setItem(AUTOSAVE, JSON.stringify(graph)); } catch (err) {}
         updateCoverage();
         if (m.type === "graph" && m.reason === "export") openExport();
+        if (m.type === "graph" && m.reason === "infra") openInfra();
         break;
       case "loaded": updateCoverage(); break;
       case "request_suggest": graph = m.graph; send("suggestions", RLAssistant.suggestNext(graph, cat)); break;
@@ -492,6 +493,121 @@
     $("modal-body").querySelectorAll("[data-t]").forEach(b => b.onclick = () => apply(b.dataset.t));
   };
 
+
+  // ------------------------------------------------------------ infrastructure view (EKS)
+  const KIND_TXT = { job: "Kubernetes Job", indexedjob: "Indexed Job", rayjob: "KubeRay RayJob", deployment: "Deployment", storage: "S3", external: "outside the cluster" };
+  function infraSvg(m) {
+    const W = 1040, BW = 250, ext = m.nodes.filter(n => n.group === "external" || n.group === "aws");
+    const fams = [...new Set(m.nodes.filter(n => n.group === "gpu").map(n => n.family || (m.pools[0] || {}).family || "g6e"))];
+    const cpu = m.nodes.filter(n => n.group === "cpu");
+    const pos = {}; let svg = "";
+    const box = (n, x, y) => {
+      const lines = (n.inside || []);
+      const h = 46 + (lines.length ? 10 + lines.length * 15 : 0);
+      pos[n.id] = { x, y, w: BW, h };
+      const col = { job: "#34d399", indexedjob: "#34d399", rayjob: "#f472b6", deployment: "#38bdf8", storage: "#FF9900", external: "#94a3b8" }[n.kind] || "#94a3b8";
+      svg += `<g><rect x="${x}" y="${y}" width="${BW}" height="${h}" rx="9" fill="#141c2e" stroke="${col}" stroke-width="1.5"/>
+        <text x="${x + 12}" y="${y + 19}" class="ib-t">${esc(n.label)}</text><text x="${x + 12}" y="${y + 35}" class="ib-s">${esc(n.sub || "")}</text>
+        ${lines.map((l, i) => `<text x="${x + 20}" y="${y + 56 + i * 15}" class="ib-i">• ${esc(l)}</text>`).join("")}</g>`;
+      return h;
+    };
+    // left: outside the cluster
+    let y = 50;
+    svg += `<text x="20" y="32" class="ib-h">Outside the cluster</text>`;
+    ext.forEach(n => { y += box(n, 20, y) + 18; });
+    // cluster frame
+    const cx = 330; let cy = 50;
+    const frameTop = 20;
+    fams.forEach(f => {
+      const ws = m.nodes.filter(n => n.group === "gpu" && (n.family || fams[0]) === f);
+      const top = cy; cy += 28;
+      ws.forEach(n => { cy += box(n, cx + 20, cy) + 16; });
+      svg = `<rect x="${cx}" y="${top}" width="${BW + 40}" height="${cy - top}" rx="12" fill="rgba(52,211,153,.05)" stroke="#34d399" stroke-dasharray="5 4"/>
+        <text x="${cx + 14}" y="${top + 18}" class="ib-h">GPU node pool “gpu-${esc(f)}” (Karpenter)</text>` + svg;
+      cy += 22;
+    });
+    if (cpu.length) {
+      const top = cy; cy += 28;
+      cpu.forEach(n => { cy += box(n, cx + 20, cy) + 16; });
+      svg = `<rect x="${cx}" y="${top}" width="${BW + 40}" height="${cy - top}" rx="12" fill="rgba(56,189,248,.05)" stroke="#38bdf8" stroke-dasharray="5 4"/>
+        <text x="${cx + 14}" y="${top + 18}" class="ib-h">CPU node pool “cpu”</text>` + svg;
+      cy += 10;
+    }
+    svg = `<rect x="${cx - 14}" y="${frameTop}" width="${BW + 68}" height="${Math.max(cy, y) - frameTop + 4}" rx="16" fill="none" stroke="#FF9900" stroke-width="1.5"/>
+      <text x="${cx}" y="${frameTop - 6}" class="ib-h" fill="#FF9900">Amazon EKS cluster · namespace rl-canvas</text>` + svg;
+    // right: the relationships, as a numbered list column (keeps the drawing readable)
+    const H = Math.max(cy, y) + 30;
+    // lines: from the side facing the target, right angles
+    let lines = "", k = 0;
+    const seen = new Set();
+    m.links.forEach(l => {
+      const a = pos[l.from], b = pos[l.to]; if (!a || !b) return;
+      const key = l.from + ">" + l.to + l.kind; if (seen.has(key)) return; seen.add(key); k++;
+      const color = { data: "#94a3b8", sync: "#22d3ee", metric: "#4ade80" }[l.kind] || "#94a3b8";
+      const dash = l.kind === "sync" ? "6 4" : (l.kind === "metric" ? "2 3" : "");
+      let d;
+      if (Math.abs(a.x - b.x) < 5) { // same column: go round on the right
+        const x = a.x + a.w + 14 + (k % 5) * 6, y1 = a.y + a.h / 2, y2 = b.y + b.h / 2;
+        d = `M${a.x + a.w},${y1} H${x} V${y2} H${b.x + b.w}`;
+      } else {
+        const L = a.x < b.x, x1 = L ? a.x + a.w : a.x, x2 = L ? b.x : b.x + b.w, y1 = a.y + 18 + (k % 3) * 8, y2 = b.y + 18 + (k % 3) * 8;
+        const mx = (x1 + x2) / 2 + (k % 4) * 6 - 9;
+        d = `M${x1},${y1} H${mx} V${y2} H${x2}`;
+      }
+      lines += `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.4" ${dash ? `stroke-dasharray="${dash}"` : ""} marker-end="url(#ia)"><title>${esc(l.label)}</title></path>`;
+    });
+    const legend = m.links.filter((l, i, arr) => arr.findIndex(x => x.from === l.from && x.to === l.to && x.kind === l.kind) === i)
+      .map(l => `<div><span class="ib-k ${l.kind}"></span>${esc((m.nodes.find(n => n.id === l.from) || {}).label)} → ${esc((m.nodes.find(n => n.id === l.to) || {}).label)}: ${esc(l.label)}</div>`).join("");
+    return `<div class="infra-wrap"><svg class="infra-svg" viewBox="0 0 ${Math.max(W - 360, cx + BW + 110)} ${H}" width="${Math.max(W - 360, cx + BW + 110)}" height="${H}">
+      <defs><marker id="ia" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker></defs>
+      ${lines}${svg}</svg><div class="infra-legend"><b>What flows where</b>${legend}</div></div>`;
+  }
+  function openInfra() {
+    graph.name = $("design-name").value;
+    let m;
+    try { m = RLInfra.build(graph, cat); } catch (e) { alert("Could not build the infrastructure view: " + e.message); return; }
+    const names = Object.keys(m.files);
+    let tab = "diagram";
+    const render = () => {
+      const tabs = ["diagram", ...names];
+      modal("Infrastructure: Kubernetes on Amazon EKS", `
+        <p class="lead">How this pipeline would run on an EKS cluster. Each training stage is one GPU workload that reads and writes S3; GPU nodes come and go with Karpenter. The manifests are a starting point: review them before applying.</p>
+        ${m.warnings.length ? `<p class="warnline">${m.warnings.map(esc).join("<br>")}</p>` : ""}
+        <div class="tabs wrap">${tabs.map(t => `<button class="${t === tab ? "on" : ""}" data-tab="${esc(t)}">${t === "diagram" ? "Diagram" : esc(t.replace(/^k8s\//, ""))}</button>`).join("")}</div>
+        ${tab === "diagram" ? infraSvg(m) : `<pre class="code">${esc(m.files[tab])}</pre>`}
+        <div class="sc-actions"><button class="primary" id="inf-zip">Download all (zip)</button>${tab !== "diagram" ? `<button id="inf-one">Download ${esc(tab.replace(/^k8s\//, ""))}</button><button id="inf-copy">Copy</button>` : ""}</div>`, true);
+      $("modal-body").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+      $("inf-zip").onclick = () => {
+        const recipe = RLRecipe.build(graph, cat);
+        const all = { ...m.files, "train_trl.py": RLRecipe.trlScript(recipe), "recipe.json": JSON.stringify(recipe, null, 2) };
+        const blob = makeZip(all);
+        const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = (graph.name || "pipeline").replace(/[^\w.-]+/g, "-") + "-eks.zip"; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      };
+      const one = $("inf-one"); if (one) one.onclick = () => download(tab.split("/").pop(), m.files[tab], "text/plain");
+      const cp = $("inf-copy"); if (cp) cp.onclick = () => navigator.clipboard.writeText(m.files[tab]).then(() => banner("Copied.", 1500));
+    };
+    render();
+  }
+  // Minimal zip writer (stored, no compression) so "Download all" needs no library.
+  function makeZip(files) {
+    const enc = new TextEncoder(), crcT = [];
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; crcT[n] = c >>> 0; }
+    const crc = (b) => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+    const parts = [], central = []; let off = 0;
+    const u16 = (v) => [v & 255, (v >>> 8) & 255], u32 = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+    Object.entries(files).forEach(([name, text]) => {
+      const nb = enc.encode(name), db = enc.encode(text), c = crc(db);
+      const local = new Uint8Array([...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(db.length), ...u32(db.length), ...u16(nb.length), ...u16(0)]);
+      parts.push(local, nb, db);
+      central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(db.length), ...u32(db.length), ...u16(nb.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nb);
+      off += local.length + nb.length + db.length;
+    });
+    const cs = central.reduce((a, b) => a + b.length, 0);
+    const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(Object.keys(files).length), ...u16(Object.keys(files).length), ...u32(cs), ...u32(off), ...u16(0)]);
+    return new Blob([...parts, ...central, end], { type: "application/zip" });
+  }
+
   // ------------------------------------------------------------ welcome / help
   function showWelcome() {
     modal("Welcome to the RL Post-Training Canvas", `<div class="detail">
@@ -511,6 +627,7 @@
       <li><b>Hyperparameters:</b> select a part. Each field says whether its default is the TRL default or a typical starting point, and warns outside the usual range.</li>
       <li><b>Learn:</b> the Learn button on a palette item opens its lesson: how it works, the math, pitfalls, papers.</li>
       <li><b>Saving:</b> the design autosaves in this browser. Save names it; Open lists saved designs and imports files.</li>
+      <li><b>Infrastructure:</b> shows how the pipeline would run on Kubernetes (Amazon EKS): one GPU workload per training stage, S3 storage, Karpenter node pools, a vLLM server when the trainer box uses server mode, and the evaluation and serving workloads. Download the starter manifests as a zip.</li>
       <li><b>Export recipe:</b> a TRL starting script, a framework-neutral recipe, and the design file.</li>
       <li><b>Delete:</b> click a part or a line to select it, then press Delete or Backspace, or use the red Delete button at the top of the Properties panel. Shift + drag selects several parts. To delete a whole pipeline box, click its title tab (or "Select its box" on any part inside) and press Delete: the box goes with all its parts and lines. Undo brings it back.</li>
       <li><b>Move and zoom:</b> drag empty space or scroll to move around; pinch, or hold Ctrl/⌘ and scroll, to zoom; Fit shows everything.</li>
@@ -526,6 +643,7 @@
   $("btn-save").onclick = saveDesign;
   $("btn-export").onclick = () => { send("request_graph", "export"); };
   $("btn-run").onclick = openRun;
+  $("btn-infra").onclick = () => { send("request_graph", "infra"); };
   $("btn-help").onclick = showHelp;
   $("btn-fix").onclick = () => send("missing", RLAssistant.analyzeMissing(graph, cat));
   $("design-name").onchange = () => { graph.name = $("design-name").value; try { localStorage.setItem(AUTOSAVE, JSON.stringify(graph)); } catch (e) {} };

@@ -179,6 +179,8 @@ const HELPERS = `
 #   RLC_TRAIN_ROWS=N   use only the first N training rows
 #   RLC_MODEL=id       replace every starting model (for a small trial model)
 #   RLC_METRICS_FILE   where the metrics the canvas draws are appended (JSON lines)
+#   RLC_STAGE=N        run only stage N (one Kubernetes Job per stage); unset runs every stage
+#   RLC_VLLM_SERVER    URL of a separate vLLM server; switches generation to vllm_mode="server"
 import json, os, time
 from transformers import TrainerCallback
 
@@ -187,6 +189,14 @@ RLC_MAX_STEPS = int(os.environ.get("RLC_MAX_STEPS", "0"))
 RLC_TRAIN_ROWS = int(os.environ.get("RLC_TRAIN_ROWS", "0"))
 RLC_MODEL = os.environ.get("RLC_MODEL", "")
 RLC_METRICS = os.environ.get("RLC_METRICS_FILE", "metrics.jsonl")
+
+
+RLC_STAGE = os.environ.get("RLC_STAGE", "")
+RLC_VLLM_SERVER = os.environ.get("RLC_VLLM_SERVER", "")
+
+
+def rlc_stage(n):
+    return not RLC_STAGE or RLC_STAGE == str(n)
 
 
 def rlc_model(model_id):
@@ -198,6 +208,9 @@ def rlc_data(ds):
 
 
 def rlc_args(config_class, **kw):
+    if RLC_VLLM_SERVER and kw.get("use_vllm"):
+        kw.update(vllm_mode="server", vllm_server_base_url=RLC_VLLM_SERVER)
+        kw.pop("vllm_gpu_memory_utilization", None)
     if RLC_MAX_STEPS:
         kw["max_steps"] = RLC_MAX_STEPS
     kw.setdefault("logging_steps", 1 if RLC_MAX_STEPS else 10)
@@ -259,6 +272,7 @@ class CanvasMetrics(TrainerCallback):
     rf.forEach(x => x.defs.forEach(d => { if (!seenDefs.has(d)) { seenDefs.add(d); lines.push(d, ""); } }));
     recipe.stages.forEach((s, i) => {
       lines.push(`# ---------------------------------------------------------------- stage ${i + 1}: ${s.name}`);
+      const stageStart = lines.length;
       if (s.framework !== "TRL") { lines.push(`# This stage is set to run on ${s.framework}. Use recipe.json with ${s.framework}'s own launcher; no TRL code is generated for it.`, ""); return; }
       if (!CLASS[s.method]) { lines.push(`# ${s.name} is not a TRL trainer. Use OpenRLHF or veRL with recipe.json.`, ""); return; }
       const [Cfg, Tr] = CLASS[s.method];
@@ -307,7 +321,10 @@ class CanvasMetrics(TrainerCallback):
         lines.push(`trainer_${i + 1} = ${Tr}(args=args_${i + 1}, processing_class=tok_${i + 1}, model=policy_${i + 1}, ref_model=ref_${i + 1}, reward_model=reward_${i + 1}, value_model=value_${i + 1}, train_dataset=train_dataset_${i + 1}${cb})`);
       }
       lines.push(`trainer_${i + 1}.train()`);
-      lines.push(`trainer_${i + 1}.save_model(${py(s.output_dir)})`, "");
+      lines.push(`trainer_${i + 1}.save_model(${py(s.output_dir)})`);
+      // Indent the stage under "if rlc_stage(N):" so one pod can run one stage.
+      const body = lines.splice(stageStart).map(l => l ? "    " + l : l);
+      lines.push(`if rlc_stage(${i + 1}):`, ...body, "");
     });
     if (recipe.evals.length) lines.push("# Evaluation planned on the canvas: " + recipe.evals.map(e => e.name).join(", ") + ". Run it on held-out prompts after the last stage.");
     if (recipe.ablations.length) lines.push("# Ablations planned: " + recipe.ablations.map(a => `${a.name} ${JSON.stringify(a.params)}`).join("; "));
