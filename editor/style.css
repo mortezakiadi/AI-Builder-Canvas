@@ -338,3 +338,4 @@ html, body { margin: 0; height: 100%; background: var(--bg-primary); color: var(
 .box-role.noweights { fill: #94a3b8; } .box-role.state { fill: #facc15; } .box-role.service { fill: #e879f9; }
 .slot-role.noweights { color: #94a3b8; } .slot-role.state { color: #facc15; } .slot-role.service { color: #e879f9; }
 .box-link.flow { stroke: #64748b; } .box-link.skip { stroke: #34d399; stroke-dasharray: 3 2; }
+.edge-end { fill: #FF9900; stroke: #0b1220; stroke-width: 2; cursor: grab; }

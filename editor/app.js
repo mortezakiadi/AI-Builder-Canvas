@@ -742,13 +742,15 @@
     design.edges.forEach(e => {
       const s = nodeById(e.source.node), t = nodeById(e.target.node);
       if (!s || !t) return;
+      autoSides(e, s, t);
+      routePath.tBox = { x: t.x, y: t.y, w: NODE_W, h: nodeH(t) };
       const a = portPos(s, e.source.port, e.source.side), b = portPos(t, e.target.port, e.target.side);
       const style = e.style || FLOW_STYLE[e.flow_type || "data"];
       const sel = selectedEdge === e.id;
       const backward = isBackwardEdge(e);
       const wps = edgeWaypoints(e);
       const path = document.createElementNS(svg.namespaceURI, "path");
-      const looping = !wps.length && a.side === "right" && b.side === "left" && b.x < a.x - 20;
+      const looping = !wps.length && a.side === "right" && b.side === "left" && b.x < a.x - 20 && Math.abs(b.y - a.y) < NODE_H * 1.2;
       const d = wps.length ? routePath(a, b, style.shape, wps)
         : (looping || (backward && a.side === "right")) ? loopPath(a, b, s, t, lane++)
         : (backward && style.shape === "curved") ? sideBow(a, b, lane++)
@@ -789,6 +791,15 @@
           gt.textContent = "Drag to add a bend point here"; gc.appendChild(gt);
           edgesLayer.appendChild(gc);
         }
+        // Round ends: drag one to another side of its part.
+        [["source", a], ["target", b]].forEach(([end, p]) => {
+          const hc = document.createElementNS(svg.namespaceURI, "circle");
+          hc.setAttribute("cx", p.x); hc.setAttribute("cy", p.y); hc.setAttribute("r", 7);
+          hc.setAttribute("class", "edge-end"); hc.dataset.role = "edge-end"; hc.dataset.edge = e.id; hc.dataset.end = end;
+          const tt = document.createElementNS(svg.namespaceURI, "title");
+          tt.textContent = "Drag to another side of this part"; hc.appendChild(tt);
+          edgesLayer.appendChild(hc);
+        });
         // Solid dots for existing bends — drag to move, double-click to remove.
         wps.forEach((wp, idx) => {
           const hc = document.createElementNS(svg.namespaceURI, "circle");
@@ -805,6 +816,23 @@
   // Normalized break points for an edge: an ordered list of {x,y} the line
   // passes through (source → …points… → target). Migrates the legacy single
   // `waypoint` field to the `waypoints` array.
+  // Pick the sides that face each other, unless the user chose a side or bent the line.
+  function autoSides(e, s, t) {
+    if (e.user_routed) return;
+    const sh = nodeH(s), th = nodeH(t);
+    const dx = (t.x + NODE_W / 2) - (s.x + NODE_W / 2);
+    const dy = (t.y + Math.min(th, NODE_H) / 2) - (s.y + Math.min(sh, NODE_H) / 2);
+    let so, ti;
+    if (dx > NODE_W * 0.7) { so = "right"; ti = "left"; }
+    else if (Math.abs(dy) > NODE_H * 1.2) { if (dy > 0) { so = "bottom"; ti = "top"; } else { so = "top"; ti = "bottom"; } }
+    else if (dx < -NODE_W * 0.7) { so = "right"; ti = "left"; }  // a loop back: drawn round underneath
+    else { so = dy >= 0 ? "bottom" : "top"; ti = dy >= 0 ? "top" : "bottom"; }
+    // An open box hangs under the part, so its bottom is not a free side.
+    if (so === "bottom" && s.container && s.container.expanded) so = "right";
+    if (ti === "bottom" && t.container && t.container.expanded) ti = "left";
+    if (!e.source.side_user) e.source.side = so;
+    if (!e.target.side_user) e.target.side = ti;
+  }
   function edgeWaypoints(e) {
     if (Array.isArray(e.waypoints)) return e.waypoints;
     if (e.waypoint) return [e.waypoint];
@@ -816,6 +844,33 @@
     if (!Array.isArray(e.waypoints)) e.waypoints = e.waypoint ? [e.waypoint] : [];
     if ("waypoint" in e) delete e.waypoint;
     return e.waypoints;
+  }
+  // Right-angle path that leaves a through its side and enters b through its side,
+  // with a short straight stub at each end so arrows always point into the part.
+  function orthoPath(a, b, sa, sb, sBox, tBox) {
+    const D = { right: [1, 0], left: [-1, 0], top: [0, -1], bottom: [0, 1] };
+    const [ax, ay] = D[sa] || D.right, [bx, by] = D[sb] || D.left, S = 18;
+    const p1 = { x: a.x + ax * S, y: a.y + ay * S }, p2 = { x: b.x + bx * S, y: b.y + by * S };
+    const pts = [a, p1];
+    const horizA = ax !== 0, horizB = bx !== 0;
+    if (horizA && horizB) { const mx = (ax > 0) === (p2.x >= p1.x) ? (p1.x + p2.x) / 2 : (ax > 0 ? Math.max(p1.x, p2.x) : Math.min(p1.x, p2.x)); pts.push({ x: mx, y: p1.y }, { x: mx, y: p2.y }); }
+    else if (!horizA && !horizB) { const my = (ay > 0) === (p2.y >= p1.y) ? (p1.y + p2.y) / 2 : (ay > 0 ? Math.max(p1.y, p2.y) : Math.min(p1.y, p2.y)); pts.push({ x: p1.x, y: my }, { x: p2.x, y: my }); }
+    else if (horizA) {
+      // Leave sideways, enter from top or bottom. If the last leg would run back
+      // against the entry direction, go round the target part first.
+      if (tBox && Math.sign(p2.y - p1.y) === by && p2.y !== p1.y) {
+        const xc = ax > 0 ? Math.max(p1.x, tBox.x + tBox.w + 18) : Math.min(p1.x, tBox.x - 18);
+        pts.push({ x: xc, y: p1.y }, { x: xc, y: p2.y });
+      } else pts.push({ x: p2.x, y: p1.y });
+    } else {
+      // Leave up or down, enter from the left or right.
+      if (tBox && Math.sign(p2.x - p1.x) === bx && p2.x !== p1.x) {
+        const yc = ay < 0 ? Math.min(p1.y, tBox.y - 18) : Math.max(p1.y, tBox.y + tBox.h + 18);
+        pts.push({ x: p1.x, y: yc }, { x: p2.x, y: yc });
+      } else pts.push({ x: p1.x, y: p2.y });
+    }
+    pts.push(p2, b);
+    return "M" + pts.map(p => `${Math.round(p.x)},${Math.round(p.y)}`).join(" L");
   }
   function routePath(a, b, shape, waypoints, srcSide) {
     const wps = Array.isArray(waypoints) ? waypoints : (waypoints ? [waypoints] : []);
@@ -830,13 +885,7 @@
       const dx = Math.abs(b.x - a.x) + 40;
       return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`;
     }
-    // Orthogonal: exit vertically if the source port is on top/bottom, else horizontally.
-    if (srcSide === "top" || srcSide === "bottom") {
-      const midY = (a.y + b.y) / 2;
-      return `M${a.x},${a.y} V${midY} H${b.x} V${b.y}`;
-    }
-    const midX = (a.x + b.x) / 2;
-    return `M${a.x},${a.y} H${midX} V${b.y} H${b.x}`;
+    return orthoPath(a, b, srcSide, b.side, null, routePath.tBox);
   }
   // A polyline through `points` with each interior corner rounded by radius r
   // (clamped to half the shorter adjacent segment). Straight runs stay straight.
@@ -941,6 +990,7 @@
     edgesLayer.addEventListener("mousedown", (e) => {
       const role = e.target.dataset && e.target.dataset.role;
       if (role === "edge-handle") { startEdgeHandleDrag(e.target.dataset.edge, Number(e.target.dataset.wpindex), e); return; }
+      if (role === "edge-end") { startEdgeEndDrag(e.target.dataset.edge, e.target.dataset.end, e); return; }
       if (role === "edge-add") { startEdgeHandleDragInsert(e.target.dataset.edge, Number(e.target.dataset.seg), e); return; }
       const id = e.target.dataset && e.target.dataset.edge; if (id) selectEdge(id);
     });
@@ -1309,6 +1359,20 @@
   }
 
   // ---- drag a connection's break point to reshape the line yourself ----
+  function nearestSide(n, w) {
+    const h = NODE_H, cands = { left: [n.x, n.y + h / 2], right: [n.x + NODE_W, n.y + h / 2], top: [n.x + NODE_W / 2, n.y], bottom: [n.x + NODE_W / 2, n.y + h] };
+    let best = "right", bd = Infinity;
+    Object.entries(cands).forEach(([k, [x, y]]) => { const d = Math.hypot(w.x - x, w.y - y); if (d < bd) { bd = d; best = k; } });
+    return best;
+  }
+  function startEdgeEndDrag(edgeId, end, ev0) {
+    const e = design.edges.find(x => x.id === edgeId); if (!e || readonly) return;
+    const n = nodeById(e[end].node); if (!n) return;
+    ev0.stopPropagation(); ev0.preventDefault();
+    const mv = (ev) => { const side = nearestSide(n, screenToWorld(ev.clientX, ev.clientY)); if (side !== e[end].side) { e[end].side = side; e[end].side_user = true; delete e.waypoints; render(); } };
+    const up = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); renderProps(); emitChange(); };
+    window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+  }
   function startEdgeHandleDrag(edgeId, idx, e) {
     const edge = design.edges.find(x => x.id === edgeId); if (!edge || readonly) return;
     selectEdge(edgeId);
@@ -1782,8 +1846,16 @@
     body.appendChild(fieldSelect("Line pattern", ["solid", "dashed", "dotted"], e.style.pattern, v => { e.style.pattern = v; e.user_styled = true; render(); emitChange(); }));
     body.appendChild(fieldSelect("Path shape", ["orthogonal", "curved"], e.style.shape, v => { e.style.shape = v; e.user_styled = true; render(); emitChange(); }));
     // Re-anchor either end to a different side (outputs: right/bottom, inputs: left/top).
-    body.appendChild(fieldSelect("Start side (output)", ["right", "bottom"], (e.source.side || "right"), v => { e.source.side = v; render(); emitChange(); }));
-    body.appendChild(fieldSelect("End side (input)", ["left", "top"], (e.target.side || "left"), v => { e.target.side = v; render(); emitChange(); }));
+    const SIDES = ["automatic", "right", "left", "top", "bottom"];
+    body.appendChild(fieldSelect("Start side (leaves the part from)", SIDES, e.source.side_user ? e.source.side : "automatic", v => {
+      if (v === "automatic") { delete e.source.side_user; } else { e.source.side = v; e.source.side_user = true; }
+      render(); emitChange(); }));
+    body.appendChild(fieldSelect("End side (enters the part from)", SIDES, e.target.side_user ? e.target.side : "automatic", v => {
+      if (v === "automatic") { delete e.target.side_user; } else { e.target.side = v; e.target.side_user = true; }
+      render(); emitChange(); }));
+    const sideTip = document.createElement("p"); sideTip.className = "muted"; sideTip.style = "font-size:11px";
+    sideTip.textContent = "Or drag the round end of the selected line to another side of its part.";
+    body.appendChild(sideTip);
     body.appendChild(fieldNumber("Weight", e.style.weight || 2, (v, errEl) => { if (!(v >= 1 && v <= 8)) { errEl.textContent = "1–8"; return false; } e.style.weight = v; render(); emitChange(); return true; }));
     body.appendChild(fieldColor("Color", e.style.color || "#94a3b8", v => { e.style.color = v; render(); emitChange(); }));
     body.appendChild(fieldText("Label", e.label || "", (v, errEl) => { if (v.length > LABEL_MAX) { errEl.textContent = "Too long"; return false; } e.label = v; render(); emitChange(); return true; }));
@@ -1988,8 +2060,7 @@
     ids.forEach(id => { const n = nodeById(id); if (before[id] !== n.x + "," + n.y) moved.add(id); });
     // Sides that face the flow. Loops and add-ons get their own routing at draw time.
     edges.forEach(e => {
-      if (isAddonEdge(e) && satOf[e.source.node]) { e.source.side = "top"; e.target.side = "bottom"; }
-      else if (!e.user_routed) { e.source.side = "right"; e.target.side = "left"; }
+      // Sides are picked automatically at draw time; user-chosen sides are kept.
       if (!e.user_routed || moved.has(e.source.node) || moved.has(e.target.node)) { delete e.waypoints; delete e.waypoint; delete e.user_routed; }
     });
     const bottom = Math.max(...ids.map(id => { const n = nodeById(id); return n.y + nodeH(n); }));
@@ -2221,7 +2292,7 @@
     const hits = (yy) => others.some(o => Math.abs(o.x - x) < NODE_W + 10 && yy < o.y + nodeH(o) + 12 && yy + nodeH(n) + 12 > o.y);
     let guard = 0; while (hits(y) && guard++ < 60) y += NODE_H + ROW_GAP / 2;
     n.x = Math.round(x); n.y = Math.round(y);
-    design.edges.forEach(e => { if ((e.source.node === n.id || e.target.node === n.id) && !e.user_routed && e.target.port !== "in_addons") { e.source.side = "right"; e.target.side = "left"; } });
+
   }
   function nextFreeColumnX() {
     if (!design.nodes.length) return 80;
