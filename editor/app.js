@@ -103,6 +103,11 @@
     else if (m.command === "guide") renderGuide(m.payload);
     else if (m.command === "explain") renderExplain(m.payload);
     else if (m.command === "run_results") { runResults = m.payload || {}; render(); renderProps(); }
+    else if (m.command === "add_part") {
+      const n = createNode(m.payload, nextFreeColumnX(), 80);
+      if (n) { placeNear(n); render(); emitChange(); focusNode(n.id); setTimeout(() => showLinkOptions(n.id), 0); }
+    }
+    else if (m.command === "locate") { const ct = comp(m.payload); if (ct) locatePaletteItem(ct.id, ct.display_name); }
     else if (m.command === "close_guide") { clearTimeout(guideTimer); guide = null; const gp = $("guide-panel"); if (gp) gp.hidden = true; }
     else if (m.command === "drop_pattern") { const r = svg.getBoundingClientRect(); const w = screenToWorld(r.left + (design.nodes.length ? 80 : 340), r.top + 70); dropComposite(m.payload, Math.max(w.x, nextFreeColumnX()), w.y); render(); emitChange(); setTimeout(fitView, 50); }
     else if (m.command === "focus") focusNode(m.payload);
@@ -154,6 +159,7 @@
     const patterns = [], generalComps = [];
     Object.entries(catalog.composites).forEach(([id, sp]) => {
       const item = { id, display_name: sp.display_name, category: sp.scenario ? "Patterns · one-drop pipelines" : "Composites", __composite: true, scenario: sp.scenario, size: (sp.nodes || []).length };
+      if (sp.concept) return;  // concept builds are reached from the Ask box, not the palette
       (sp.scenario ? patterns : generalComps).push(item);
     });
     if (patterns.length) byCat["Patterns · one-drop pipelines"] = patterns;

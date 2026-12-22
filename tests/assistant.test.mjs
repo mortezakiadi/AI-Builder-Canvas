@@ -275,18 +275,32 @@ test("the infrastructure view turns trainer settings into the right Kubernetes w
   const I = require("../host/infra.js");
   const graph = fromPattern("pattern_grpo_rlvr");
   let m = I.build(graph, cat);
-  assert.ok(m.files["k8s/11b-stage1-grpo.yaml"].includes("kind: Job"));
+  assert.ok(m.files["k8s/11-stage1-2-train-grpo.yaml"].includes("kind: Job"));
   assert.ok(!Object.keys(m.files).some(f => f.includes("vllm")), "colocated vLLM needs no server");
   const t = graph.nodes.find(n => n.type_id === "grpo_trainer");
   t.container.params.rollout.vllm_mode = "server";
   m = I.build(graph, cat);
-  assert.ok(m.files["k8s/11a-vllm-1.yaml"].includes("VLLM_SERVER_DEV_MODE"));
-  assert.match(m.files["k8s/11b-stage1-grpo.yaml"], /RLC_VLLM_SERVER[\s\S]*http:\/\/vllm-1:8000/);
+  assert.ok(m.files["k8s/11-stage1-1-vllm-server.yaml"].includes("VLLM_SERVER_DEV_MODE"));
+  assert.match(m.files["k8s/11-stage1-2-train-grpo.yaml"], /RLC_VLLM_SERVER[\s\S]*http:\/\/vllm-1:8000/);
   const gpu = graph.nodes.find(n => n.type_id === "gpu_pool"); gpu.params.count = 16; gpu.params.gpu = "H100 80GB";
   m = I.build(graph, cat);
-  assert.match(m.files["k8s/11b-stage1-grpo.yaml"], /completionMode: Indexed[\s\S]*completions: 2/);
-  assert.match(m.files["k8s/02-nodepools.yaml"], /values: \["p5"\]/);
+  assert.match(m.files["k8s/11-stage1-2-train-grpo.yaml"], /completionMode: Indexed[\s\S]*completions: 2/);
+  assert.match(m.files["k8s/03-node-pools.yaml"], /values: \["p5"\]/);
   const fw = graph.nodes.find(n => n.type_id === "fw_trl"); fw.type_id = "fw_verl";
-  assert.match(I.build(graph, cat).files["k8s/11b-stage1-grpo.yaml"], /kind: RayJob/);
+  assert.match(I.build(graph, cat).files["k8s/11-stage1-2-train-grpo.yaml"], /kind: RayJob/);
   assert.ok(Object.keys(m.files).sort().join() === Object.keys(m.files).join(), "files are listed in apply order");
+});
+
+test("questions find the right concept, even with typos", () => {
+  const concepts = load("concepts.json");
+  const cases = { "what is emrgence of CoT in DeepSeek": "cot_emergence", "what is GRPO training loop": "grpo_loop", "what is Advanate Function": "advantage",
+    "why does my model give the same answer to everything": "entropy_collapse", "what is the KL penalty": "kl_reference", "PRM vs ORM": "prm_orm" };
+  for (const [q, id] of Object.entries(cases)) assert.equal((A.ask(q, concepts, cat).concepts[0] || {}).id, id, q);
+  assert.deepEqual(A.ask("what is a vector store", concepts, cat).concepts, []);
+  assert.ok(A.ask("what is a vector store", concepts, cat).icons.includes("vector_store"));
+  for (const c of concepts) {
+    if (c.path) for (const st of c.path.steps.filter(s => s.action === "add")) assert.ok(cat.components[st.type_id], `${c.id}: ${st.type_id}`);
+    const html = require("../host/lesson.js").renderFormula(require("../vendor/katex/katex.min.js"), c);
+    html.forEach(h => assert.doesNotMatch(h, /katex-error/, c.id));
+  }
 });

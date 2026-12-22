@@ -605,5 +605,39 @@
     }
   }
 
-  return { boxSlots: (g, c, n) => boxSlots(view(g, c), n), coverage, suggestNext, analyzeMissing, validate, explain, resolveGoal, recommend, missingInputsOf: (g, c) => missingInputs(view(g, c)), _view: view, _param: param };
+  // ---------------------------------------------------------------- ask
+  // Match a free-text question to concepts, then to icons. Typos are forgiven a little.
+  const ASK_STOP = new Set(["what", "is", "the", "a", "an", "of", "in", "how", "does", "do", "why", "explain", "me", "about", "and", "to", "for", "with", "are", "it", "on", "works", "work", "tell", "can", "you", "i", "my", "show", "learn", "mean", "means", "use"]);
+  function askTokens(t) { return (String(t || "").toLowerCase().match(/[a-z0-9+\-]+/g) || []).filter(x => !ASK_STOP.has(x)); }
+  function near(a, b) {  // edit distance <= 1 for words of 5+ letters, so "advanate" finds "advantage" only if close
+    if (a === b) return true;
+    if (a.length < 5 || b.length < 5 || Math.abs(a.length - b.length) > 2) return false;
+    const m = a.length, n = b.length, d = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]);
+    for (let j = 1; j <= n; j++) d[0][j] = j;
+    for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return d[m][n] <= 2;
+  }
+  function ask(question, concepts, cat) {
+    const low = " " + String(question || "").toLowerCase().replace(/[^a-z0-9+\- ]+/g, " ") + " ";
+    const toks = askTokens(question);
+    const scored = (concepts || []).map(c => {
+      let s = 0;
+      (c.keywords || []).forEach(k => {
+        const kl = k.toLowerCase();
+        if (/[ -]/.test(kl)) { if (low.includes(" " + kl + " ") || low.includes(" " + kl)) s += 4; }
+        else if (toks.includes(kl)) s += 3;
+        else if (toks.some(t => near(t, kl))) s += 2;
+      });
+      askTokens(c.title).forEach(w => { if (toks.includes(w)) s += 1; });
+      return { c, s };
+    }).filter(x => x.s >= 3).sort((a, b) => b.s - a.s);
+    const icons = Object.values(cat.components).filter(c => !c.internal).map(c => {
+      const words = askTokens(c.display_name + " " + c.id.replace(/_/g, " "));
+      const s = toks.reduce((a, t) => a + (words.includes(t) ? 2 : (words.some(w => near(t, w)) ? 1 : 0)), 0) + (c.general ? 0 : 0.5);
+      return { id: c.id, s };
+    }).filter(x => x.s >= 2).sort((a, b) => b.s - a.s).slice(0, 6).map(x => x.id);
+    return { concepts: scored.slice(0, 3).map(x => x.c), icons };
+  }
+
+  return { ask, boxSlots: (g, c, n) => boxSlots(view(g, c), n), coverage, suggestNext, analyzeMissing, validate, explain, resolveGoal, recommend, missingInputsOf: (g, c) => missingInputs(view(g, c)), _view: view, _param: param };
 });

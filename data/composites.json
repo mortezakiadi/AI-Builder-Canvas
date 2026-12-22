@@ -1687,6 +1687,806 @@
    }
   ]
  },
+ "pattern_concept_cot_emergence": {
+  "display_name": "How chain-of-thought emerged in DeepSeek-R1-Zero",
+  "concept": "concept_cot_emergence",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {
+     "model_id": "Qwen/Qwen2.5-1.5B"
+    }
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {
+     "reference": "answer column (for a verifier)"
+    }
+   },
+   {
+    "ref": "acc",
+    "type_id": "answer_verifier",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "fmt",
+    "type_id": "format_reward",
+    "dx": 0,
+    "dy": 276,
+    "params": {
+     "weight": 1.0
+    }
+   },
+   {
+    "ref": "sum",
+    "type_id": "reward_combiner",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "grpo",
+    "type_id": "grpo_trainer",
+    "dx": 460,
+    "dy": 0,
+    "params": {
+     "beta": 0.0,
+     "max_completion_length": 4096
+    }
+   },
+   {
+    "ref": "trk",
+    "type_id": "experiment_tracker",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "acc",
+    "from_port": "out_reward",
+    "to": "sum",
+    "to_port": "in_rewards"
+   },
+   {
+    "from": "fmt",
+    "from_port": "out_reward",
+    "to": "sum",
+    "to_port": "in_rewards"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "grpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "grpo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "sum",
+    "from_port": "out_reward",
+    "to": "grpo",
+    "to_port": "in_reward"
+   },
+   {
+    "from": "grpo",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   }
+  ]
+ },
+ "pattern_concept_grpo_loop": {
+  "display_name": "The GRPO training loop, one step at a time",
+  "concept": "concept_grpo_loop",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {
+     "reference": "answer column (for a verifier)"
+    }
+   },
+   {
+    "ref": "ver",
+    "type_id": "answer_verifier",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "grpo",
+    "type_id": "grpo_trainer",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "grpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "grpo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "ver",
+    "from_port": "out_reward",
+    "to": "grpo",
+    "to_port": "in_reward"
+   }
+  ]
+ },
+ "pattern_concept_advantage": {
+  "display_name": "The advantage function",
+  "concept": "concept_advantage",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {
+     "reference": "answer column (for a verifier)"
+    }
+   },
+   {
+    "ref": "ver",
+    "type_id": "answer_verifier",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "grpo",
+    "type_id": "grpo_trainer",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "rloo",
+    "type_id": "rloo_trainer",
+    "dx": 230,
+    "dy": 92,
+    "params": {
+     "num_generations": 4
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "grpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "grpo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "ver",
+    "from_port": "out_reward",
+    "to": "grpo",
+    "to_port": "in_reward"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "rloo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "rloo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "ver",
+    "from_port": "out_reward",
+    "to": "rloo",
+    "to_port": "in_reward"
+   }
+  ]
+ },
+ "pattern_concept_policy_gradient": {
+  "display_name": "Policy gradient (REINFORCE), the idea under every RL trainer",
+  "concept": "concept_policy_gradient",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {
+     "reference": "answer column (for a verifier)"
+    }
+   },
+   {
+    "ref": "ver",
+    "type_id": "answer_verifier",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "rloo",
+    "type_id": "rloo_trainer",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "rloo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "rloo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "ver",
+    "from_port": "out_reward",
+    "to": "rloo",
+    "to_port": "in_reward"
+   }
+  ]
+ },
+ "pattern_concept_kl_reference": {
+  "display_name": "The KL penalty and the frozen reference model",
+  "concept": "concept_kl_reference",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {
+     "reference": "answer column (for a verifier)"
+    }
+   },
+   {
+    "ref": "ver",
+    "type_id": "answer_verifier",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "grpo",
+    "type_id": "grpo_trainer",
+    "dx": 230,
+    "dy": 0,
+    "params": {
+     "beta": 0.0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "grpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "grpo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "ver",
+    "from_port": "out_reward",
+    "to": "grpo",
+    "to_port": "in_reward"
+   }
+  ]
+ },
+ "pattern_concept_reward_hacking": {
+  "display_name": "Reward hacking",
+  "concept": "concept_reward_hacking",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "judge",
+    "type_id": "llm_judge_reward",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "grpo",
+    "type_id": "grpo_trainer",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "trk",
+    "type_id": "experiment_tracker",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "mon",
+    "type_id": "reward_hacking_monitor",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "grpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "grpo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "judge",
+    "from_port": "out_reward",
+    "to": "grpo",
+    "to_port": "in_reward"
+   },
+   {
+    "from": "grpo",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "trk",
+    "from_port": "out_metrics",
+    "to": "mon",
+    "to_port": "in_metrics"
+   }
+  ]
+ },
+ "pattern_concept_group_size": {
+  "display_name": "Why GRPO needs prompts of the right difficulty",
+  "concept": "concept_group_size",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {
+     "reference": "answer column (for a verifier)"
+    }
+   },
+   {
+    "ref": "ver",
+    "type_id": "answer_verifier",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "filter",
+    "type_id": "curriculum_filter",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "grpo",
+    "type_id": "grpo_trainer",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "filter",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "filter",
+    "to_port": "in_model"
+   },
+   {
+    "from": "ver",
+    "from_port": "out_reward",
+    "to": "filter",
+    "to_port": "in_checker"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "grpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "filter",
+    "from_port": "out_prompts",
+    "to": "grpo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "ver",
+    "from_port": "out_reward",
+    "to": "grpo",
+    "to_port": "in_reward"
+   }
+  ]
+ },
+ "pattern_concept_reward_model": {
+  "display_name": "How a reward model learns from preferences",
+  "concept": "concept_reward_model",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "pairs",
+    "type_id": "preference_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "rm",
+    "type_id": "reward_trainer",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "roll",
+    "type_id": "rollout_engine",
+    "dx": 230,
+    "dy": 92,
+    "params": {
+     "n": 8
+    }
+   },
+   {
+    "ref": "bon",
+    "type_id": "best_of_n",
+    "dx": 460,
+    "dy": 0,
+    "params": {
+     "n": 8
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "rm",
+    "to_port": "in_model"
+   },
+   {
+    "from": "pairs",
+    "from_port": "out_pairs",
+    "to": "rm",
+    "to_port": "in_pairs"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "roll",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "roll",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "roll",
+    "from_port": "out_rollouts",
+    "to": "bon",
+    "to_port": "in_rollouts"
+   },
+   {
+    "from": "rm",
+    "from_port": "out_reward",
+    "to": "bon",
+    "to_port": "in_scorer"
+   }
+  ]
+ },
+ "pattern_concept_on_off_policy": {
+  "display_name": "Online vs offline (on-policy vs off-policy) post-training",
+  "concept": "concept_on_off_policy",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "pairs",
+    "type_id": "preference_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "dpo",
+    "type_id": "dpo_trainer",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "judge",
+    "type_id": "llm_judge_reward",
+    "dx": 0,
+    "dy": 276,
+    "params": {}
+   },
+   {
+    "ref": "odpo",
+    "type_id": "online_dpo_trainer",
+    "dx": 230,
+    "dy": 92,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "dpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "pairs",
+    "from_port": "out_pairs",
+    "to": "dpo",
+    "to_port": "in_pairs"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "odpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "odpo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "judge",
+    "from_port": "out_reward",
+    "to": "odpo",
+    "to_port": "in_judge"
+   }
+  ]
+ },
+ "pattern_concept_entropy_collapse": {
+  "display_name": "Entropy and mode collapse in RL",
+  "concept": "concept_entropy_collapse",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {
+     "reference": "answer column (for a verifier)"
+    }
+   },
+   {
+    "ref": "ver",
+    "type_id": "answer_verifier",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "grpo",
+    "type_id": "grpo_trainer",
+    "dx": 230,
+    "dy": 0,
+    "params": {
+     "temperature": 0.3
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "grpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "grpo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "ver",
+    "from_port": "out_reward",
+    "to": "grpo",
+    "to_port": "in_reward"
+   }
+  ]
+ },
+ "pattern_concept_lora": {
+  "display_name": "LoRA: fine-tuning with a small adapter",
+  "concept": "concept_lora",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "lora",
+    "type_id": "lora_adapter",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "data",
+    "type_id": "sft_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "sft",
+    "type_id": "sft_trainer",
+    "dx": 460,
+    "dy": 0,
+    "params": {
+     "learning_rate": 0.0002
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "lora",
+    "to_port": "in_model"
+   },
+   {
+    "from": "lora",
+    "from_port": "out_model",
+    "to": "sft",
+    "to_port": "in_model"
+   },
+   {
+    "from": "data",
+    "from_port": "out_demos",
+    "to": "sft",
+    "to_port": "in_demos"
+   }
+  ]
+ },
  "transformer_decoder_block": {
   "display_name": "Transformer Decoder Block",
   "nodes": [

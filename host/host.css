@@ -122,3 +122,34 @@ pre.log { max-height: 46vh; white-space: pre-wrap; }
 .infra-legend b { color: var(--text); display: block; margin-bottom: 4px; }
 .ib-k { display: inline-block; width: 18px; height: 0; border-top: 2px solid #94a3b8; margin-right: 6px; vertical-align: middle; }
 .ib-k.sync { border-top: 2px dashed #22d3ee; } .ib-k.metric { border-top: 2px dotted #4ade80; }
+#ask-form { display: flex; gap: 6px; flex: 1; max-width: 460px; }
+#ask-input { flex: 1; background: var(--card); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 6px 10px; font: inherit; }
+#ask-input:focus { outline: none; border-color: var(--accent); }
+.ask-icons { display: flex; flex-direction: column; gap: 6px; }
+.ask-icon { display: flex; gap: 10px; align-items: center; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--card); }
+.ask-icon img { width: 26px; height: 26px; }
+.ask-icon .ai-t { flex: 1; font-size: 12.5px; }
+.ask-icon .ai-b { display: flex; gap: 4px; } .ask-icon .ai-b button { padding: 3px 8px; font-size: 12px; }
+/* ---- infrastructure diagram ---- */
+.id-wrap { overflow: auto; max-height: 64vh; border: 1px solid var(--border); border-radius: 10px; background: #0b1220; }
+.id-svg .id-h { fill: #cbd5e1; font-size: 11px; font-weight: 700; }
+.id-svg .id-frame { fill: #e2e8f0; font-size: 12px; font-weight: 700; }
+.id-svg .id-cloud { fill: none; stroke: #cbd5e1; stroke-width: 1.2; }
+.id-svg .id-region { fill: none; stroke: #60a5fa; stroke-dasharray: 6 4; }
+.id-svg .id-eks { fill: rgba(255,153,0,.04); stroke: #FF9900; stroke-width: 1.5; }
+.id-svg .id-ns { fill: rgba(50,108,229,.06); stroke: #326ce5; stroke-dasharray: 6 4; }
+.id-svg .id-pool { stroke-dasharray: 5 4; } .id-svg .id-pool.gpu { fill: rgba(52,211,153,.06); stroke: #34d399; } .id-svg .id-pool.cpu { fill: rgba(56,189,248,.06); stroke: #38bdf8; }
+.id-svg .id-card { fill: #141c2e; stroke: #334155; }
+.id-svg .id-work { fill: #141c2e; stroke: #34d399; stroke-width: 1.4; } .id-svg .id-work.deployment { stroke: #38bdf8; } .id-svg .id-work.rayjob { stroke: #f472b6; }
+.id-svg .id-t { fill: #f1f5f9; font-size: 11.5px; font-weight: 700; }
+.id-svg .id-s { fill: #94a3b8; font-size: 9.5px; }
+.id-svg .id-i { fill: #cbd5e1; font-size: 10px; }
+.id-svg .id-m { fill: #94a3b8; font-size: 9.5px; font-style: italic; }
+.id-svg .id-tag { fill: rgba(251,191,36,.12); stroke: #78350f; }
+.id-svg .id-tagt { fill: #fde68a; font-size: 9px; }
+.id-svg .id-mono { fill: #fff; font-size: 10px; font-weight: 800; }
+.id-svg .id-num { fill: #f1f5f9; font-size: 9px; font-weight: 700; }
+.id-keys { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11.5px; color: var(--text2); margin: 8px 0; }
+.id-legend { columns: 2; font-size: 11.5px; line-height: 1.55; color: var(--text2); }
+.id-legend b { color: var(--text); }
+.id-k { display: inline-block; width: 18px; height: 0; border-top: 2px solid; margin-right: 6px; vertical-align: middle; }

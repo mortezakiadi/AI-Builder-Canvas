@@ -8,7 +8,7 @@
   const frame = $("editor");
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const AUTOSAVE = "rlc_autosave_v1", STORE = "rlc_designs_v1";
-  let cat = null, scenarios = [], paths = [], wizard = null, lessons = {}, groups = [];
+  let cat = null, scenarios = [], paths = [], wizard = null, lessons = {}, groups = [], concepts = [];
   let graph = { nodes: [], edges: [] };
   let editorReady = false, pending = [];
   let demoScenario = null;
@@ -24,6 +24,7 @@
     const [components, compat, rules, frameworks, stages, sc, gp, wz, ls, pg, cont] = await Promise.all([
       get("components.json"), get("compatibility.json"), get("must_have_rules.json"), get("frameworks.json"),
       get("stages.json"), get("scenarios.json"), get("guided_paths.json"), get("wizard.json"), get("lessons.json"), get("palette_groups.json"), get("containers.json")]);
+    concepts = await get("concepts.json");
     lessons = ls; groups = pg;
     cat = { components: Object.fromEntries(components.map(c => [c.id, c])), allow: compat.allow, rules, frameworks, stages, containers: cont };
     scenarios = sc; paths = gp; wizard = wz;
@@ -574,7 +575,7 @@
         <p class="lead">How this pipeline would run on an EKS cluster. Each training stage is one GPU workload that reads and writes S3; GPU nodes come and go with Karpenter. The manifests are a starting point: review them before applying.</p>
         ${m.warnings.length ? `<p class="warnline">${m.warnings.map(esc).join("<br>")}</p>` : ""}
         <div class="tabs wrap">${tabs.map(t => `<button class="${t === tab ? "on" : ""}" data-tab="${esc(t)}">${t === "diagram" ? "Diagram" : esc(t.replace(/^k8s\//, ""))}</button>`).join("")}</div>
-        ${tab === "diagram" ? infraSvg(m) : `<pre class="code">${esc(m.files[tab])}</pre>`}
+        ${tab === "diagram" ? RLInfraDiagram.render(m) : `<pre class="code">${esc(m.files[tab])}</pre>`}
         <div class="sc-actions"><button class="primary" id="inf-zip">Download all (zip)</button>${tab !== "diagram" ? `<button id="inf-one">Download ${esc(tab.replace(/^k8s\//, ""))}</button><button id="inf-copy">Copy</button>` : ""}</div>`, true);
       $("modal-body").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
       $("inf-zip").onclick = () => {
@@ -608,6 +609,79 @@
     return new Blob([...parts, ...central, end], { type: "application/zip" });
   }
 
+
+  // ------------------------------------------------------------ ask a question
+  function showAnswer(question) {
+    const res = RLAssistant.ask(question, concepts, cat);
+    const c = res.concepts[0];
+    const iconRow = (id, why) => { const ct = cat.components[id]; if (!ct) return "";
+      return `<div class="ask-icon"><img src="icons/${id}.svg" alt=""><div class="ai-t"><b>${esc(ct.display_name)}</b><div class="dim">${esc(why || ct.description)}</div>
+        <div class="dim">In the <span style="color:${(groups.find(g => g.name === ct.category) || {}).color || "#94a3b8"}">${esc(ct.category)}</span> palette.</div></div>
+        <div class="ai-b"><button data-learn="${id}">Learn</button><button data-find="${id}">Find in palette</button><button class="primary" data-add="${id}">＋ Add</button></div></div>`; };
+    if (!c) {
+      const icons = res.icons.length ? res.icons : [];
+      const goal = RLAssistant.resolveGoal(question, paths);
+      modal("Ask: " + question, `<div class="lesson-x">
+        <p>There is no prepared explanation for this question yet.${icons.length ? " These icons match words in it:" : ""}</p>
+        ${icons.map(id => iconRow(id)).join("")}
+        ${goal ? `<p>The closest guided build is <b>${esc(goal.title)}</b>. <a href="#" id="ask-goal">Build it step by step</a>.</p>` : ""}
+        <p class="dim">Questions it can answer now: ${concepts.map(x => `<a href="#" data-q="${esc(x.title)}">${esc(x.title)}</a>`).join(" · ")}</p></div>`, true);
+      wireAnswer(null);
+      const ag = $("ask-goal"); if (ag) ag.onclick = (e) => { e.preventDefault(); closeModal(); send("guide", goal); };
+      return;
+    }
+    const parts = c.parts || {};
+    let formula = "";
+    if ((c.tex || []).length && window.katex) { try { formula = RLLesson.renderFormula(katex, c).join(""); } catch (e) { formula = ""; } }
+    const chips = (c.order || []).filter(id => parts[id]).map(id => `<button class="piece-chip" data-piece="${id}" style="border-color:${parts[id].color}"><span class="pc-sym">${RLLesson.pieceTex(katex, parts[id])}</span><span class="pc-name">${esc(parts[id].name)}</span></button>`).join("");
+    const scen = c.scenario && scenarios.find(s => s.id === c.scenario);
+    const canBuild = c.path || scen;
+    const sec = (n, t, col) => `<div class="ls-sec"><span class="ls-num" style="background:${col}">${n}</span>${t}</div>`;
+    let n = 0;
+    modal(c.title, `<div class="lesson-x">
+      ${sec(++n, "The short answer", "#38bdf8")}<p class="ls-plain">${RLLesson.renderWords(c.answer, parts)}</p>
+      ${formula ? `${sec(++n, "The formula", "#FF9900")}<div class="ls-formula">${formula}</div><div class="piece-chips">${chips}</div><div class="piece-box" id="piece-box"></div>` : ""}
+      ${c.example ? `${sec(++n, "Worked example", "#34d399")}<p>${RLLesson.renderWords(c.example, parts)}</p>` : ""}
+      ${sec(++n, "Icons to drop for this", "#a78bfa")}<div class="ask-icons">${c.icons.map(i => iconRow(i.type_id, i.why)).join("")}</div>
+      ${sec(++n, "Learn it on the canvas", "#f472b6")}<ol>${(c.try || []).map(t => `<li>${esc(t)}</li>`).join("")}</ol>
+      ${canBuild ? `<div class="sc-actions"><button class="primary" id="ask-guide">Build it with me, step by step</button><button id="ask-demo">▶ Watch it build itself</button><button id="ask-drop">Drop it all at once</button></div>` : ""}
+      ${(c.related || []).length ? `<p><b>Next to learn:</b> ${c.related.map(r => { const x = concepts.find(k => k.id === r); return x ? `<a href="#" data-q="${esc(x.title)}">${esc(x.title)}</a>` : ""; }).join(" · ")}</p>` : ""}
+      ${c.source ? `<p class="dim"><b>Source:</b> ${esc(c.source)}</p>` : ""}
+      </div>`, true);
+    wireAnswer(c);
+    const run = (act) => {
+      closeModal();
+      if (scen) return runScenario(scen.id, act);
+      const startOn = (fn) => { if (graph.nodes.length && !confirm("Build this next to what is already on the canvas? (Cancel clears the canvas first.)")) { send("clear"); graph = { nodes: [], edges: [] }; } setTimeout(fn, 120); };
+      if (act === "drop") return startOn(() => send("drop_pattern", c.path.pattern));
+      if (act === "demo") return startOn(() => send("guide", { ...c.path, autoplay: true }));
+      startOn(() => send("guide", c.path));
+    };
+    if (canBuild) { $("ask-guide").onclick = () => run("guide"); $("ask-demo").onclick = () => run("demo"); $("ask-drop").onclick = () => run("drop"); }
+  }
+  function wireAnswer(c) {
+    const body = $("modal-body");
+    body.querySelectorAll("[data-learn]").forEach(b => b.onclick = () => showLesson(b.dataset.learn));
+    body.querySelectorAll("[data-find]").forEach(b => b.onclick = () => { closeModal(); send("locate", b.dataset.find); });
+    body.querySelectorAll("[data-add]").forEach(b => b.onclick = () => { send("add_part", b.dataset.add); b.textContent = "✓ Added"; b.disabled = true; });
+    body.querySelectorAll("[data-q]").forEach(a => a.onclick = (e) => { e.preventDefault(); $("ask-input").value = a.dataset.q; showAnswer(a.dataset.q); });
+    if (!c) return;
+    const parts = c.parts || {};
+    const focus = (pid) => {
+      const p = parts[pid]; if (!p) return;
+      body.querySelectorAll(".fp, .fw, .piece-chip").forEach(el => el.classList.remove("on"));
+      body.querySelectorAll(`.fp-${pid}, .piece-chip[data-piece="${pid}"]`).forEach(el => el.classList.add("on"));
+      const f = body.querySelector(".ls-formula"); if (f) f.classList.add("focus");
+      const box = $("piece-box");
+      if (box) box.innerHTML = `<div class="pb-sym" style="border-color:${p.color}">${RLLesson.pieceTex(katex, p)}</div><div class="pb-text"><div class="pb-name" style="color:${p.color}">${esc(p.name)}</div>
+        ${p.say ? `<div class="pb-say">🔊 Say it: <b>${esc(p.say)}</b></div>` : ""}<div class="pb-what">${esc(p.what || "")}</div></div>`;
+    };
+    body.querySelectorAll(".fp, .fw, .piece-chip").forEach(el => el.addEventListener("click", (e) => {
+      const pid = el.dataset.piece || [...el.classList].find(x => x.startsWith("fp-")).slice(3); e.stopPropagation(); focus(pid);
+    }));
+  }
+  $("ask-form").onsubmit = (e) => { e.preventDefault(); const q = $("ask-input").value.trim(); if (q) showAnswer(q); };
+
   // ------------------------------------------------------------ welcome / help
   function showWelcome() {
     modal("Welcome to the RL Post-Training Canvas", `<div class="detail">
@@ -627,6 +701,7 @@
       <li><b>Hyperparameters:</b> select a part. Each field says whether its default is the TRL default or a typical starting point, and warns outside the usual range.</li>
       <li><b>Learn:</b> the Learn button on a palette item opens its lesson: how it works, the math, pitfalls, papers.</li>
       <li><b>Saving:</b> the design autosaves in this browser. Save names it; Open lists saved designs and imports files.</li>
+      <li><b>Ask:</b> type a question in the box at the top, such as “what is the advantage function?” or “how did chain-of-thought emerge in DeepSeek-R1?”. The answer explains it, shows the formula with clickable pieces, lists the icons to drop, and can build the example on the canvas with you step by step.</li>
       <li><b>Infrastructure:</b> shows how the pipeline would run on Kubernetes (Amazon EKS): one GPU workload per training stage, S3 storage, Karpenter node pools, a vLLM server when the trainer box uses server mode, and the evaluation and serving workloads. Download the starter manifests as a zip.</li>
       <li><b>Export recipe:</b> a TRL starting script, a framework-neutral recipe, and the design file.</li>
       <li><b>Delete:</b> click a part or a line to select it, then press Delete or Backspace, or use the red Delete button at the top of the Properties panel. Shift + drag selects several parts. To delete a whole pipeline box, click its title tab (or "Select its box" on any part inside) and press Delete: the box goes with all its parts and lines. Undo brings it back.</li>

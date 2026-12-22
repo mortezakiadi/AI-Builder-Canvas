@@ -31,6 +31,7 @@ import general_boxes as gbx  # noqa: E402
 import general_lessons_a as gla  # noqa: E402
 import general_lessons_b as glb  # noqa: E402
 import greek as gk  # noqa: E402
+import rl_concepts as rcn  # noqa: E402
 import re  # noqa: E402
 
 BASE = os.path.join(HERE, "base")
@@ -167,6 +168,41 @@ def wrap_greek(cid, ls):
     return {**ls, "tex": out, "parts": parts} if ls.get("tex") else ls
 
 
+def build_concepts(by_id, concept_paths, scenario_ids):
+    """Concepts for the Ask box: resolved formula pieces, icons, and the guide to play."""
+    out = []
+    marker = re.compile(r"\[\[(\w+)\]\]|\{\{(\w+):")
+    for c in rcn.CONCEPTS:
+        c2 = wrap_greek("concept_" + c["id"], {"tex": c.get("tex", []), "parts": c.get("parts", {})})
+        text = " ".join(c2.get("tex", []) + [c["answer"], c.get("example", "")])
+        order, parts = [], {}
+        for m in marker.finditer(text):
+            pid = m.group(1) or m.group(2)
+            if pid in order:
+                continue
+            base = dict(rlz.PIECES.get(pid) or gla.GP.get(pid) or {})
+            base.update(c2.get("parts", {}).get(pid, {}))
+            if not all(k in base for k in ("tex", "color", "name")):
+                fail(f"concept {c['id']}: piece {pid} needs tex, color and name")
+            parts[pid] = base; order.append(pid)
+        for (t, _why) in c["icons"]:
+            if t not in by_id:
+                fail(f"concept {c['id']}: unknown icon {t}")
+        if c.get("scenario") and c["scenario"] not in scenario_ids:
+            fail(f"concept {c['id']}: unknown scenario {c['scenario']}")
+        for r in c.get("related", []):
+            if r not in {x["id"] for x in rcn.CONCEPTS}:
+                fail(f"concept {c['id']}: unknown related concept {r}")
+        entry = {k: c[k] for k in ("id", "title", "keywords", "answer", "example", "try", "related", "source") if k in c}
+        entry.update(tex=c2.get("tex", []), parts=parts, order=order, icons=[{"type_id": t, "why": w} for (t, w) in c["icons"]])
+        if c.get("build"):
+            entry["path"] = concept_paths["concept_" + c["id"]]
+        if c.get("scenario"):
+            entry["scenario"] = c["scenario"]
+        out.append(entry)
+    return out
+
+
 def build_lessons(by_id, patterns, base_composites=None, base_paths=None, containers=None):
     """Resolve each lesson's pieces and add where the part sits in the scenarios."""
     out = {}
@@ -199,6 +235,8 @@ def build_lessons(by_id, patterns, base_composites=None, base_paths=None, contai
     # where each RL part sits: what feeds it and what it feeds, across all scenarios
     feeds, fed_by, used_in = defaultdict(lambda: defaultdict(int)), defaultdict(lambda: defaultdict(int)), defaultdict(set)
     for pid, p in patterns.items():
+        if not p.get("scenario"):
+            continue
         types = {n["ref"]: n["type_id"] for n in p["nodes"]}
         for t in types.values():
             used_in[t].add(p["scenario"])
@@ -366,8 +404,10 @@ def main():
     examples.update(RL_EXAMPLES)
 
     # scenarios -> patterns + guided paths
-    patterns, paths, scenarios_out = {}, [], []
-    for sc in rs.SCENARIOS:
+    patterns, paths, scenarios_out, concept_paths = {}, [], [], {}
+    concept_builds = [{"id": "concept_" + c["id"], "title": c["title"], "keywords": [], "when": "", "steps": c["build"], "concept": True}
+                      for c in rcn.CONCEPTS if c.get("build")]
+    for sc in rs.SCENARIOS + concept_builds:
         ref_type, used_in = {}, defaultdict(set)   # used_in[ref] = in-port names already wired
         edges, steps_out = [], []
 
@@ -441,6 +481,10 @@ def main():
                           **({"slots": sc["_slots"][st["ref"]]} if st["ref"] in sc.get("_slots", {}) else {})})
             rows[col] += 1
         pid = "pattern_" + sc["id"]
+        if sc.get("concept"):
+            patterns[pid] = {"display_name": sc["title"], "concept": sc["id"], "nodes": nodes, "edges": edges}
+            concept_paths[sc["id"]] = {"id": sc["id"], "title": sc["title"], "keywords": [], "summary": "", "steps": steps_out, "pattern": pid}
+            continue
         patterns[pid] = {"display_name": sc["title"], "scenario": sc["id"], "nodes": nodes, "edges": edges}
         paths.append({"id": sc["id"], "title": sc["title"], "keywords": sc["keywords"], "summary": sc["when"], "scenario": True, "steps": steps_out})
         scenarios_out.append({k: sc[k] for k in ("id", "title", "family", "policy", "signal", "cost", "when", "watch", "ablate", "keywords")}
@@ -475,6 +519,7 @@ def main():
     write("scenarios.json", scenarios_out)
     write("wizard.json", rs.WIZARD)
     write("lessons.json", build_lessons(by_id, patterns, base_composites, base_paths, containers))
+    write("concepts.json", build_concepts(by_id, concept_paths, {s["id"] for s in rs.SCENARIOS}))
     print(f"OK: {len(rl_components)} RL components, {len(base_components)} general, {len(patterns)} scenarios/patterns, "
           f"{len(base_composites)} general composites, {len(groups)} palette groups")
 

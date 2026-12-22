@@ -1,0 +1,2153 @@
+[
+ {
+  "id": "cot_emergence",
+  "title": "How chain-of-thought emerged in DeepSeek-R1-Zero",
+  "keywords": [
+   "cot",
+   "chain of thought",
+   "chain-of-thought",
+   "deepseek",
+   "r1",
+   "r1-zero",
+   "emergence",
+   "emergent",
+   "aha",
+   "aha moment",
+   "reasoning",
+   "thinking",
+   "think tags",
+   "self-verification",
+   "reflection",
+   "long reasoning"
+  ],
+  "answer": "DeepSeek-R1-Zero started from a pretrained base model (DeepSeek-V3-Base), with no supervised fine-tuning first. It was trained only with GRPO and two rule-based rewards: {{r:an accuracy reward}} (is the final answer right, checked by a rule or by running test cases) and a format reward (is the thinking inside <think> … </think> tags). Nobody showed it how to reason. Over thousands of RL steps its answers got longer on their own, and it started re-checking its work and trying other approaches; the paper calls one such moment an \"aha moment\". The longer thinking appeared because longer, self-checking answers were more often correct, so GRPO made them more likely. The authors avoided a neural reward model because it can be reward-hacked at this scale. R1-Zero's answers were hard to read and mixed languages, so the final DeepSeek-R1 adds a small cold-start SFT stage before RL.",
+  "example": "One maths prompt, G = 4 answers. Two short guesses are wrong (reward 0 + 1 for format = 1), two longer answers that re-check the arithmetic are right (1 + 1 = 2). Mean 1.5, spread 0.58: the long, careful answers get advantage +0.87 and the short ones −0.87, so the next version of the model writes more like the careful ones.",
+  "try": [
+   "Click “Build it with me” below. The guide adds each part and explains it.",
+   "Click the Format Reward and look at its pattern: <think>…</think> then <answer>…</answer>.",
+   "Open the GRPO Trainer's box (▸): there is no critic and, with beta 0, no reference model.",
+   "Export the recipe, or press Run for a short trial. Then look at the mean completion length on the trainer: rising length is the behaviour the paper reports."
+  ],
+  "related": [
+   "grpo_loop",
+   "advantage",
+   "verifiable_rewards",
+   "reward_hacking"
+  ],
+  "source": "DeepSeek-AI 2025, DeepSeek-R1 (arXiv 2501.12948)",
+  "tex": [
+   "[[r]] = [[r]]_{\\text{accuracy}} + [[r]]_{\\text{format}}, \\qquad [[A]]_i = \\frac{[[r]]_i - \\operatorname{mean}([[r]]_{1..[[G]]})}{\\operatorname{std}([[r]]_{1..[[G]]})}"
+  ],
+  "parts": {
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "A": {
+    "tex": "\\hat{A}",
+    "color": "#34d399",
+    "name": "The advantage: better or worse than expected?",
+    "say": "\"A hat\"",
+    "what": "A positive advantage means this answer did better than expected, so make it more likely. Negative means worse than expected, so make it less likely. The hat ^ means it is an estimate."
+   },
+   "G": {
+    "tex": "G",
+    "color": "#fde68a",
+    "name": "Group size",
+    "what": "How many answers are sampled for the same prompt. They are compared with each other."
+   }
+  },
+  "order": [
+   "r",
+   "A",
+   "G"
+  ],
+  "icons": [
+   {
+    "type_id": "base_model",
+    "why": "A pretrained base model, not an instruct model: R1-Zero had no SFT stage."
+   },
+   {
+    "type_id": "prompt_dataset",
+    "why": "Maths and code problems that carry a hidden reference answer or test cases."
+   },
+   {
+    "type_id": "answer_verifier",
+    "why": "The accuracy reward: a rule checks the final answer."
+   },
+   {
+    "type_id": "format_reward",
+    "why": "The format reward: thinking must sit inside <think> tags."
+   },
+   {
+    "type_id": "reward_combiner",
+    "why": "Adds the two rewards."
+   },
+   {
+    "type_id": "grpo_trainer",
+    "why": "The RL algorithm. No critic and no reward model."
+   },
+   {
+    "type_id": "experiment_tracker",
+    "why": "Watch completions/mean_length: the rise in answer length is the emergence you are looking for."
+   }
+  ],
+  "path": {
+   "id": "concept_cot_emergence",
+   "title": "How chain-of-thought emerged in DeepSeek-R1-Zero",
+   "keywords": [],
+   "summary": "",
+   "steps": [
+    {
+     "ref": "base",
+     "action": "add",
+     "type_id": "base_model",
+     "connect_from": [],
+     "params": {
+      "model_id": "Qwen/Qwen2.5-1.5B"
+     },
+     "instruction": "Add a base model (not an -Instruct one).",
+     "explanation": "R1-Zero started from a pretrained base model with no SFT."
+    },
+    {
+     "ref": "prompts",
+     "action": "add",
+     "type_id": "prompt_dataset",
+     "connect_from": [],
+     "params": {
+      "reference": "answer column (for a verifier)"
+     },
+     "instruction": "Add maths prompts with hidden answers.",
+     "explanation": "The model sees only the question; the verifier sees the answer."
+    },
+    {
+     "ref": "acc",
+     "action": "add",
+     "type_id": "answer_verifier",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the accuracy reward.",
+     "explanation": "A rule checks the final answer. It cannot be talked into a high score."
+    },
+    {
+     "ref": "fmt",
+     "action": "add",
+     "type_id": "format_reward",
+     "connect_from": [],
+     "params": {
+      "weight": 1.0
+     },
+     "instruction": "Add the format reward.",
+     "explanation": "It rewards putting the thinking inside <think> tags."
+    },
+    {
+     "ref": "sum",
+     "action": "add",
+     "type_id": "reward_combiner",
+     "connect_from": [
+      {
+       "ref": "acc",
+       "to_port": "in_rewards",
+       "from_port": "out_reward"
+      },
+      {
+       "ref": "fmt",
+       "to_port": "in_rewards",
+       "from_port": "out_reward"
+      }
+     ],
+     "params": {},
+     "instruction": "Add the two rewards.",
+     "explanation": "Reward = accuracy + format."
+    },
+    {
+     "ref": "grpo",
+     "action": "add",
+     "type_id": "grpo_trainer",
+     "connect_from": [
+      {
+       "ref": "base",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      },
+      {
+       "ref": "prompts",
+       "to_port": "in_prompts",
+       "from_port": "out_prompts"
+      },
+      {
+       "ref": "sum",
+       "to_port": "in_reward",
+       "from_port": "out_reward"
+      }
+     ],
+     "params": {
+      "beta": 0.0,
+      "max_completion_length": 4096
+     },
+     "instruction": "Add the GRPO Trainer.",
+     "explanation": "Each prompt gets a group of answers; the better-than-average ones are reinforced. A long completion limit leaves room for long thinking."
+    },
+    {
+     "ref": "trk",
+     "action": "add",
+     "type_id": "experiment_tracker",
+     "connect_from": [
+      {
+       "ref": "grpo",
+       "to_port": "in_metrics",
+       "from_port": "out_metrics"
+      }
+     ],
+     "params": {},
+     "instruction": "Track the run.",
+     "explanation": "Mean completion length rising over training is the emergence of long chain-of-thought."
+    },
+    {
+     "action": "note",
+     "instruction": "Nothing here tells the model to reason step by step. Long reasoning appears only because it earns more reward.",
+     "explanation": "That is what “emergent” means in the paper."
+    }
+   ],
+   "pattern": "pattern_concept_cot_emergence"
+  }
+ },
+ {
+  "id": "grpo_loop",
+  "title": "The GRPO training loop, one step at a time",
+  "keywords": [
+   "grpo",
+   "group relative",
+   "training loop",
+   "grpo loop",
+   "how grpo works",
+   "grpo step"
+  ],
+  "answer": "Each GRPO step does five things. 1) Take a batch of prompts. 2) For each prompt, the current model writes {{G:G answers}} (the rollout engine inside the trainer box does this). 3) Score every answer with {{r:the reward}}. 4) Turn scores into {{A:advantages}}: how far each answer is above or below the average of its own group. 5) Update {{pi:the model}} to make above-average answers more likely and below-average ones less likely, with a {{eps:clip}} so one step cannot change it too much. Then the rollout engine gets the new weights and the loop repeats. There is no critic: the group average is the baseline.",
+  "example": "G = 8, rewards 1,1,0,0,0,0,0,1: mean 0.375. The three correct answers get positive advantage, the five wrong ones negative.",
+  "try": [
+   "Click “Build it with me”.",
+   "Open the GRPO Trainer's box (▸): the policy row is updated, the rollout row receives the new weights after each update.",
+   "Click the GRPO Trainer and press “Open the full lesson” for the formula with clickable pieces.",
+   "Change Group size G to 1 and press Validate: the canvas explains why that cannot learn."
+  ],
+  "related": [
+   "advantage",
+   "cot_emergence",
+   "group_size",
+   "ppo_clip"
+  ],
+  "source": "Shao et al. 2024 (DeepSeekMath); TRL GRPO documentation",
+  "tex": [
+   "[[A]]_i = \\frac{[[r]]_i - \\operatorname{mean}([[r]]_{1..[[G]]})}{\\operatorname{std}([[r]]_{1..[[G]]})}, \\qquad \\max_[[gk_theta]]\\; [[E]]\\big[[[min]]([[rho]]\\,[[A]],\\; [[clipf]]([[rho]], 1-[[eps]], 1+[[eps]])\\,[[A]])\\big]"
+  ],
+  "parts": {
+   "A": {
+    "tex": "\\hat{A}",
+    "color": "#34d399",
+    "name": "The advantage: better or worse than expected?",
+    "say": "\"A hat\"",
+    "what": "A positive advantage means this answer did better than expected, so make it more likely. Negative means worse than expected, so make it less likely. The hat ^ means it is an estimate."
+   },
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "G": {
+    "tex": "G",
+    "color": "#fde68a",
+    "name": "Group size",
+    "what": "How many answers are sampled for the same prompt. They are compared with each other."
+   },
+   "gk_theta": {
+    "tex": "\\theta",
+    "color": "#e2e8f0",
+    "name": "θ (theta)",
+    "say": "theta: \"THAY-tuh\"",
+    "what": "Here θ (theta) is the model's weights."
+   },
+   "E": {
+    "tex": "\\mathbb{E}",
+    "color": "#94a3b8",
+    "name": "Expected value: the average",
+    "say": "\"expected value of\"",
+    "what": "The blackboard-bold E means \"take the average over many examples\". In practice it is the average over the batch."
+   },
+   "min": {
+    "tex": "\\min",
+    "color": "#f472b6",
+    "name": "Minimum",
+    "what": "Take the smaller of the two. Here it makes the update pessimistic: it never takes credit for more change than the clip allows."
+   },
+   "rho": {
+    "tex": "\\rho",
+    "color": "#22d3ee",
+    "name": "The probability ratio",
+    "say": "rho: \"row\"",
+    "what": "ρ (rho) = new probability ÷ old probability for the same token. 1 means unchanged, 1.3 means the update made that token 30% more likely."
+   },
+   "clipf": {
+    "tex": "\\operatorname{clip}",
+    "color": "#22d3ee",
+    "name": "Clip",
+    "what": "clip(z, a, b) keeps z between a and b: anything below a becomes a, anything above b becomes b."
+   },
+   "eps": {
+    "tex": "\\epsilon",
+    "color": "#22d3ee",
+    "name": "Epsilon: the clip range",
+    "say": "epsilon: \"EP-sih-lon\"",
+    "what": "ε (epsilon) sets how much one update may change any answer's probability. With ε = 0.2, the new probability may be at most 20% higher or lower than the old one before the update stops counting."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   }
+  },
+  "order": [
+   "A",
+   "r",
+   "G",
+   "gk_theta",
+   "E",
+   "min",
+   "rho",
+   "clipf",
+   "eps",
+   "pi"
+  ],
+  "icons": [
+   {
+    "type_id": "prompt_dataset",
+    "why": "Step 1: where the prompts come from."
+   },
+   {
+    "type_id": "grpo_trainer",
+    "why": "Steps 2–5 happen inside it. Open its box to see the rollout engine that writes the answers."
+   },
+   {
+    "type_id": "answer_verifier",
+    "why": "Step 3: the reward."
+   },
+   {
+    "type_id": "base_model",
+    "why": "The starting point of the policy."
+   }
+  ],
+  "path": {
+   "id": "concept_grpo_loop",
+   "title": "The GRPO training loop, one step at a time",
+   "keywords": [],
+   "summary": "",
+   "steps": [
+    {
+     "ref": "base",
+     "action": "add",
+     "type_id": "base_model",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the starting model.",
+     "explanation": "It becomes the policy."
+    },
+    {
+     "ref": "prompts",
+     "action": "add",
+     "type_id": "prompt_dataset",
+     "connect_from": [],
+     "params": {
+      "reference": "answer column (for a verifier)"
+     },
+     "instruction": "Add prompts.",
+     "explanation": "Step 1 of each loop: a batch of these."
+    },
+    {
+     "ref": "ver",
+     "action": "add",
+     "type_id": "answer_verifier",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the reward.",
+     "explanation": "Step 3: every answer gets a score."
+    },
+    {
+     "ref": "grpo",
+     "action": "add",
+     "type_id": "grpo_trainer",
+     "connect_from": [
+      {
+       "ref": "base",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      },
+      {
+       "ref": "prompts",
+       "to_port": "in_prompts",
+       "from_port": "out_prompts"
+      },
+      {
+       "ref": "ver",
+       "to_port": "in_reward",
+       "from_port": "out_reward"
+      }
+     ],
+     "params": {},
+     "instruction": "Add the GRPO Trainer.",
+     "explanation": "Steps 2, 4 and 5 happen inside it."
+    },
+    {
+     "action": "note",
+     "instruction": "Click ▸ on the GRPO Trainer to open its box.",
+     "explanation": "The rollout engine (step 2) and the policy (step 5) live there, and the dashed line shows the weights going back after every update."
+    }
+   ],
+   "pattern": "pattern_concept_grpo_loop"
+  }
+ },
+ {
+  "id": "advantage",
+  "title": "The advantage function",
+  "keywords": [
+   "advantage",
+   "advantage function",
+   "baseline",
+   "gae",
+   "generalized advantage",
+   "a hat",
+   "why baseline"
+  ],
+  "answer": "The {{A:advantage}} answers one question: was this answer better or worse than expected? Raw rewards are not enough: if every answer scores 0.9, pushing all of them up teaches nothing. Subtracting a baseline (what was expected) leaves only the surprise. Methods differ in where the expectation comes from: GRPO uses the average of the other answers in the same group, RLOO the average of the others leaving this one out, and PPO a learned critic ({{V:the value model}}).",
+  "example": "Rewards 1, 0, 0, 1. GRPO: mean 0.5, so advantages ±0.5 before dividing by the spread (±0.87 after). RLOO: answer 1's baseline is (0+0+1)/3 = 0.33, advantage +0.67.",
+  "try": [
+   "Click “Build it with me”: the same prompts and reward feed GRPO and RLOO side by side, a fork you can compare.",
+   "Click each trainer and open its lesson; click the Â piece in each formula.",
+   "Drag a PPO Trainer in too and open its box: its advantage needs the critic row."
+  ],
+  "related": [
+   "grpo_loop",
+   "ppo_clip",
+   "policy_gradient"
+  ],
+  "source": "Schulman et al. 2016 (GAE); Shao et al. 2024; Ahmadian et al. 2024",
+  "tex": [
+   "[[A]] = [[r]] - b, \\qquad b_{\\text{GRPO}} = \\operatorname{mean}([[r]]_{1..[[G]]}), \\qquad b_{\\text{RLOO}} = \\tfrac{1}{k-1}\\textstyle\\sum_{j\\ne i} [[r]]_j, \\qquad b_{\\text{PPO}} = [[V]](s)"
+  ],
+  "parts": {
+   "A": {
+    "tex": "\\hat{A}",
+    "color": "#34d399",
+    "name": "The advantage: better or worse than expected?",
+    "say": "\"A hat\"",
+    "what": "A positive advantage means this answer did better than expected, so make it more likely. Negative means worse than expected, so make it less likely. The hat ^ means it is an estimate."
+   },
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "G": {
+    "tex": "G",
+    "color": "#fde68a",
+    "name": "Group size",
+    "what": "How many answers are sampled for the same prompt. They are compared with each other."
+   },
+   "V": {
+    "tex": "V",
+    "color": "#c084fc",
+    "name": "The value estimate",
+    "what": "The critic's guess of how much reward is still to come from this point in the answer."
+   }
+  },
+  "order": [
+   "A",
+   "r",
+   "G",
+   "V"
+  ],
+  "icons": [
+   {
+    "type_id": "grpo_trainer",
+    "why": "Group average as baseline."
+   },
+   {
+    "type_id": "rloo_trainer",
+    "why": "Leave-one-out average as baseline."
+   },
+   {
+    "type_id": "ppo_trainer",
+    "why": "A learned critic as baseline."
+   },
+   {
+    "type_id": "value_model",
+    "why": "The critic that PPO's advantage needs."
+   }
+  ],
+  "path": {
+   "id": "concept_advantage",
+   "title": "The advantage function",
+   "keywords": [],
+   "summary": "",
+   "steps": [
+    {
+     "ref": "base",
+     "action": "add",
+     "type_id": "base_model",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the starting model.",
+     "explanation": ""
+    },
+    {
+     "ref": "prompts",
+     "action": "add",
+     "type_id": "prompt_dataset",
+     "connect_from": [],
+     "params": {
+      "reference": "answer column (for a verifier)"
+     },
+     "instruction": "Add prompts.",
+     "explanation": ""
+    },
+    {
+     "ref": "ver",
+     "action": "add",
+     "type_id": "answer_verifier",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the reward.",
+     "explanation": "Both trainers use the same reward, so only the baseline differs."
+    },
+    {
+     "ref": "grpo",
+     "action": "add",
+     "type_id": "grpo_trainer",
+     "connect_from": [
+      {
+       "ref": "base",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      },
+      {
+       "ref": "prompts",
+       "to_port": "in_prompts",
+       "from_port": "out_prompts"
+      },
+      {
+       "ref": "ver",
+       "to_port": "in_reward",
+       "from_port": "out_reward"
+      }
+     ],
+     "params": {},
+     "instruction": "Add a GRPO Trainer.",
+     "explanation": "Baseline: the mean of the group, divided by the group's spread."
+    },
+    {
+     "ref": "rloo",
+     "action": "add",
+     "type_id": "rloo_trainer",
+     "connect_from": [
+      {
+       "ref": "base",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      },
+      {
+       "ref": "prompts",
+       "to_port": "in_prompts",
+       "from_port": "out_prompts"
+      },
+      {
+       "ref": "ver",
+       "to_port": "in_reward",
+       "from_port": "out_reward"
+      }
+     ],
+     "params": {
+      "num_generations": 4
+     },
+     "instruction": "Add an RLOO Trainer next to it.",
+     "explanation": "Baseline: the mean of the other answers, leaving this one out."
+    }
+   ],
+   "pattern": "pattern_concept_advantage"
+  }
+ },
+ {
+  "id": "policy_gradient",
+  "title": "Policy gradient (REINFORCE), the idea under every RL trainer",
+  "keywords": [
+   "policy gradient",
+   "reinforce",
+   "log prob",
+   "log-likelihood trick",
+   "score function",
+   "rl for llm",
+   "how rl trains"
+  ],
+  "answer": "To make good answers more likely, push up the log-probability of each answer in proportion to its {{A:advantage}}. Answers with positive advantage become more likely, negative ones less likely. PPO and GRPO add a clip on how far one update may move, and a KL penalty to stay near the start, but the core is this one line.",
+  "try": [
+   "Click “Build it with me”.",
+   "Open the RLOO lesson and click Â, then the ∇ log π piece in this answer's formula."
+  ],
+  "related": [
+   "advantage",
+   "ppo_clip"
+  ],
+  "source": "Williams 1992; Ahmadian et al. 2024",
+  "tex": [
+   "[[gk_nabla]]_[[gk_theta]] J = [[E]]\\big[\\, [[A]] \\; [[gk_nabla]]_[[gk_theta]] [[log]]\\, [[pi]](y \\mid x) \\,\\big]"
+  ],
+  "parts": {
+   "gk_nabla": {
+    "tex": "\\nabla",
+    "color": "#e2e8f0",
+    "name": "∇ (nabla)",
+    "say": "nabla: \"NAB-luh\", read as \"the gradient of\"",
+    "what": "Here ∇ (nabla) is the gradient."
+   },
+   "gk_theta": {
+    "tex": "\\theta",
+    "color": "#e2e8f0",
+    "name": "θ (theta)",
+    "say": "theta: \"THAY-tuh\"",
+    "what": "Here θ (theta) is the model's weights."
+   },
+   "E": {
+    "tex": "\\mathbb{E}",
+    "color": "#94a3b8",
+    "name": "Expected value: the average",
+    "say": "\"expected value of\"",
+    "what": "The blackboard-bold E means \"take the average over many examples\". In practice it is the average over the batch."
+   },
+   "A": {
+    "tex": "\\hat{A}",
+    "color": "#34d399",
+    "name": "The advantage: better or worse than expected?",
+    "say": "\"A hat\"",
+    "what": "A positive advantage means this answer did better than expected, so make it more likely. Negative means worse than expected, so make it less likely. The hat ^ means it is an estimate."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   }
+  },
+  "order": [
+   "gk_nabla",
+   "gk_theta",
+   "E",
+   "A",
+   "log",
+   "pi"
+  ],
+  "icons": [
+   {
+    "type_id": "rloo_trainer",
+    "why": "Plain REINFORCE with a leave-one-out baseline."
+   },
+   {
+    "type_id": "reinforce_pp_trainer",
+    "why": "REINFORCE with batch-normalised advantages."
+   },
+   {
+    "type_id": "grpo_trainer",
+    "why": "REINFORCE plus a clip."
+   }
+  ],
+  "path": {
+   "id": "concept_policy_gradient",
+   "title": "Policy gradient (REINFORCE), the idea under every RL trainer",
+   "keywords": [],
+   "summary": "",
+   "steps": [
+    {
+     "ref": "base",
+     "action": "add",
+     "type_id": "base_model",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the starting model.",
+     "explanation": ""
+    },
+    {
+     "ref": "prompts",
+     "action": "add",
+     "type_id": "prompt_dataset",
+     "connect_from": [],
+     "params": {
+      "reference": "answer column (for a verifier)"
+     },
+     "instruction": "Add prompts.",
+     "explanation": ""
+    },
+    {
+     "ref": "ver",
+     "action": "add",
+     "type_id": "answer_verifier",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the reward.",
+     "explanation": ""
+    },
+    {
+     "ref": "rloo",
+     "action": "add",
+     "type_id": "rloo_trainer",
+     "connect_from": [
+      {
+       "ref": "base",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      },
+      {
+       "ref": "prompts",
+       "to_port": "in_prompts",
+       "from_port": "out_prompts"
+      },
+      {
+       "ref": "ver",
+       "to_port": "in_reward",
+       "from_port": "out_reward"
+      }
+     ],
+     "params": {},
+     "instruction": "Add an RLOO Trainer.",
+     "explanation": "The simplest policy-gradient trainer here."
+    }
+   ],
+   "pattern": "pattern_concept_policy_gradient"
+  }
+ },
+ {
+  "id": "ppo_clip",
+  "title": "PPO's clipped objective",
+  "keywords": [
+   "ppo",
+   "clip",
+   "clipping",
+   "proximal",
+   "trust region",
+   "ratio",
+   "epsilon clip",
+   "cliprange"
+  ],
+  "answer": "PPO compares the new probability of each token with the old one ({{rho:the ratio}}). It multiplies the ratio by {{A:the advantage}}, but once the ratio leaves 1 ± {{eps:ε}} the update stops getting credit. That keeps one batch of data from moving the model too far, so the same batch can be reused for several epochs safely.",
+  "example": "Advantage +2, ε = 0.2, the update would make a token 1.5× more likely: the clipped term counts it as 1.2 × 2 = 2.4, not 3.",
+  "try": [
+   "Click “Build it with me” for the full classic RLHF pipeline.",
+   "Open the PPO Trainer lesson and click ε and ρ."
+  ],
+  "related": [
+   "advantage",
+   "kl_reference",
+   "rlhf_pipeline"
+  ],
+  "source": "Schulman et al. 2017",
+  "tex": [
+   "[[L]] = -[[E]]\\Big[[[min]]\\big([[rho]]\\,[[A]],\\; [[clipf]]([[rho]], 1-[[eps]], 1+[[eps]])\\,[[A]]\\big)\\Big]"
+  ],
+  "parts": {
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "E": {
+    "tex": "\\mathbb{E}",
+    "color": "#94a3b8",
+    "name": "Expected value: the average",
+    "say": "\"expected value of\"",
+    "what": "The blackboard-bold E means \"take the average over many examples\". In practice it is the average over the batch."
+   },
+   "min": {
+    "tex": "\\min",
+    "color": "#f472b6",
+    "name": "Minimum",
+    "what": "Take the smaller of the two. Here it makes the update pessimistic: it never takes credit for more change than the clip allows."
+   },
+   "rho": {
+    "tex": "\\rho",
+    "color": "#22d3ee",
+    "name": "The probability ratio",
+    "say": "rho: \"row\"",
+    "what": "ρ (rho) = new probability ÷ old probability for the same token. 1 means unchanged, 1.3 means the update made that token 30% more likely."
+   },
+   "A": {
+    "tex": "\\hat{A}",
+    "color": "#34d399",
+    "name": "The advantage: better or worse than expected?",
+    "say": "\"A hat\"",
+    "what": "A positive advantage means this answer did better than expected, so make it more likely. Negative means worse than expected, so make it less likely. The hat ^ means it is an estimate."
+   },
+   "clipf": {
+    "tex": "\\operatorname{clip}",
+    "color": "#22d3ee",
+    "name": "Clip",
+    "what": "clip(z, a, b) keeps z between a and b: anything below a becomes a, anything above b becomes b."
+   },
+   "eps": {
+    "tex": "\\epsilon",
+    "color": "#22d3ee",
+    "name": "Epsilon: the clip range",
+    "say": "epsilon: \"EP-sih-lon\"",
+    "what": "ε (epsilon) sets how much one update may change any answer's probability. With ε = 0.2, the new probability may be at most 20% higher or lower than the old one before the update stops counting."
+   }
+  },
+  "order": [
+   "L",
+   "E",
+   "min",
+   "rho",
+   "A",
+   "clipf",
+   "eps"
+  ],
+  "icons": [
+   {
+    "type_id": "ppo_trainer",
+    "why": "The clip range is its “Clip range epsilon” setting."
+   },
+   {
+    "type_id": "grpo_trainer",
+    "why": "GRPO uses the same clip, setting “Clip epsilon”."
+   }
+  ],
+  "scenario": "classic_rlhf_ppo"
+ },
+ {
+  "id": "kl_reference",
+  "title": "The KL penalty and the frozen reference model",
+  "keywords": [
+   "kl",
+   "kl divergence",
+   "kl penalty",
+   "reference model",
+   "frozen copy",
+   "beta",
+   "drift",
+   "stay close"
+  ],
+  "answer": "Without a brake, RL can push {{pi:the model}} far from where it started just to please the reward, and it forgets how to write normally. The KL term measures how far it has moved from {{ref:a frozen copy}} made at the start, and {{beta:β}} sets how much that distance costs. GRPO in TRL uses β = 0 by default, which removes the term and the frozen copy; PPO keeps it at 0.05 by default.",
+  "try": [
+   "Click “Build it with me”.",
+   "Open the GRPO Trainer's box (▸): the reference row says “not loaded”.",
+   "Set beta to 0.04 in the trainer's hyperparameters and look again: the reference row becomes 🔒 frozen."
+  ],
+  "related": [
+   "reward_hacking",
+   "ppo_clip",
+   "dpo"
+  ],
+  "source": "Ouyang et al. 2022; TRL documentation",
+  "tex": [
+   "[[r]]_{\\text{total}} = [[r]] - [[beta]]\\, [[log]]\\frac{[[pi]](y\\mid x)}{[[ref]](y\\mid x)}"
+  ],
+  "parts": {
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "beta": {
+    "tex": "\\beta",
+    "color": "#38bdf8",
+    "name": "Beta: how strongly to stay close to the reference",
+    "say": "beta: \"BAY-tuh\"",
+    "what": "A dial. A bigger β (beta) means \"change the model less, stay near the frozen copy\". A smaller β lets the model move further to fit the data."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "ref": {
+    "tex": "\\pi_{\\mathrm{ref}}",
+    "color": "#a78bfa",
+    "name": "The reference model: a frozen copy of the policy",
+    "say": "pi sub ref: \"pie ref\"",
+    "what": "The same kind of probability as π_θ, but from a copy of the model that was frozen at the start of this stage and never changes. Comparing against it measures how far training has moved the model."
+   }
+  },
+  "order": [
+   "r",
+   "beta",
+   "log",
+   "pi",
+   "ref"
+  ],
+  "icons": [
+   {
+    "type_id": "reference_model",
+    "why": "The frozen copy. Usually it lives inside the trainer's box."
+   },
+   {
+    "type_id": "kl_penalty",
+    "why": "An explicit KL penalty you can plug into a trainer."
+   },
+   {
+    "type_id": "grpo_trainer",
+    "why": "Its “KL coefficient beta” decides whether the frozen copy is loaded."
+   }
+  ],
+  "path": {
+   "id": "concept_kl_reference",
+   "title": "The KL penalty and the frozen reference model",
+   "keywords": [],
+   "summary": "",
+   "steps": [
+    {
+     "ref": "base",
+     "action": "add",
+     "type_id": "base_model",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the starting model.",
+     "explanation": ""
+    },
+    {
+     "ref": "prompts",
+     "action": "add",
+     "type_id": "prompt_dataset",
+     "connect_from": [],
+     "params": {
+      "reference": "answer column (for a verifier)"
+     },
+     "instruction": "Add prompts.",
+     "explanation": ""
+    },
+    {
+     "ref": "ver",
+     "action": "add",
+     "type_id": "answer_verifier",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the reward.",
+     "explanation": ""
+    },
+    {
+     "ref": "grpo",
+     "action": "add",
+     "type_id": "grpo_trainer",
+     "connect_from": [
+      {
+       "ref": "base",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      },
+      {
+       "ref": "prompts",
+       "to_port": "in_prompts",
+       "from_port": "out_prompts"
+      },
+      {
+       "ref": "ver",
+       "to_port": "in_reward",
+       "from_port": "out_reward"
+      }
+     ],
+     "params": {
+      "beta": 0.0
+     },
+     "instruction": "Add a GRPO Trainer with beta 0.",
+     "explanation": "TRL's default: no KL term, no reference model."
+    },
+    {
+     "action": "note",
+     "instruction": "Now click the GRPO Trainer, set beta to 0.04, and open its box (▸).",
+     "explanation": "The frozen reference copy appears inside the box."
+    }
+   ],
+   "pattern": "pattern_concept_kl_reference"
+  }
+ },
+ {
+  "id": "reward_hacking",
+  "title": "Reward hacking",
+  "keywords": [
+   "reward hacking",
+   "hacking",
+   "goodhart",
+   "gaming the reward",
+   "overoptimization",
+   "over-optimization",
+   "length hacking",
+   "judge bias"
+  ],
+  "answer": "Reward hacking is when the model finds a way to score high that is not what you wanted. A judge that likes long answers gets ever longer answers; a loose answer checker gets answers that game the checker. The signs: {{r:training reward}} keeps rising while held-out quality stays flat, answers grow in length, KL climbs. Fixes: a verifiable reward where possible, a length penalty, a KL penalty, and an evaluation judge different from the training judge.",
+  "try": [
+   "Click “Build it with me”: GRPO rewarded by a judge alone.",
+   "Press Validate: it warns about the missing length penalty.",
+   "Add a Length Penalty and a Reward Combiner, then Validate again.",
+   "With the Run button, imported results show an alert when answers double in length."
+  ],
+  "related": [
+   "kl_reference",
+   "verifiable_rewards"
+  ],
+  "source": "Gao et al. 2022 (reward model overoptimization)",
+  "tex": [],
+  "parts": {
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   }
+  },
+  "order": [
+   "r"
+  ],
+  "icons": [
+   {
+    "type_id": "llm_judge_reward",
+    "why": "Easy to hack: judges prefer long, confident answers."
+   },
+   {
+    "type_id": "length_penalty",
+    "why": "Counters the push to longer answers."
+   },
+   {
+    "type_id": "reward_hacking_monitor",
+    "why": "Raises the alarm on reward-up, quality-flat."
+   },
+   {
+    "type_id": "win_rate_eval",
+    "why": "Evaluate with a different judge than the one that trained it."
+   }
+  ],
+  "path": {
+   "id": "concept_reward_hacking",
+   "title": "Reward hacking",
+   "keywords": [],
+   "summary": "",
+   "steps": [
+    {
+     "ref": "base",
+     "action": "add",
+     "type_id": "base_model",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the starting model.",
+     "explanation": ""
+    },
+    {
+     "ref": "prompts",
+     "action": "add",
+     "type_id": "prompt_dataset",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add prompts.",
+     "explanation": ""
+    },
+    {
+     "ref": "judge",
+     "action": "add",
+     "type_id": "llm_judge_reward",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add an LLM judge as the only reward.",
+     "explanation": "Judges tend to reward length and confident tone."
+    },
+    {
+     "ref": "grpo",
+     "action": "add",
+     "type_id": "grpo_trainer",
+     "connect_from": [
+      {
+       "ref": "base",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      },
+      {
+       "ref": "prompts",
+       "to_port": "in_prompts",
+       "from_port": "out_prompts"
+      },
+      {
+       "ref": "judge",
+       "to_port": "in_reward",
+       "from_port": "out_reward"
+      }
+     ],
+     "params": {},
+     "instruction": "Add a GRPO Trainer.",
+     "explanation": ""
+    },
+    {
+     "ref": "trk",
+     "action": "add",
+     "type_id": "experiment_tracker",
+     "connect_from": [
+      {
+       "ref": "grpo",
+       "to_port": "in_metrics",
+       "from_port": "out_metrics"
+      }
+     ],
+     "params": {},
+     "instruction": "Track the run.",
+     "explanation": ""
+    },
+    {
+     "ref": "mon",
+     "action": "add",
+     "type_id": "reward_hacking_monitor",
+     "connect_from": [
+      {
+       "ref": "trk",
+       "to_port": "in_metrics",
+       "from_port": "out_metrics"
+      }
+     ],
+     "params": {},
+     "instruction": "Add the reward-hacking monitor.",
+     "explanation": "It compares training reward with held-out quality and answer length."
+    },
+    {
+     "action": "note",
+     "instruction": "Press Validate now.",
+     "explanation": "It flags the judge-only reward. Add a Length Penalty to fix it."
+    }
+   ],
+   "pattern": "pattern_concept_reward_hacking"
+  }
+ },
+ {
+  "id": "verifiable_rewards",
+  "title": "RL with verifiable rewards (RLVR)",
+  "keywords": [
+   "verifiable",
+   "rlvr",
+   "verifier",
+   "rule-based reward",
+   "rule based",
+   "math reward",
+   "exact match",
+   "unit tests reward"
+  ],
+  "answer": "When a program can check the answer (a maths result, a passing test, a valid format), use that check as {{r:the reward}} instead of a learned reward model or a judge. It is cheap, it does not drift, and it is hard to hack as long as the checker is strict. This is how DeepSeek-R1-Zero and most reasoning models are trained.",
+  "try": [
+   "Click “Build it with me” for the complete GRPO-with-verifiable-rewards scenario.",
+   "Set the Prompt Dataset's hidden reference answers to “none” and press Validate: the verifier has nothing to check against."
+  ],
+  "related": [
+   "cot_emergence",
+   "reward_hacking",
+   "prm_orm"
+  ],
+  "source": "DeepSeek-AI 2025; Lambert et al. 2024 (Tülu 3)",
+  "tex": [],
+  "parts": {
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   }
+  },
+  "order": [
+   "r"
+  ],
+  "icons": [
+   {
+    "type_id": "answer_verifier",
+    "why": "Checks a final answer against the hidden reference."
+   },
+   {
+    "type_id": "unit_test_reward",
+    "why": "Runs code against tests."
+   },
+   {
+    "type_id": "format_reward",
+    "why": "Checks the output shape."
+   }
+  ],
+  "scenario": "grpo_rlvr"
+ },
+ {
+  "id": "group_size",
+  "title": "Why GRPO needs prompts of the right difficulty",
+  "keywords": [
+   "zero variance",
+   "same reward",
+   "difficulty",
+   "curriculum",
+   "group size",
+   "num_generations",
+   "frac_reward_zero_std",
+   "dynamic sampling",
+   "too easy",
+   "too hard"
+  ],
+  "answer": "GRPO learns from differences inside a group. If all {{G:G answers}} to a prompt get the same {{r:reward}} (all right or all wrong), every {{A:advantage}} is 0 and that prompt teaches nothing. So prompts the model always or never solves are wasted compute. The Difficulty Filter keeps prompts this model solves only sometimes; dynamic sampling inside the GRPO box does the same during training.",
+  "try": [
+   "Click “Build it with me”.",
+   "Open the GRPO box and switch the group filter row to “Drop same-reward groups”: Validate explains it needs veRL."
+  ],
+  "related": [
+   "grpo_loop",
+   "advantage"
+  ],
+  "source": "TRL GRPO documentation (frac_reward_zero_std); Yu et al. 2025 (DAPO)",
+  "tex": [
+   "[[r]]_1 = \\dots = [[r]]_{[[G]]} \\;\\Rightarrow\\; [[A]]_i = 0 \\text{ for every } i"
+  ],
+  "parts": {
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "G": {
+    "tex": "G",
+    "color": "#fde68a",
+    "name": "Group size",
+    "what": "How many answers are sampled for the same prompt. They are compared with each other."
+   },
+   "A": {
+    "tex": "\\hat{A}",
+    "color": "#34d399",
+    "name": "The advantage: better or worse than expected?",
+    "say": "\"A hat\"",
+    "what": "A positive advantage means this answer did better than expected, so make it more likely. Negative means worse than expected, so make it less likely. The hat ^ means it is an estimate."
+   }
+  },
+  "order": [
+   "r",
+   "G",
+   "A"
+  ],
+  "icons": [
+   {
+    "type_id": "curriculum_filter",
+    "why": "Measures difficulty for this model before training."
+   },
+   {
+    "type_id": "grpo_trainer",
+    "why": "Its box has the optional “drop same-reward groups” row."
+   }
+  ],
+  "path": {
+   "id": "concept_group_size",
+   "title": "Why GRPO needs prompts of the right difficulty",
+   "keywords": [],
+   "summary": "",
+   "steps": [
+    {
+     "ref": "base",
+     "action": "add",
+     "type_id": "base_model",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the starting model.",
+     "explanation": ""
+    },
+    {
+     "ref": "prompts",
+     "action": "add",
+     "type_id": "prompt_dataset",
+     "connect_from": [],
+     "params": {
+      "reference": "answer column (for a verifier)"
+     },
+     "instruction": "Add prompts.",
+     "explanation": ""
+    },
+    {
+     "ref": "ver",
+     "action": "add",
+     "type_id": "answer_verifier",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the verifier.",
+     "explanation": ""
+    },
+    {
+     "ref": "filter",
+     "action": "add",
+     "type_id": "curriculum_filter",
+     "connect_from": [
+      {
+       "ref": "prompts",
+       "to_port": "in_prompts",
+       "from_port": "out_prompts"
+      },
+      {
+       "ref": "base",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      },
+      {
+       "ref": "ver",
+       "to_port": "in_checker",
+       "from_port": "out_reward"
+      }
+     ],
+     "params": {},
+     "instruction": "Add the Difficulty Filter.",
+     "explanation": "It runs this model on each prompt and keeps the ones it solves sometimes."
+    },
+    {
+     "ref": "grpo",
+     "action": "add",
+     "type_id": "grpo_trainer",
+     "connect_from": [
+      {
+       "ref": "base",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      },
+      {
+       "ref": "filter",
+       "to_port": "in_prompts",
+       "from_port": "out_prompts"
+      },
+      {
+       "ref": "ver",
+       "to_port": "in_reward",
+       "from_port": "out_reward"
+      }
+     ],
+     "params": {},
+     "instruction": "Add the GRPO Trainer.",
+     "explanation": ""
+    }
+   ],
+   "pattern": "pattern_concept_group_size"
+  }
+ },
+ {
+  "id": "dpo",
+  "title": "DPO: preference learning without a reward model",
+  "keywords": [
+   "dpo",
+   "direct preference",
+   "preference optimization",
+   "chosen rejected",
+   "pairs",
+   "bradley terry"
+  ],
+  "answer": "DPO skips the reward model and the sampling. For each pair it raises how much more likely {{pi:the model}} makes {{yw:the chosen answer}} than {{ref:the frozen copy}} does, compared with {{yl:the rejected answer}}. {{beta:β}} sets how far it may move. It works best after SFT, so the pairs look like something the model would write.",
+  "try": [
+   "Click “Build it with me”.",
+   "Open the DPO Trainer's box and swap its reference for “Precomputed reference log-probs”: the export switches to precompute_ref_log_probs=True."
+  ],
+  "related": [
+   "reward_model",
+   "on_off_policy",
+   "kl_reference"
+  ],
+  "source": "Rafailov et al. 2023",
+  "tex": [
+   "[[L]] = -[[log]]\\,[[sigma]]\\!\\left([[beta]][[log]]\\frac{[[pi]]([[yw]])}{[[ref]]([[yw]])} - [[beta]][[log]]\\frac{[[pi]]([[yl]])}{[[ref]]([[yl]])}\\right)"
+  ],
+  "parts": {
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "sigma": {
+    "tex": "\\sigma",
+    "color": "#f472b6",
+    "name": "The sigmoid function",
+    "say": "sigma: \"SIG-muh\"",
+    "what": "Here σ (sigma) is a squashing function. It turns any number into a value between 0 and 1: big positive numbers become nearly 1, big negative numbers nearly 0, and 0 becomes exactly 0.5. Read σ(z) as \"the probability that the first one wins\"."
+   },
+   "beta": {
+    "tex": "\\beta",
+    "color": "#38bdf8",
+    "name": "Beta: how strongly to stay close to the reference",
+    "say": "beta: \"BAY-tuh\"",
+    "what": "A dial. A bigger β (beta) means \"change the model less, stay near the frozen copy\". A smaller β lets the model move further to fit the data."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "yw": {
+    "tex": "y_w",
+    "color": "#4ade80",
+    "name": "The chosen answer",
+    "say": "y sub w (w for win)",
+    "what": "The answer people (or a judge) preferred for this prompt."
+   },
+   "ref": {
+    "tex": "\\pi_{\\mathrm{ref}}",
+    "color": "#a78bfa",
+    "name": "The reference model: a frozen copy of the policy",
+    "say": "pi sub ref: \"pie ref\"",
+    "what": "The same kind of probability as π_θ, but from a copy of the model that was frozen at the start of this stage and never changes. Comparing against it measures how far training has moved the model."
+   },
+   "yl": {
+    "tex": "y_l",
+    "color": "#f87171",
+    "name": "The rejected answer",
+    "say": "y sub l (l for lose)",
+    "what": "The answer that lost the comparison for this prompt."
+   }
+  },
+  "order": [
+   "L",
+   "log",
+   "sigma",
+   "beta",
+   "pi",
+   "yw",
+   "ref",
+   "yl"
+  ],
+  "icons": [
+   {
+    "type_id": "preference_dataset",
+    "why": "The pairs."
+   },
+   {
+    "type_id": "sft_trainer",
+    "why": "Run first."
+   },
+   {
+    "type_id": "dpo_trainer",
+    "why": "The DPO stage; its box holds the frozen reference."
+   }
+  ],
+  "scenario": "sft_then_dpo"
+ },
+ {
+  "id": "reward_model",
+  "title": "How a reward model learns from preferences",
+  "keywords": [
+   "reward model",
+   "bradley terry",
+   "bradley-terry",
+   "rm training",
+   "preference model",
+   "orm",
+   "outcome reward"
+  ],
+  "answer": "A reward model reads a prompt and an answer and outputs one number. It is trained on pairs: the score of the chosen answer should beat the score of the rejected one. Once trained it can score anything: PPO uses it as the reward, Best-of-N uses it to pick the best of several answers.",
+  "example": "Scores 1.2 (chosen) and 0.3 (rejected): σ(0.9) = 0.71, loss 0.34.",
+  "try": [
+   "Click “Build it with me”: a reward model trained from pairs then used to pick the best of 8 answers.",
+   "Open the Reward Model Trainer lesson."
+  ],
+  "related": [
+   "dpo",
+   "prm_orm",
+   "rlhf_pipeline"
+  ],
+  "source": "Ouyang et al. 2022",
+  "tex": [
+   "[[L]] = -[[log]]\\,[[sigma]]\\big(r_[[gk_phi]](x, [[yw]]) - r_[[gk_phi]](x, [[yl]])\\big)"
+  ],
+  "parts": {
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "sigma": {
+    "tex": "\\sigma",
+    "color": "#f472b6",
+    "name": "The sigmoid function",
+    "say": "sigma: \"SIG-muh\"",
+    "what": "Here σ (sigma) is a squashing function. It turns any number into a value between 0 and 1: big positive numbers become nearly 1, big negative numbers nearly 0, and 0 becomes exactly 0.5. Read σ(z) as \"the probability that the first one wins\"."
+   },
+   "gk_phi": {
+    "tex": "\\phi",
+    "color": "#e2e8f0",
+    "name": "φ (phi)",
+    "say": "phi: \"fye\" (or \"fee\")",
+    "what": "Here φ (phi) is a small learned function."
+   },
+   "yw": {
+    "tex": "y_w",
+    "color": "#4ade80",
+    "name": "The chosen answer",
+    "say": "y sub w (w for win)",
+    "what": "The answer people (or a judge) preferred for this prompt."
+   },
+   "yl": {
+    "tex": "y_l",
+    "color": "#f87171",
+    "name": "The rejected answer",
+    "say": "y sub l (l for lose)",
+    "what": "The answer that lost the comparison for this prompt."
+   }
+  },
+  "order": [
+   "L",
+   "log",
+   "sigma",
+   "gk_phi",
+   "yw",
+   "yl"
+  ],
+  "icons": [
+   {
+    "type_id": "preference_dataset",
+    "why": "The pairs."
+   },
+   {
+    "type_id": "reward_trainer",
+    "why": "Trains the reward model."
+   },
+   {
+    "type_id": "best_of_n",
+    "why": "One use: pick the best of N answers."
+   },
+   {
+    "type_id": "ppo_trainer",
+    "why": "The other use: the reward for PPO."
+   }
+  ],
+  "path": {
+   "id": "concept_reward_model",
+   "title": "How a reward model learns from preferences",
+   "keywords": [],
+   "summary": "",
+   "steps": [
+    {
+     "ref": "base",
+     "action": "add",
+     "type_id": "base_model",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the starting model.",
+     "explanation": ""
+    },
+    {
+     "ref": "pairs",
+     "action": "add",
+     "type_id": "preference_dataset",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add preference pairs.",
+     "explanation": ""
+    },
+    {
+     "ref": "rm",
+     "action": "add",
+     "type_id": "reward_trainer",
+     "connect_from": [
+      {
+       "ref": "base",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      },
+      {
+       "ref": "pairs",
+       "to_port": "in_pairs",
+       "from_port": "out_pairs"
+      }
+     ],
+     "params": {},
+     "instruction": "Train a reward model.",
+     "explanation": "It learns to score chosen above rejected."
+    },
+    {
+     "ref": "prompts",
+     "action": "add",
+     "type_id": "eval_prompt_set",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add prompts to answer.",
+     "explanation": ""
+    },
+    {
+     "ref": "roll",
+     "action": "add",
+     "type_id": "rollout_engine",
+     "connect_from": [
+      {
+       "ref": "base",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      },
+      {
+       "ref": "prompts",
+       "to_port": "in_prompts",
+       "from_port": "out_prompts"
+      }
+     ],
+     "params": {
+      "n": 8
+     },
+     "instruction": "Sample 8 answers per prompt.",
+     "explanation": ""
+    },
+    {
+     "ref": "bon",
+     "action": "add",
+     "type_id": "best_of_n",
+     "connect_from": [
+      {
+       "ref": "roll",
+       "to_port": "in_rollouts",
+       "from_port": "out_rollouts"
+      },
+      {
+       "ref": "rm",
+       "to_port": "in_scorer",
+       "from_port": "out_reward"
+      }
+     ],
+     "params": {
+      "n": 8
+     },
+     "instruction": "Pick the best with the reward model.",
+     "explanation": "The reward model as a scorer at inference time."
+    }
+   ],
+   "pattern": "pattern_concept_reward_model"
+  }
+ },
+ {
+  "id": "rlhf_pipeline",
+  "title": "The classic RLHF pipeline (InstructGPT)",
+  "keywords": [
+   "rlhf",
+   "instructgpt",
+   "human feedback",
+   "chatgpt training",
+   "three stages",
+   "sft rm ppo"
+  ],
+  "answer": "Three stages. 1) SFT on human-written answers teaches the format. 2) A reward model is trained on human comparisons of the SFT model's answers. 3) PPO trains the SFT model against that reward model, with a KL penalty to the SFT model so it does not drift.",
+  "try": [
+   "Click “Build it with me”.",
+   "Open the PPO box (▸) to see why PPO is the most expensive method: four models in one job.",
+   "Press Infrastructure to see it as Kubernetes jobs."
+  ],
+  "related": [
+   "ppo_clip",
+   "reward_model",
+   "kl_reference"
+  ],
+  "source": "Ouyang et al. 2022",
+  "tex": [],
+  "parts": {},
+  "order": [],
+  "icons": [
+   {
+    "type_id": "sft_trainer",
+    "why": "Stage 1."
+   },
+   {
+    "type_id": "reward_trainer",
+    "why": "Stage 2."
+   },
+   {
+    "type_id": "ppo_trainer",
+    "why": "Stage 3. Its box holds four models: policy, frozen reference, critic, rollout."
+   }
+  ],
+  "scenario": "classic_rlhf_ppo"
+ },
+ {
+  "id": "prm_orm",
+  "title": "Process vs outcome reward models (PRM vs ORM)",
+  "keywords": [
+   "prm",
+   "process reward",
+   "outcome reward",
+   "orm",
+   "step by step",
+   "verify step by step",
+   "step reward"
+  ],
+  "answer": "An outcome reward model (ORM) scores only the finished answer. A process reward model (PRM) scores every reasoning step, so it can tell where a solution went wrong. Step scores are combined into one number: the weakest step, the product of all steps, or the last step. Lightman et al. found PRM-based selection beat ORM-based selection on maths.",
+  "try": [
+   "Click “Build it with me”.",
+   "Change the PRM's “Combine step scores” between min, product and last."
+  ],
+  "related": [
+   "reward_model",
+   "verifiable_rewards"
+  ],
+  "source": "Lightman et al. 2023, Let's Verify Step by Step",
+  "tex": [],
+  "parts": {},
+  "order": [],
+  "icons": [
+   {
+    "type_id": "process_reward_model",
+    "why": "Scores each step."
+   },
+   {
+    "type_id": "reward_model_pretrained",
+    "why": "An outcome scorer."
+   },
+   {
+    "type_id": "best_of_n",
+    "why": "Where the two are compared."
+   },
+   {
+    "type_id": "final_checker",
+    "why": "Scores the winners independently."
+   }
+  ],
+  "scenario": "best_of_n_prm"
+ },
+ {
+  "id": "on_off_policy",
+  "title": "Online vs offline (on-policy vs off-policy) post-training",
+  "keywords": [
+   "on-policy",
+   "off-policy",
+   "online",
+   "offline",
+   "online vs offline",
+   "on policy",
+   "off policy"
+  ],
+  "answer": "Offline methods (SFT, DPO, KTO, ORPO) learn from a fixed dataset that someone else wrote; they are cheap and stable but the data may not look like what the model writes. Online methods (PPO, GRPO, RLOO, Online DPO) let the current model write new answers every step and learn from those, which costs generation time but always trains on the model's own behaviour.",
+  "try": [
+   "Click “Build it with me”: one model forks into an offline DPO stage and an online DPO stage.",
+   "Compare the two trainers' boxes: only the online one has a rollout engine."
+  ],
+  "related": [
+   "dpo",
+   "grpo_loop"
+  ],
+  "source": "Guo et al. 2024 (Online AI Feedback)",
+  "tex": [],
+  "parts": {},
+  "order": [],
+  "icons": [
+   {
+    "type_id": "dpo_trainer",
+    "why": "Offline: learns from fixed pairs."
+   },
+   {
+    "type_id": "online_dpo_trainer",
+    "why": "Online: a judge labels fresh pairs every step."
+   },
+   {
+    "type_id": "preference_dataset",
+    "why": "Fixed data."
+   },
+   {
+    "type_id": "llm_judge_reward",
+    "why": "Labels new answers live."
+   }
+  ],
+  "path": {
+   "id": "concept_on_off_policy",
+   "title": "Online vs offline (on-policy vs off-policy) post-training",
+   "keywords": [],
+   "summary": "",
+   "steps": [
+    {
+     "ref": "base",
+     "action": "add",
+     "type_id": "base_model",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the starting model.",
+     "explanation": ""
+    },
+    {
+     "ref": "pairs",
+     "action": "add",
+     "type_id": "preference_dataset",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add fixed preference pairs.",
+     "explanation": "Offline data, written beforehand."
+    },
+    {
+     "ref": "dpo",
+     "action": "add",
+     "type_id": "dpo_trainer",
+     "connect_from": [
+      {
+       "ref": "base",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      },
+      {
+       "ref": "pairs",
+       "to_port": "in_pairs",
+       "from_port": "out_pairs"
+      }
+     ],
+     "params": {},
+     "instruction": "Add an offline DPO Trainer.",
+     "explanation": "Learns from the fixed pairs only."
+    },
+    {
+     "ref": "prompts",
+     "action": "add",
+     "type_id": "prompt_dataset",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add prompts.",
+     "explanation": ""
+    },
+    {
+     "ref": "judge",
+     "action": "add",
+     "type_id": "llm_judge_reward",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add a judge.",
+     "explanation": ""
+    },
+    {
+     "ref": "odpo",
+     "action": "add",
+     "type_id": "online_dpo_trainer",
+     "connect_from": [
+      {
+       "ref": "base",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      },
+      {
+       "ref": "prompts",
+       "to_port": "in_prompts",
+       "from_port": "out_prompts"
+      },
+      {
+       "ref": "judge",
+       "to_port": "in_judge",
+       "from_port": "out_reward"
+      }
+     ],
+     "params": {},
+     "instruction": "Add an Online DPO Trainer.",
+     "explanation": "Writes two answers per prompt every step; the judge picks the winner."
+    }
+   ],
+   "pattern": "pattern_concept_on_off_policy"
+  }
+ },
+ {
+  "id": "entropy_collapse",
+  "title": "Entropy and mode collapse in RL",
+  "keywords": [
+   "entropy",
+   "collapse",
+   "mode collapse",
+   "diversity",
+   "same answer",
+   "temperature",
+   "exploration"
+  ],
+  "answer": "During RL the model can become sure of one way of answering and stop exploring. Then all G answers in a group look the same, rewards stop differing, and learning stalls. Signs: entropy falls, the share of same-reward groups rises, the answer distribution narrows (in multiple-choice tasks, it may pick the same letter for everything). Counters: a sampling temperature near 1, an entropy bonus, a reward that also checks quality, not only a single answer.",
+  "try": [
+   "Click “Build it with me”: a GRPO Trainer with temperature 0.3.",
+   "Press Validate: it warns that groups will be nearly identical.",
+   "Raise the temperature to 1.0 and Validate again."
+  ],
+  "related": [
+   "group_size",
+   "reward_hacking"
+  ],
+  "source": "TRL GRPO documentation; Cui et al. 2025 (entropy mechanism of RL for reasoning LMs)",
+  "tex": [
+   "H = -[[sum]]_{v} [[pi]](v \\mid s)\\,[[log]]\\,[[pi]](v \\mid s)"
+  ],
+  "parts": {
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   }
+  },
+  "order": [
+   "sum",
+   "pi",
+   "log"
+  ],
+  "icons": [
+   {
+    "type_id": "entropy_bonus",
+    "why": "Rewards keeping choices spread out."
+   },
+   {
+    "type_id": "grpo_trainer",
+    "why": "Its rollout temperature matters most."
+   },
+   {
+    "type_id": "reward_hacking_monitor",
+    "why": "Watch the run."
+   }
+  ],
+  "path": {
+   "id": "concept_entropy_collapse",
+   "title": "Entropy and mode collapse in RL",
+   "keywords": [],
+   "summary": "",
+   "steps": [
+    {
+     "ref": "base",
+     "action": "add",
+     "type_id": "base_model",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the starting model.",
+     "explanation": ""
+    },
+    {
+     "ref": "prompts",
+     "action": "add",
+     "type_id": "prompt_dataset",
+     "connect_from": [],
+     "params": {
+      "reference": "answer column (for a verifier)"
+     },
+     "instruction": "Add prompts.",
+     "explanation": ""
+    },
+    {
+     "ref": "ver",
+     "action": "add",
+     "type_id": "answer_verifier",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the verifier.",
+     "explanation": ""
+    },
+    {
+     "ref": "grpo",
+     "action": "add",
+     "type_id": "grpo_trainer",
+     "connect_from": [
+      {
+       "ref": "base",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      },
+      {
+       "ref": "prompts",
+       "to_port": "in_prompts",
+       "from_port": "out_prompts"
+      },
+      {
+       "ref": "ver",
+       "to_port": "in_reward",
+       "from_port": "out_reward"
+      }
+     ],
+     "params": {
+      "temperature": 0.3
+     },
+     "instruction": "Add a GRPO Trainer with a low temperature.",
+     "explanation": "Low temperature makes the answers in a group almost the same."
+    },
+    {
+     "action": "note",
+     "instruction": "Press Validate.",
+     "explanation": "It flags the low temperature. Change it to 1.0 in the trainer's hyperparameters."
+    }
+   ],
+   "pattern": "pattern_concept_entropy_collapse"
+  }
+ },
+ {
+  "id": "kto",
+  "title": "KTO: learning from thumbs up and thumbs down",
+  "keywords": [
+   "kto",
+   "kahneman",
+   "tversky",
+   "thumbs",
+   "binary feedback",
+   "unpaired"
+  ],
+  "answer": "KTO needs no pairs: each example is one answer marked good or bad. Good answers are pushed above a reference point and bad ones below it. When one label is rarer, its weight is raised so both count about equally.",
+  "try": [
+   "Click “Build it with me”.",
+   "Press Validate: it explains, with numbers, why the desirable weight should be about 3."
+  ],
+  "related": [
+   "dpo"
+  ],
+  "source": "Ethayarajh et al. 2024",
+  "tex": [],
+  "parts": {},
+  "order": [],
+  "icons": [
+   {
+    "type_id": "binary_feedback_dataset",
+    "why": "The thumbs up/down data."
+   },
+   {
+    "type_id": "kto_trainer",
+    "why": "The trainer, with desirable and undesirable weights."
+   }
+  ],
+  "scenario": "kto_thumbs"
+ },
+ {
+  "id": "lora",
+  "title": "LoRA: fine-tuning with a small adapter",
+  "keywords": [
+   "lora",
+   "low rank",
+   "adapter",
+   "peft",
+   "qlora",
+   "parameter efficient"
+  ],
+  "answer": "LoRA freezes the original weights and learns a small correction made of two thin matrices. A 4096 × 4096 layer has 16.8 million weights; with rank 16 the adapter has 131 thousand. Memory drops so far that a few-billion-parameter model fits on one GPU. It usually needs about 10× the learning rate of full fine-tuning.",
+  "try": [
+   "Click “Build it with me”.",
+   "Set the SFT learning rate to 2e-6 and press Validate: it says LoRA needs a higher rate."
+  ],
+  "related": [
+   "rlhf_pipeline"
+  ],
+  "source": "Hu et al. 2021",
+  "tex": [],
+  "parts": {},
+  "order": [],
+  "icons": [
+   {
+    "type_id": "base_model",
+    "why": "Frozen under the adapter."
+   },
+   {
+    "type_id": "lora_adapter",
+    "why": "The trainable part."
+   },
+   {
+    "type_id": "sft_trainer",
+    "why": "Any trainer can train through it."
+   }
+  ],
+  "path": {
+   "id": "concept_lora",
+   "title": "LoRA: fine-tuning with a small adapter",
+   "keywords": [],
+   "summary": "",
+   "steps": [
+    {
+     "ref": "base",
+     "action": "add",
+     "type_id": "base_model",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add the starting model.",
+     "explanation": "Its weights stay frozen."
+    },
+    {
+     "ref": "lora",
+     "action": "add",
+     "type_id": "lora_adapter",
+     "connect_from": [
+      {
+       "ref": "base",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      }
+     ],
+     "params": {},
+     "instruction": "Wrap it with a LoRA adapter.",
+     "explanation": "Only the adapter's small matrices are trained."
+    },
+    {
+     "ref": "data",
+     "action": "add",
+     "type_id": "sft_dataset",
+     "connect_from": [],
+     "params": {},
+     "instruction": "Add demonstrations.",
+     "explanation": ""
+    },
+    {
+     "ref": "sft",
+     "action": "add",
+     "type_id": "sft_trainer",
+     "connect_from": [
+      {
+       "ref": "lora",
+       "to_port": "in_model",
+       "from_port": "out_model"
+      },
+      {
+       "ref": "data",
+       "to_port": "in_demos",
+       "from_port": "out_demos"
+      }
+     ],
+     "params": {
+      "learning_rate": 0.0002
+     },
+     "instruction": "Add the SFT Trainer.",
+     "explanation": "2e-4 is a typical LoRA learning rate."
+    }
+   ],
+   "pattern": "pattern_concept_lora"
+  }
+ }
+]

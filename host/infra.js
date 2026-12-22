@@ -75,7 +75,9 @@
       const wid = `w${stage}`;
       nodes.push({ id: wid, kind: isRay ? "rayjob" : (nodeCount > 1 ? "indexedjob" : "job"), label: `Stage ${stage}: ${s.name}`,
         sub: `${isRay ? "RayJob (KubeRay)" : nodeCount > 1 ? `Indexed Job, ${nodeCount} pods` : "Job, 1 pod"} · ${gpuCount} × ${gpuType.split(" ")[0]} (${g.family})`,
-        inside, group: "gpu", stage, family: g.family });
+        inside, group: "gpu", stage, family: g.family,
+        placement: [`nodeSelector: instance-family=${g.family}`, "tolerates taint nvidia.com/gpu", ...(nodeCount > 1 ? [`podAntiAffinity: 1 pod per node (${nodeCount} nodes)`] : [])],
+        mounts: ["S3 at /checkpoints", "script at /app", "HF_TOKEN from Secret"] });
       links.push({ from: lastCkpt || (s.model.fromStage ? "s3" : (usesHub ? "hub" : "s3")), to: wid, label: lastCkpt ? `checkpoint of stage ${stage - 1}` : "base model", kind: "data" });
       if (s.data.dataset) links.push({ from: /^s3:|^\//.test(s.data.dataset) || !usesHub ? "s3" : "hub", to: wid, label: "training data", kind: "data" });
       links.push({ from: wid, to: "s3", label: `checkpoint → /checkpoints/${s.output_dir}`, kind: "data" });
@@ -84,17 +86,19 @@
       // vLLM server mode: its own Deployment on its own GPUs
       if (vllmServer) {
         const vid = `vllm${stage}`;
-        nodes.push({ id: vid, kind: "deployment", label: `vLLM server for stage ${stage}`, sub: `Deployment + Service · ${perNode} × ${gpuType.split(" ")[0]}`, group: "gpu", stage, family: g.family });
+        nodes.push({ id: vid, kind: "deployment", label: `vLLM server for stage ${stage}`, sub: `Deployment + Service · ${perNode} × ${gpuType.split(" ")[0]}`, group: "gpu", stage, family: g.family,
+          placement: [`nodeSelector: instance-family=${g.family}`, "tolerates taint nvidia.com/gpu", "podAffinity: prefer the trainer's node"], mounts: ["S3 at /checkpoints"] });
         links.push({ from: wid, to: vid, label: "prompts → answers", kind: "data" });
         links.push({ from: wid, to: vid, label: "new weights after each update (NCCL)", kind: "sync" });
         pools[g.family].gpus = Math.min(g.max, pools[g.family].gpus + perNode);
-        files[`k8s/${10 + stage}a-vllm-${stage}.yaml`] = vllmYaml(stage, s, perNode, g.family);
+        files[`k8s/${10 + stage}-stage${stage}-1-vllm-server.yaml`] = vllmYaml(stage, s, perNode, g.family, name);
       }
       // code sandbox and judge
       if (rw.includes("unit_test_reward")) {
         if (!nodes.some(n => n.id === "sandbox")) {
-          nodes.push({ id: "sandbox", kind: "deployment", label: "Code sandbox", sub: "Deployment · gVisor (runsc) · CPU", group: "cpu" });
-          files["k8s/03-sandbox.yaml"] = sandboxYaml();
+          nodes.push({ id: "sandbox", kind: "deployment", label: "Code sandbox", sub: "Deployment · gVisor (runsc) · CPU", group: "cpu",
+            placement: ["runtimeClassName: gvisor", "NetworkPolicy: no egress", "no service account token"] });
+          files["k8s/06-code-sandbox.yaml"] = sandboxYaml();
         }
         links.push({ from: wid, to: "sandbox", label: "run tests", kind: "data" });
       }
@@ -102,7 +106,7 @@
         if (!nodes.some(n => n.id === "judge")) nodes.push({ id: "judge", kind: "external", label: "Judge model endpoint", sub: "Amazon Bedrock or a vLLM Deployment", group: "external" });
         links.push({ from: wid, to: "judge", label: "score answers", kind: "data" });
       }
-      files[`k8s/${10 + stage}b-${name}.yaml`] = isRay ? rayJobYaml(stage, s, name, perNode, nodeCount, g.family)
+      files[`k8s/${10 + stage}-stage${stage}-2-train-${slug(s.method)}.yaml`] = isRay ? rayJobYaml(stage, s, name, perNode, nodeCount, g.family)
         : jobYaml(stage, s, name, perNode, nodeCount, g.family, vllmServer);
       if (isRay && s.framework === "OpenRLHF") warnings.push(`${s.name}: the RayJob runs a placeholder entrypoint. Replace it with your OpenRLHF launch command (see recipe.json).`);
       if (isRay && s.framework === "veRL") warnings.push(`${s.name}: the RayJob runs a placeholder entrypoint. Replace it with your veRL launch command and the settings in recipe.json.`);
@@ -114,39 +118,85 @@
     if (tracker) {
       const b = P(tracker, "backend");
       if (b === "Weights & Biases") nodes.push({ id: "tracker", kind: "external", label: "Weights & Biases", sub: "hosted; API key in a Secret", group: "external" });
-      else { nodes.push({ id: "tracker", kind: "deployment", label: b, sub: "Deployment + Service · CPU", group: "cpu" }); files["k8s/04-tracker.yaml"] = trackerYaml(b); }
+      else { nodes.push({ id: "tracker", kind: "deployment", label: b, sub: "Deployment + Service · CPU", group: "cpu" }); files["k8s/07-tracker.yaml"] = trackerYaml(b); }
       recipe.stages.forEach((s, i) => links.push({ from: `w${i + 1}`, to: "tracker", label: "metrics", kind: "metric" }));
     }
     const evals = v.nodes.filter(n => ["benchmark_eval", "win_rate_eval", "safety_eval", "final_checker"].includes(n.type_id));
     if (evals.length && lastCkpt) {
-      nodes.push({ id: "eval", kind: "job", label: "Evaluation", sub: `Job · 1 GPU · ${evals.map(e => v.comp(e).display_name.split(" (")[0]).join(", ")}`, group: "gpu" });
+      nodes.push({ id: "eval", kind: "job", label: "Evaluation", sub: `Job · 1 GPU · ${evals.map(e => v.comp(e).display_name.split(" (")[0]).join(", ")}`, group: "gpu",
+        family: (Object.values(pools)[0] || { family: "g6e" }).family, mounts: ["S3 at /checkpoints"] });
       links.push({ from: "s3", to: "eval", label: "final checkpoint + held-out prompts", kind: "data" });
       links.push({ from: "eval", to: "s3", label: "scores", kind: "data" });
-      files["k8s/90-eval.yaml"] = evalYaml(recipe, Object.values(pools)[0] || { family: "g6e" });
+      files["k8s/90-evaluation.yaml"] = evalYaml(recipe, Object.values(pools)[0] || { family: "g6e" });
     }
     const serve = v.nodes.find(n => n.type_id === "serve_policy");
     if (serve && lastCkpt) {
       const replicas = Number(P(serve, "replicas")) || 1;
-      nodes.push({ id: "serve", kind: "deployment", label: `Serving (${P(serve, "engine")})`, sub: `Deployment + Service · ${replicas} replica${replicas > 1 ? "s" : ""} · 1 GPU each`, group: "gpu" });
+      nodes.push({ id: "serve", kind: "deployment", label: `Serving (${P(serve, "engine")})`, sub: `Deployment + Service · ${replicas} replica${replicas > 1 ? "s" : ""} · 1 GPU each`, group: "gpu",
+        family: (Object.values(pools)[0] || { family: "g6e" }).family, placement: ["topologySpread: across zones"], mounts: ["S3 at /checkpoints"] });
       links.push({ from: "s3", to: "serve", label: "final weights", kind: "data" });
-      files["k8s/95-serve.yaml"] = serveYaml(recipe, P(serve, "engine"), replicas, Object.values(pools)[0] || { family: "g6e" });
+      files["k8s/95-serving.yaml"] = serveYaml(recipe, P(serve, "engine"), replicas, Object.values(pools)[0] || { family: "g6e" });
     }
     if (!pools.g6e && (evals.length || serve) && !Object.keys(pools).length) pools.g6e = { family: "g6e", gpus: 1, nodes: 1, type: "L40S 48GB" };
 
-    files["k8s/00-namespace.yaml"] = namespaceYaml();
-    files["k8s/01-storage.yaml"] = storageYaml();
-    files["k8s/02-nodepools.yaml"] = nodepoolsYaml(Object.values(pools));
-    files["k8s/05-configmap-script.yaml"] = scriptConfigMap(R.trlScript(recipe));
+    const totalGpus = Object.values(pools).reduce((a, p) => a + p.gpus * Math.max(1, p.nodes), 0) + (evals.length ? 1 : 0) + (serve ? Number(P(serve, "replicas")) || 1 : 0);
+    files["k8s/00-namespace-access.yaml"] = namespaceYaml(totalGpus);
+    files["k8s/01-secrets.yaml"] = secretsYaml(!!tracker && P(tracker, "backend") === "Weights & Biases");
+    files["k8s/02-storage-s3.yaml"] = storageYaml();
+    files["k8s/03-node-pools.yaml"] = nodepoolsYaml(Object.values(pools));
+    files["k8s/04-network-policies.yaml"] = netpolYaml(nodes.some(n => n.id === "sandbox"));
+    files["k8s/05-training-script.yaml"] = scriptConfigMap(R.trlScript(recipe));
+    const objects = diagramObjects(nodes, Object.values(pools), recipe, { usesHub, tracker: tracker && P(tracker, "backend"), ray: recipe.stages.some(s => s.framework === "veRL" || s.framework === "OpenRLHF"), sandbox: nodes.some(n => n.id === "sandbox") });
     files["k8s/Dockerfile"] = dockerfile();
     files["k8s/README.md"] = readme(Object.keys(files).sort(), warnings);
     const ordered = Object.fromEntries(Object.keys(files).sort().map(k => [k, files[k]]));
-    return { nodes, links, files: ordered, warnings, pools: Object.values(pools), stages: recipe.stages.length };
+    return { nodes, links, files: ordered, warnings, pools: Object.values(pools), stages: recipe.stages.length, ...objects };
   }
 
+  // ---------------------------------------------------------------- diagram objects
+  // Everything the architecture diagram draws besides the workloads: AWS services,
+  // cluster add-ons, the namespace's configuration objects, node pools, and how they connect.
+  function diagramObjects(nodes, pools, recipe, o) {
+    const aws = [{ id: "s3", icon: "aws/Arch_Amazon-Simple-Storage-Service_48.svg", label: "Amazon S3", sub: "YOUR_BUCKET: data, checkpoints" },
+      { id: "iam", icon: "aws/Res_AWS-Identity-Access-Management_Role_48.svg", label: "IAM role", sub: "S3 read/write for the pods" },
+      { id: "ecr", icon: "aws/Arch_Amazon-Elastic-Container-Registry_48.svg", label: "Amazon ECR", sub: "trainer image" }];
+    const external = [];
+    if (o.usesHub) external.push({ id: "hub", label: "Hugging Face Hub", sub: "base models, datasets", mono: "HF" });
+    if (o.tracker === "Weights & Biases") external.push({ id: "tracker", label: "Weights & Biases", sub: "run metrics", mono: "W&B" });
+    if (nodes.some(n => n.id === "judge")) aws.push({ id: "judge", icon: "aws/Arch_Amazon-Bedrock_48.svg", label: "Judge model", sub: "Amazon Bedrock or a vLLM Deployment" });
+    const addons = [{ id: "karpenter", label: "Karpenter", sub: "launches and removes nodes", mono: "K" },
+      { id: "nvidia", label: "NVIDIA device plugin", sub: "exposes nvidia.com/gpu", mono: "NV" },
+      { id: "s3csi", label: "Mountpoint S3 CSI driver", sub: "mounts S3 as a volume", mono: "CSI" },
+      { id: "podid", label: "Pod Identity agent", sub: "gives pods the IAM role", mono: "ID" }];
+    if (o.ray) addons.push({ id: "kuberay", label: "KubeRay operator", sub: "runs RayJobs", mono: "Ray" });
+    if (o.sandbox) addons.push({ id: "gvisor", label: "gVisor (runsc)", sub: "sandboxed container runtime", mono: "gV" });
+    const config = [{ id: "sa", icon: "k8s/sa.svg", label: "rl-trainer", sub: "ServiceAccount" },
+      { id: "secret", icon: "k8s/secret.svg", label: "rl-canvas-tokens", sub: "Secret: HF_TOKEN" },
+      { id: "cm", icon: "k8s/cm.svg", label: "rl-canvas-script", sub: "ConfigMap: train_trl.py" },
+      { id: "pvc", icon: "k8s/pvc.svg", label: "rl-canvas-s3", sub: "PersistentVolumeClaim" },
+      { id: "pv", icon: "k8s/pv.svg", label: "rl-canvas-s3", sub: "PersistentVolume (S3)" },
+      { id: "netpol", icon: "k8s/netpol.svg", label: "network rules", sub: o.sandbox ? "same-namespace only; sandbox no egress" : "same-namespace only" },
+      { id: "quota", icon: "k8s/quota.svg", label: "rl-canvas-quota", sub: "ResourceQuota: GPU ceiling" }];
+    const poolList = pools.map(p => ({ id: "pool-" + p.family, family: p.family, label: `NodePool gpu-${p.family}`, gpu: true,
+      sub: `${p.type} · up to ${p.gpus} GPU per node${p.nodes > 1 ? ` · ${p.nodes} nodes` : ""}`, taint: "taint nvidia.com/gpu: NoSchedule" }));
+    if (nodes.some(n => n.group === "cpu")) poolList.push({ id: "pool-cpu", family: "cpu", label: "NodePool cpu", sub: "m / c instances", taint: "no taint" });
+    const infraLinks = [
+      { from: "sa", to: "iam", label: "Pod Identity: pods act as this role", kind: "security" },
+      { from: "iam", to: "s3", label: "allows read/write", kind: "security" },
+      { from: "pvc", to: "pv", label: "bound to", kind: "config" },
+      { from: "pv", to: "s3", label: "mounted by the S3 CSI driver", kind: "data" },
+      { from: "karpenter", to: "pools", label: "launches nodes for waiting pods", kind: "control" },
+      { from: "ecr", to: "pools", label: "image pull", kind: "data" },
+      { from: "cm", to: "workloads", label: "mounted at /app", kind: "config" },
+      { from: "secret", to: "workloads", label: "env HF_TOKEN", kind: "security" },
+      { from: "pvc", to: "workloads", label: "mounted at /checkpoints", kind: "data" },
+    ];
+    return { aws, external, addons, config, poolList, infraLinks };
+  }
   // ---------------------------------------------------------------- manifests
   const header = (what) => `# ${what}\n# Generated by RL Post-Training Canvas. A starting point: review before applying.\n`;
-  function namespaceYaml() {
-    return header("Namespace and the service account the pods use to read and write S3") + `apiVersion: v1
+  function namespaceYaml(gpus) {
+    return header("Namespace, the service account the pods use to reach S3, and a GPU quota") + `apiVersion: v1
 kind: Namespace
 metadata:
   name: ${NS}
@@ -159,7 +209,59 @@ kind: ServiceAccount
 metadata:
   name: rl-trainer
   namespace: ${NS}
+---
+# A ceiling on what this namespace may request, so a mistake cannot start 100 GPUs.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: rl-canvas-quota
+  namespace: ${NS}
+spec:
+  hard:
+    requests.nvidia.com/gpu: "${Math.max(1, gpus)}"
+    pods: "50"
 `;
+  }
+  function secretsYaml(wandb) {
+    return header("Tokens the pods read as environment variables. Fill in, or create with kubectl and do not commit real values.") + `# kubectl -n ${NS} create secret generic rl-canvas-tokens --from-literal=HF_TOKEN=... ${wandb ? "--from-literal=WANDB_API_KEY=..." : ""}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: rl-canvas-tokens
+  namespace: ${NS}
+type: Opaque
+stringData:
+  HF_TOKEN: "REPLACE_ME"${wandb ? `
+  WANDB_API_KEY: "REPLACE_ME"` : ""}
+`;
+  }
+  function netpolYaml(sandbox) {
+    let y = header("Network rules: only pods in this namespace may talk to each other") + `apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: same-namespace-only
+  namespace: ${NS}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+`;
+    if (sandbox) y += `---
+# The code sandbox runs model-written code: it may receive requests but send nothing out.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-no-egress
+  namespace: ${NS}
+spec:
+  podSelector:
+    matchLabels: { app: code-sandbox }
+  policyTypes: [Egress]
+  egress: []
+`;
+    return y;
   }
   function storageYaml() {
     return header("S3 bucket mounted into pods with the Mountpoint for Amazon S3 CSI driver (EKS add-on aws-mountpoint-s3-csi-driver)") + `apiVersion: v1
@@ -198,7 +300,25 @@ spec:
 `;
   }
   function nodepoolsYaml(pools) {
-    let y = header("Karpenter node pools: GPU nodes appear when a GPU pod is waiting and go away when it is done.\n# Assumes an EC2NodeClass named \"default\" and the NVIDIA device plugin on the cluster.");
+    let y = header("Karpenter: how nodes are launched (EC2NodeClass) and which nodes may be launched (NodePools).\n# GPU nodes appear when a GPU pod is waiting and are removed 5 minutes after they are empty.") + `apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: rl-canvas
+spec:
+  role: "KarpenterNodeRole-YOUR_CLUSTER"
+  amiSelectorTerms:
+    - alias: al2023@latest        # with an alias Karpenter picks the matching variant, including the NVIDIA one for GPU types
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: "YOUR_CLUSTER"
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: "YOUR_CLUSTER"
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs: { volumeSize: 200Gi, volumeType: gp3, encrypted: true }   # room for large container images
+---
+`;
     pools.forEach(p => {
       y += `apiVersion: karpenter.sh/v1
 kind: NodePool
@@ -210,7 +330,7 @@ spec:
       nodeClassRef:
         group: karpenter.k8s.aws
         kind: EC2NodeClass
-        name: default
+        name: rl-canvas
       requirements:
         - key: karpenter.k8s.aws/instance-family
           operator: In
@@ -240,7 +360,7 @@ spec:
       nodeClassRef:
         group: karpenter.k8s.aws
         kind: EC2NodeClass
-        name: default
+        name: rl-canvas
       requirements:
         - key: karpenter.k8s.aws/instance-category
           operator: In
@@ -276,7 +396,14 @@ spec:
           command: ["bash", "-c"]
           args:
             - ${cmd}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
           env:
+            - name: HF_TOKEN
+              valueFrom: { secretKeyRef: { name: rl-canvas-tokens, key: HF_TOKEN, optional: true } }
+            - name: WANDB_API_KEY
+              valueFrom: { secretKeyRef: { name: rl-canvas-tokens, key: WANDB_API_KEY, optional: true } }
             - name: RLC_STAGE
               value: "${stage}"           # train_trl.py runs only this stage
             - name: HF_HOME
@@ -333,6 +460,12 @@ spec:
     spec:
       subdomain: ${name}
       restartPolicy: Never
+      affinity:
+        podAntiAffinity:          # one training pod per GPU node
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: { job-name: ${name} }
+              topologyKey: kubernetes.io/hostname
 ${podCommon(perNode, family)}
       containers:
 ${trainContainer(stage, s, perNode, extra, `torchrun --nnodes ${nodeCount} --nproc_per_node ${perNode} --node_rank $JOB_COMPLETION_INDEX --master_addr ${name}-0.${name} --master_port 29500 /app/train_trl.py`)}
@@ -395,7 +528,7 @@ spec:
                   claimName: rl-canvas-s3
 `;
   }
-  function vllmYaml(stage, s, perNode, family) {
+  function vllmYaml(stage, s, perNode, family, trainJob) {
     const model = s.model.fromStage ? `/checkpoints/${s.model.id}` : s.model.id;
     return header(`vLLM server for stage ${stage} (TRL vllm_mode="server"). Start it before the stage ${stage} Job.`) + `apiVersion: apps/v1
 kind: Deployment
@@ -410,6 +543,14 @@ spec:
     metadata:
       labels: { app: vllm-${stage} }
     spec:
+      affinity:
+        podAffinity:              # prefer the trainer's node, so weight updates stay on fast local links
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels: { job-name: ${trainJob} }
+                topologyKey: kubernetes.io/hostname
 ${podCommon(perNode, family)}
       containers:
         - name: vllm
@@ -565,6 +706,12 @@ spec:
     metadata:
       labels: { app: serve-policy }
     spec:
+      topologySpreadConstraints:  # spread replicas across Availability Zones
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: serve-policy }
 ${podCommon(1, pool.family)}
       containers:
         - name: server
@@ -615,9 +762,17 @@ Generated by RL Post-Training Canvas from the pipeline on the canvas. Review eve
 
 ## Before you start
 - An EKS cluster with Karpenter, an EC2NodeClass named "default", and the NVIDIA device plugin.
-- The Mountpoint for Amazon S3 CSI driver add-on, a bucket, and an IAM role for the rl-trainer service account (EKS Pod Identity).
+- The Mountpoint for Amazon S3 CSI driver add-on, a bucket, and an IAM role for the rl-trainer service account (EKS Pod Identity agent add-on).
+- A CNI that enforces NetworkPolicy (the Amazon VPC CNI with network policy enabled, or Calico).
+- gVisor (runsc) installed on the CPU nodes, only if the code sandbox is used.
 - The KubeRay operator, only if a stage runs on veRL or OpenRLHF.
 - Build and push the trainer image from the Dockerfile, then replace YOUR_REGISTRY, YOUR_BUCKET and YOUR_CLUSTER.
+
+## What the numbers mean
+The number at the front of each file is its place in the apply order; files sort by name in that order.
+- 00–09: shared things every workload needs: namespace and access, secrets, S3 storage, node pools, network rules, the training script, then shared services (code sandbox, tracker).
+- 1N: training stage N. 1N-stageN-1 is its vLLM server (only when the trainer uses vLLM server mode), 1N-stageN-2 is the training job itself. Stage 1 is 11, stage 2 is 12, and so on.
+- 90: evaluation of the final checkpoint. 95: serving.
 
 ## Apply in this order
 ${names.filter(n => n.endsWith(".yaml")).map(n => "kubectl apply -f " + n).join("\n")}
