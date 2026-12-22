@@ -107,6 +107,16 @@
       const n = createNode(m.payload, nextFreeColumnX(), 80);
       if (n) { placeNear(n); render(); emitChange(); focusNode(n.id); setTimeout(() => showLinkOptions(n.id), 0); }
     }
+    else if (m.command === "set_slot") {
+      // Apply a best-practice change inside a trainer box: swap the slot and/or set its settings.
+      const p = m.payload || {}, n = nodeById(p.node);
+      if (n && n.container && n.container.rl) {
+        if (p.type_id && p.type_id !== n.container.slots[p.ref]) replaceSlot(n, p.ref, p.type_id);
+        if (p.params) n.container.params[p.ref] = { ...(n.container.params[p.ref] || {}), ...p.params };
+        render(); renderProps(); emitChange();
+        post({ type: "graph", graph: serialize(), reason: "infra" });
+      }
+    }
     else if (m.command === "locate") { const ct = comp(m.payload); if (ct) locatePaletteItem(ct.id, ct.display_name); }
     else if (m.command === "close_guide") { clearTimeout(guideTimer); guide = null; const gp = $("guide-panel"); if (gp) gp.hidden = true; }
     else if (m.command === "drop_pattern") { const r = svg.getBoundingClientRect(); const w = screenToWorld(r.left + (design.nodes.length ? 80 : 340), r.top + 70); dropComposite(m.payload, Math.max(w.x, nextFreeColumnX()), w.y); render(); emitChange(); setTimeout(fitView, 50); }

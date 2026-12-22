@@ -304,3 +304,19 @@ test("questions find the right concept, even with typos", () => {
     html.forEach(h => assert.doesNotMatch(h, /katex-error/, c.id));
   }
 });
+
+test("the best-practice review gives the right advice for the stage's size and GPUs", () => {
+  const I = require("../host/infra.js");
+  const g1 = fromPattern("pattern_rloo_code");
+  let adv = I.build(g1, cat).advice.map(a => a.title);
+  assert.ok(adv.some(t => /generate with vLLM/.test(t)), adv.join(" | "));
+  const graph = fromPattern("pattern_grpo_rlvr");
+  adv = I.build(graph, cat).advice;
+  assert.ok(adv.some(a => /keep generation in the training pod/.test(a.title)));
+  graph.nodes.find(n => n.type_id === "gpu_pool").params.count = 8;
+  adv = I.build(graph, cat).advice;
+  const srv = adv.find(a => /own GPUs/.test(a.title));
+  assert.ok(srv && srv.action.params.vllm_mode === "server");
+  const dpo = I.build(fromPattern("pattern_sft_then_dpo"), cat).advice;
+  assert.ok(dpo.some(a => a.action && a.action.type_id === "ref_precomputed"));
+});

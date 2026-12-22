@@ -35,7 +35,7 @@
     const P = (n, k) => A._param(n, k, cat);
     const up = (id, port) => v.inEdges(id, port).map(e => v.byId[e.source.node]).filter(Boolean);
     const recipe = R.build(graph, cat);
-    const warnings = [];
+    const warnings = [], advice = [];
     const nodes = []; // architecture boxes: {id, kind, label, sub, group, stage}
     const links = []; // {from, to, label, kind}
     const files = {};
@@ -65,15 +65,23 @@
       const rollout = slots.rollout && slots.rollout.active ? slots.rollout.params : null;
       const vllmServer = rollout && rollout.engine === "vLLM" && rollout.vllm_mode === "server";
       const isRay = s.framework === "veRL" || s.framework === "OpenRLHF";
-      const inside = ["policy (trainable)"];
-      if (slots.ref && slots.ref.active) inside.push(slots.ref.type_id === "ref_precomputed" ? "reference log-probs (precomputed)" : "reference (frozen)");
-      if (slots.critic && slots.critic.active) inside.push("critic (trainable)");
-      if (rollout && !vllmServer) inside.push(rollout.engine === "vLLM" ? "vLLM engine (colocated)" : "generation (HF)");
+      // What this one training process holds in GPU memory (TRL runs one Python process per GPU).
+      const lora = !!(s.model.lora || s.model.qlora);
+      const inside = [{ t: "policy (trainable)" }];
+      if (slots.ref && slots.ref.active) {
+        if (slots.ref.type_id === "ref_precomputed") inside.push({ t: "reference log-probs, computed once before training", note: "no reference model in memory" });
+        else if (lora) inside.push({ t: "reference = base with the adapter off", note: "no second copy (LoRA)" });
+        else inside.push({ t: "reference (frozen copy of the weights)", note: "second copy in memory" });
+      }
+      if (slots.critic && slots.critic.active) inside.push({ t: "critic (trainable)", note: "a third model; Ray frameworks can place it on other GPUs" });
+      if (rollout && !vllmServer) inside.push(rollout.engine === "vLLM" ? { t: "vLLM engine, sharing the training GPUs", note: "server mode moves it to its own pod" } : { t: "generation by the policy itself (HF generate)", note: "slow; vLLM is the usual choice" });
       const rw = (s.rewards || []).map(r => r.type_id);
-      if (rw.some(x => ["answer_verifier", "format_reward", "length_penalty"].includes(x))) inside.push("reward functions (Python)");
-      if (rw.includes("reward_model_pretrained") || rw.includes("__stage_rm")) inside.push("reward model (frozen)");
+      if (rw.some(x => ["answer_verifier", "format_reward", "length_penalty"].includes(x))) inside.push({ t: "reward functions (plain Python, no model)" });
+      if (rw.includes("reward_model_pretrained") || rw.includes("__stage_rm")) inside.push({ t: "reward model (frozen)", note: "can be served as its own pod" });
       const wid = `w${stage}`;
+      advice.push(...adviseStage({ stage, s, t, slots, rollout, vllmServer, gpuCount, gpuType, lora, rw, isRay, v, P, cat }));
       nodes.push({ id: wid, kind: isRay ? "rayjob" : (nodeCount > 1 ? "indexedjob" : "job"), label: `Stage ${stage}: ${s.name}`,
+        heading: isRay ? "Ray places each model on its own GPU group:" : `One training process${perNode > 1 ? ` per GPU (${perNode})` : ""}. In its GPU memory:`,
         sub: `${isRay ? "RayJob (KubeRay)" : nodeCount > 1 ? `Indexed Job, ${nodeCount} pods` : "Job, 1 pod"} · ${gpuCount} × ${gpuType.split(" ")[0]} (${g.family})`,
         inside, group: "gpu", stage, family: g.family,
         placement: [`nodeSelector: instance-family=${g.family}`, "tolerates taint nvidia.com/gpu", ...(nodeCount > 1 ? [`podAntiAffinity: 1 pod per node (${nodeCount} nodes)`] : [])],
@@ -150,9 +158,46 @@
     files["k8s/Dockerfile"] = dockerfile();
     files["k8s/README.md"] = readme(Object.keys(files).sort(), warnings);
     const ordered = Object.fromEntries(Object.keys(files).sort().map(k => [k, files[k]]));
-    return { nodes, links, files: ordered, warnings, pools: Object.values(pools), stages: recipe.stages.length, ...objects };
+    return { nodes, links, files: ordered, warnings, advice, pools: Object.values(pools), stages: recipe.stages.length, ...objects };
   }
 
+  // ---------------------------------------------------------------- best-practice review
+  // Rules of thumb for how to split a training stage across pods. Each says why, and
+  // gives an "apply" change when the canvas can make it by itself. Model sizes come from
+  // the Base Model's "Size (billions of parameters)".
+  function adviseStage(c) {
+    const { stage, s, t, slots, rollout, vllmServer, gpuCount, lora, rw, isRay, v, P } = c;
+    const out = [], m = s.method, online = ["grpo", "rloo", "online_dpo", "ppo", "reinforce_pp"].includes(m);
+    const trlVllm = ["grpo", "rloo", "online_dpo"].includes(m);  // TRL's vLLM integration covers these trainers only
+    let base = null; { let n = v.inEdges(t.id, "in_model")[0], g = 0; while (n && g++ < 20) { const x = v.byId[n.source.node]; if (!x) break; if (x.type_id === "base_model") { base = x; break; } n = v.inEdges(x.id, "in_model")[0]; } }
+    const size = base ? Number(P(base, "size_b")) || 1 : null;
+    const tag = `Stage ${stage} (${s.name})`;
+    if (trlVllm && rollout && rollout.engine !== "vLLM" && !isRay)
+      out.push({ stage, level: "change", title: `${tag}: generate with vLLM`, why: "Online RL spends most of its time writing answers. With HF generate the policy writes them itself, one batch at a time; vLLM batches and caches far better. TRL supports vLLM for GRPO, RLOO and Online DPO.",
+        action: { kind: "slot", node: t.id, ref: "rollout", params: { engine: "vLLM", vllm_mode: gpuCount >= 4 ? "server" : "colocate" } }, label: gpuCount >= 4 ? "Use vLLM in server mode" : "Use vLLM (colocate)" });
+    if (trlVllm && rollout && rollout.engine === "vLLM" && !vllmServer && gpuCount >= 4 && !isRay)
+      out.push({ stage, level: "change", title: `${tag}: give generation its own GPUs`, why: `With ${gpuCount} GPUs, run vLLM as a separate server on some of them and train on the rest. TRL's docs: server mode suits dedicated inference GPUs; colocate shares memory with training and can contend for it. The diagram then shows two pods.`,
+        action: { kind: "slot", node: t.id, ref: "rollout", params: { vllm_mode: "server" } }, label: "Switch to vLLM server mode" });
+    if (trlVllm && rollout && rollout.engine === "vLLM" && !vllmServer && gpuCount < 4)
+      out.push({ stage, level: "ok", title: `${tag}: keep generation in the training pod`, why: `With ${gpuCount} GPU${gpuCount > 1 ? "s" : ""} there is no GPU to spare for a separate vLLM server; colocate mode (TRL's default) uses the same GPUs for both. Revisit at 4 or more GPUs.` });
+    if (slots.ref && slots.ref.active && !lora && ["dpo", "ipo", "kto"].includes(m) && slots.ref.type_id === "reference_model")
+      out.push({ stage, level: "change", title: `${tag}: precompute the reference`, why: "Offline preference methods need the reference model only to score the fixed dataset. Scoring it once before training frees the memory of a whole second model for the run (TRL: precompute_ref_log_probs).",
+        action: { kind: "slot", node: t.id, ref: "ref", type_id: "ref_precomputed" }, label: "Use precomputed reference log-probs" });
+    if (slots.ref && slots.ref.active && !lora && online && size && size >= 7)
+      out.push({ stage, level: "consider", title: `${tag}: avoid a second ${size}B copy`, why: `The KL term keeps a frozen ${size}B reference in memory next to the policy. Training through a LoRA adapter makes the reference free (adapter off). For GRPO, beta 0 (TRL's default) drops it entirely.` });
+    if ((rw.includes("reward_model_pretrained") || rw.includes("__stage_rm")) && online)
+      out.push({ stage, level: "consider", title: `${tag}: serve the reward model on its own`, why: "A learned reward model only scores answers. Running it as its own inference Deployment (one GPU, more replicas when scoring is slow) keeps training GPUs for the policy, and the same server can be reused for Best-of-N and evaluation. In TRL this needs a reward function that calls the server over HTTP." });
+    if (rw.includes("llm_judge_reward"))
+      out.push({ stage, level: "ok", title: `${tag}: the judge is already outside the pod`, why: "An LLM judge is an API call (Amazon Bedrock or a vLLM Deployment), so it never uses the training GPUs." });
+    if (m === "ppo" && !isRay && !((size && size >= 7) || gpuCount >= 8))
+      out.push({ stage, level: "consider", title: `${tag}: generation is the slow part`, why: "TRL's PPO generates with the policy itself; its vLLM integration covers GRPO, RLOO and Online DPO only. For faster PPO rollouts, OpenRLHF and veRL run PPO with vLLM generation on separate GPUs." });
+    if (m === "ppo" && !isRay && ((size && size >= 7) || gpuCount >= 8))
+      out.push({ stage, level: "consider", title: `${tag}: run PPO on a Ray framework`, why: `PPO holds four models: policy, reference, critic and reward model. ${size ? `At ${size}B` : "At this scale"} that is usually too much for one process; OpenRLHF and veRL place each on its own GPU group (separate Ray worker pods). Change the framework icon on the trainer's add-ons to OpenRLHF or veRL.` });
+    if (gpuCount > 8 && !isRay && !v.inEdges(t.id, "in_addons").some(e => v.byId[e.source.node] && v.byId[e.source.node].type_id === "deepspeed_zero"))
+      out.push({ stage, level: "consider", title: `${tag}: shard across nodes`, why: `${gpuCount} GPUs means several nodes. Add DeepSpeed ZeRO / FSDP to the trainer so weights, gradients and optimizer state are split instead of copied on every GPU.` });
+    if (!out.length) out.push({ stage, level: "ok", title: `${tag}: one pod is the right shape`, why: "Everything this stage needs fits in one training process, and splitting it would only add network hops." });
+    return out;
+  }
   // ---------------------------------------------------------------- diagram objects
   // Everything the architecture diagram draws besides the workloads: AWS services,
   // cluster add-ons, the namespace's configuration objects, node pools, and how they connect.

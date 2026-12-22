@@ -89,7 +89,10 @@
       let wy = top + 52;
       workloadsOf(p).forEach(n => {
         const x = px + 14, w = PW - 28;
-        const subL = wrap(n.sub || "", 44), ins = (n.inside || []), tags = (n.placement || []), mounts = n.mounts || [];
+        const subL = wrap(n.sub || "", 44), tags = (n.placement || []), mounts = n.mounts || [];
+        const ins = (n.inside || []).flatMap(it => typeof it === "string" ? [{ l: "• " + it, c: "id-i" }]
+          : [{ l: "• " + it.t, c: "id-i" }, ...(it.note ? [{ l: "   → " + it.note, c: "id-note" }] : [])]);
+        if (n.heading && ins.length) ins.unshift({ l: n.heading, c: "id-head" });
         const mL = mounts.length ? wrap("mounts: " + mounts.join(" · "), 50) : [];
         const h = 40 + subL.length * 12 + (ins.length ? 6 + ins.length * 13 : 0) + (tags.length ? 8 + tags.length * 15 : 0) + (mL.length ? 6 + mL.length * 12 : 0);
         box[n.id] = { x, y: wy, w, h };
@@ -97,7 +100,7 @@
           + iconImg(x + 8, wy + 8, 26, KIND_ICON[n.kind] || "k8s/pod.svg") + iconImg(x + w - 30, wy + 8, 22, "k8s/pod.svg")
           + t(x + 40, wy + 20, n.label, "id-t") + subL.map((l, i) => t(x + 40, wy + 33 + i * 12, l, "id-s")).join("");
         let yy = wy + 36 + subL.length * 12;
-        if (ins.length) { yy += 6; ins.forEach(l => { g += t(x + 14, yy + 4, "• " + l, "id-i"); yy += 13; }); }
+        if (ins.length) { yy += 6; ins.forEach(l => { g += t(x + 14, yy + 4, l.l, l.c); yy += 13; }); }
         if (tags.length) { yy += 6; tags.forEach(l => { const tw = Math.min(w - 24, 10 + l.length * 5.4); g += `<rect x="${x + 12}" y="${yy - 6}" width="${tw}" height="13" rx="6" class="id-tag"/>` + t(x + 17, yy + 4, l, "id-tagt"); yy += 15; }); }
         if (mL.length) { yy += 6; mL.forEach(l => { g += t(x + 14, yy + 4, l, "id-m"); yy += 12; }); }
         svg += g + "</g>";

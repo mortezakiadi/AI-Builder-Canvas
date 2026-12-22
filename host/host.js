@@ -574,10 +574,14 @@
       modal("Infrastructure: Kubernetes on Amazon EKS", `
         <p class="lead">How this pipeline would run on an EKS cluster. Each training stage is one GPU workload that reads and writes S3; GPU nodes come and go with Karpenter. The manifests are a starting point: review them before applying.</p>
         ${m.warnings.length ? `<p class="warnline">${m.warnings.map(esc).join("<br>")}</p>` : ""}
+        ${(m.advice || []).length ? `<div class="adv"><div class="adv-h">Best-practice review: how to split each stage across pods</div>${m.advice.map((a, i) => `<div class="adv-row ${a.level}">
+          <span class="adv-badge">${{ change: "Recommended", consider: "Consider", ok: "Fine as is" }[a.level]}</span><div class="adv-t"><b>${esc(a.title)}</b><div>${esc(a.why)}</div></div>
+          ${a.action ? `<button class="primary" data-adv="${i}">${esc(a.label)}</button>` : ""}</div>`).join("")}</div>` : ""}
         <div class="tabs wrap">${tabs.map(t => `<button class="${t === tab ? "on" : ""}" data-tab="${esc(t)}">${t === "diagram" ? "Diagram" : esc(t.replace(/^k8s\//, ""))}</button>`).join("")}</div>
         ${tab === "diagram" ? RLInfraDiagram.render(m) : `<pre class="code">${esc(m.files[tab])}</pre>`}
         <div class="sc-actions"><button class="primary" id="inf-zip">Download all (zip)</button>${tab !== "diagram" ? `<button id="inf-one">Download ${esc(tab.replace(/^k8s\//, ""))}</button><button id="inf-copy">Copy</button>` : ""}</div>`, true);
       $("modal-body").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+      $("modal-body").querySelectorAll("[data-adv]").forEach(b => b.onclick = () => { const x = m.advice[Number(b.dataset.adv)]; if (x && x.action) { b.disabled = true; b.textContent = "Applying…"; send("set_slot", x.action); } });
       $("inf-zip").onclick = () => {
         const recipe = RLRecipe.build(graph, cat);
         const all = { ...m.files, "train_trl.py": RLRecipe.trlScript(recipe), "recipe.json": JSON.stringify(recipe, null, 2) };
