@@ -689,7 +689,12 @@
       const pid = el.dataset.piece || [...el.classList].find(x => x.startsWith("fp-")).slice(3); e.stopPropagation(); focus(pid);
     }));
   }
-  $("ask-form").onsubmit = (e) => { e.preventDefault(); const q = $("ask-input").value.trim(); if (q) showAnswer(q); };
+  $("ask-form").onsubmit = async (e) => {
+    e.preventDefault(); const q = $("ask-input").value.trim(); if (!q) return;
+    let st = null; try { st = await api("api/status"); } catch (err) {}
+    if (st && st.chat && st.chat.available) { $("ask-input").value = ""; openChat(true); sendChat(q); }
+    else showAnswer(q);  // no chat server: show the prepared answer instead
+  };
 
 
   // ------------------------------------------------------------ tutor chat
@@ -698,13 +703,14 @@
   try { const c = JSON.parse(localStorage.getItem(CHAT_KEY) || "null"); if (c) { chatLog = c.log || []; chatRefs = c.refs || {}; } } catch (e) {}
   const saveChat = () => { try { localStorage.setItem(CHAT_KEY, JSON.stringify({ log: chatLog.slice(-80), refs: chatRefs })); } catch (e) {} };
   function chatHtml(msg, i) {
-    if (msg.role === "user") return `<div class="ch-msg user"><div class="ch-b">${esc(msg.shown || msg.text)}</div></div>`;
+    if (msg.role === "user") return `<div class="ch-msg user"><div class="ch-b">${esc(msg.shown || msg.text)}</div></div>`
+      + ((msg.links || []).length ? `<div class="ch-links">${msg.links.map(l => `<a href="#" data-concept="${esc(l.id)}">📘 Prepared lesson: ${esc(l.title)}</a>`).join("")}</div>` : "");
     if (msg.role === "note") return `<div class="ch-note">${msg.ok === false ? "⚠ " : "✓ "}${esc(msg.text)}</div>`;
     if (msg.role === "error") return `<div class="ch-note err">${esc(msg.text)}</div>`;
     const { body, actions } = RLChat.parseReply(msg.text);
     return `<div class="ch-msg bot"><div class="ch-b">${RLChat.renderBody(body, cat, window.katex, "icons")}</div>
-      ${actions.length ? `<div class="ch-acts">${actions.map((a, k) => `<button class="${k === 0 ? "primary" : ""}" data-msg="${i}" data-act="${k}" ${msg.done && msg.done.includes(k) ? "disabled" : ""}>${msg.done && msg.done.includes(k) ? "✓ " : ""}${esc(a.label || a.type)}</button>`).join("")}
-        ${actions.length > 1 ? `<button class="ghost" data-msg="${i}" data-act="all">Do all</button>` : ""}</div>` : ""}</div>`;
+      ${actions.length ? `<div class="ch-acts">${actions.map((a, k) => `<button class="${a.type === "ask" ? "ch-ask" : (k === 0 ? "primary" : "")}" data-msg="${i}" data-act="${k}" ${msg.done && msg.done.includes(k) ? "disabled" : ""}>${a.type === "ask" ? "💬 " : ""}${msg.done && msg.done.includes(k) ? "✓ " : ""}${esc(a.label || a.text || a.type)}</button>`).join("")}
+        ${actions.filter(a => ["add", "connect", "set", "slot"].includes(a.type)).length > 1 ? `<button class="ghost" data-msg="${i}" data-act="all">Do all</button>` : ""}</div>` : ""}</div>`;
   }
   function drawChat() {
     const log = $("ch-log");
@@ -718,12 +724,13 @@
       c.onclick = () => showLesson(c.dataset.part);
     });
     log.querySelectorAll("[data-act]").forEach(b => b.onclick = () => runChatActions(Number(b.dataset.msg), b.dataset.act));
+    log.querySelectorAll("[data-concept]").forEach(a => a.onclick = (e) => { e.preventDefault(); const c = concepts.find(x => x.id === a.dataset.concept); if (c) showAnswer(c.title); });
   }
   function freshGraph() { return new Promise(res => { chatWaiters.push(res); send("request_graph", "chat"); setTimeout(() => res(graph), 800); }); }
   async function runChatActions(i, which) {
     const msg = chatLog[i]; if (!msg) return;
     const { actions } = RLChat.parseReply(msg.text);
-    const idx = which === "all" ? actions.map((_, k) => k).filter(k => !(msg.done || []).includes(k)) : [Number(which)];
+    const idx = which === "all" ? actions.map((_, k) => k).filter(k => !(msg.done || []).includes(k) && ["add", "connect", "set", "slot"].includes(actions[k].type)) : [Number(which)];
     const todo = idx.map(k => actions[k]).filter(Boolean);
     msg.done = [...(msg.done || []), ...idx];
     const canvasActs = todo.filter(a => ["add", "connect", "set", "slot", "select", "delete", "layout"].includes(a.type));
@@ -740,6 +747,8 @@
     }
     if (canvasActs.length) send("chat_actions", { actions: canvasActs, refs: chatRefs });
     saveChat(); drawChat();
+    const follow = todo.find(a => a.type === "ask" && a.text);
+    if (follow) sendChat(follow.text);
   }
   async function sendChat(text) {
     if (chatBusy) return;
@@ -751,7 +760,10 @@
     }
     $("ch-model").textContent = st.chat.model.replace(/^us\.anthropic\./, "");
     const g = await freshGraph();
-    chatLog.push({ role: "user", shown: text, text: `${text}\n\n[${RLChat.snapshot(g, cat, RLAssistant)}]` });
+    const found = RLAssistant.ask(text, concepts, cat).concepts.slice(0, 2);
+    const ref = found.map(c => `Prepared lesson "${c.title}" (concept ${c.id}): ${c.answer}${c.example ? " Example: " + c.example : ""}`).join("\n");
+    chatLog.push({ role: "user", shown: text, links: found.map(c => ({ id: c.id, title: c.title })),
+      text: `${text}\n\n[${RLChat.snapshot(g, cat, RLAssistant)}]${ref ? `\n[Reference you may draw on, explain it in your own words and chat:\n${ref}]` : ""}` });
     chatBusy = true; drawChat();
     try {
       const msgs = chatLog.filter(m => m.role === "user" || m.role === "assistant").map(m => ({ role: m.role, text: m.text }));

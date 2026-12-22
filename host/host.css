@@ -186,3 +186,6 @@ main { display: flex; }
 #ch-input:focus { outline: none; border-color: var(--accent); }
 .ch-msg.bot { flex-direction: column; align-items: flex-start; }
 .ch-acts button { flex: 0 0 auto; width: auto; height: auto; }
+.ch-links { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-top: -4px; }
+.ch-links a { font-size: 11.5px; color: var(--accent); }
+.ch-acts .ch-ask { border-color: rgba(255,153,0,.45); background: transparent; }
