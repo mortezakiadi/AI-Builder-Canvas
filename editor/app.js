@@ -23,8 +23,8 @@
     data:     { pattern: "solid",  color: "#94a3b8", shape: "orthogonal" },
     control:  { pattern: "dashed", color: "#fbbf24", shape: "orthogonal" },
     cached:   { pattern: "dotted", color: "#38bdf8", shape: "orthogonal" },
-    residual: { pattern: "solid",  color: "#34d399", shape: "curved" },
-    feedback: { pattern: "dashed", color: "#c084fc", shape: "curved" },
+    residual: { pattern: "solid",  color: "#34d399", shape: "orthogonal" },
+    feedback: { pattern: "dashed", color: "#c084fc", shape: "orthogonal" },
   };
   const FONT_MIN = 8, FONT_MAX = 28, LABEL_MAX = 100;
 
@@ -751,7 +751,8 @@
       const looping = !wps.length && a.side === "right" && b.side === "left" && b.x < a.x - 20;
       const d = wps.length ? routePath(a, b, style.shape, wps)
         : (looping || (backward && a.side === "right")) ? loopPath(a, b, s, t, lane++)
-        : (backward ? sideBow(a, b, lane++) : routePath(a, b, style.shape, null, a.side));
+        : (backward && style.shape === "curved") ? sideBow(a, b, lane++)
+        : backward ? sideLoop(a, b, lane++) : routePath(a, b, style.shape, null, a.side);
       path.setAttribute("d", d);
       path.setAttribute("class", "edge" + (sel ? " selected" : "") + (backward ? " backward" : ""));
       // Apply styling as INLINE style props (not presentation attributes) so they
@@ -811,6 +812,7 @@
   }
   // Ensure the edge stores its break points as a `waypoints` array (mutating).
   function ensureWaypoints(e) {
+    e.user_routed = true;  // the user bent this line by hand: layout must not undo it
     if (!Array.isArray(e.waypoints)) e.waypoints = e.waypoint ? [e.waypoint] : [];
     if ("waypoint" in e) delete e.waypoint;
     return e.waypoints;
@@ -862,8 +864,14 @@
   // A loop back to an earlier part: out to the right, down under both parts, back left, in from the left.
   function loopPath(a, b, s, t, lane) {
     const low = Math.max(s.y + nodeH(s), t.y + nodeH(t)) + 26 + (lane || 0) * 14;
-    const r = 10, x1 = a.x + 22, x2 = b.x - 22;
+    const r = 0, x1 = a.x + 22, x2 = b.x - 22;
     return `M${a.x},${a.y} H${x1 - r} Q${x1},${a.y} ${x1},${a.y + r} V${low - r} Q${x1},${low} ${x1 - r},${low} H${x2 + r} Q${x2},${low} ${x2},${low - r} V${b.y + r} Q${x2},${b.y} ${x2 + r},${b.y} H${b.x}`;
+  }
+  // Right-angle bypass on the right-hand side, for skip and backprop lines.
+  function sideLoop(a, b, lane) {
+    const x = Math.max(a.x, b.x) + 40 + (lane || 0) * 14, r = 0;
+    const dy = b.y >= a.y ? 1 : -1;
+    return `M${a.x},${a.y} H${x - r} Q${x},${a.y} ${x},${a.y + dy * r} V${b.y - dy * r} Q${x},${b.y} ${x - r},${b.y} H${b.x}`;
   }
   function sideBow(a, b, lane) {
     const bow = 90 + Math.abs(b.y - a.y) * 0.30 + (lane || 0) * 26;
@@ -1771,8 +1779,8 @@
       e.style = { ...FLOW_STYLE[v], weight: w }; // adopt the flow's pattern/shape/color
       render(); emitChange();
     }));
-    body.appendChild(fieldSelect("Line pattern", ["solid", "dashed", "dotted"], e.style.pattern, v => { e.style.pattern = v; render(); emitChange(); }));
-    body.appendChild(fieldSelect("Path shape", ["orthogonal", "curved"], e.style.shape, v => { e.style.shape = v; render(); emitChange(); }));
+    body.appendChild(fieldSelect("Line pattern", ["solid", "dashed", "dotted"], e.style.pattern, v => { e.style.pattern = v; e.user_styled = true; render(); emitChange(); }));
+    body.appendChild(fieldSelect("Path shape", ["orthogonal", "curved"], e.style.shape, v => { e.style.shape = v; e.user_styled = true; render(); emitChange(); }));
     // Re-anchor either end to a different side (outputs: right/bottom, inputs: left/top).
     body.appendChild(fieldSelect("Start side (output)", ["right", "bottom"], (e.source.side || "right"), v => { e.source.side = v; render(); emitChange(); }));
     body.appendChild(fieldSelect("End side (input)", ["left", "top"], (e.target.side || "left"), v => { e.target.side = v; render(); emitChange(); }));
@@ -1910,6 +1918,8 @@
   // Lay out the given nodes; returns the height used. (ox, oy) is the top-left corner.
   function layoutNodes(ids, ox, oy) {
     const idSet = new Set(ids);
+    const before = {}; ids.forEach(id => { const n = nodeById(id); before[id] = n.x + "," + n.y; });
+    const moved = new Set();
     const edges = design.edges.filter(e => idSet.has(e.source.node) && idSet.has(e.target.node));
     // Add-ons (framework, GPUs, sweeps, regularisers) hang under the part they plug into.
     const satOf = {};
@@ -1975,11 +1985,12 @@
       const total = Object.keys(satOf).filter(x => satOf[x] === satOf[s]).length;
       n.x = Math.round(t.x + (k - 1 - (total - 1) / 2) * (NODE_W + 16)); n.y = Math.round(t.y + nodeH(t) + 22);
     });
+    ids.forEach(id => { const n = nodeById(id); if (before[id] !== n.x + "," + n.y) moved.add(id); });
     // Sides that face the flow. Loops and add-ons get their own routing at draw time.
     edges.forEach(e => {
       if (isAddonEdge(e) && satOf[e.source.node]) { e.source.side = "top"; e.target.side = "bottom"; }
-      else { e.source.side = "right"; e.target.side = "left"; }
-      delete e.waypoints; delete e.waypoint;
+      else if (!e.user_routed) { e.source.side = "right"; e.target.side = "left"; }
+      if (!e.user_routed || moved.has(e.source.node) || moved.has(e.target.node)) { delete e.waypoints; delete e.waypoint; delete e.user_routed; }
     });
     const bottom = Math.max(...ids.map(id => { const n = nodeById(id); return n.y + nodeH(n); }));
     return bottom - oy;
@@ -2197,6 +2208,21 @@
     drawGuide();
   }
 
+  // Put a new part one column right of the parts that feed it (or under the
+  // lowest part in the first column if nothing feeds it), in the first free spot.
+  function placeNear(n) {
+    if (!n) return;
+    const srcs = design.edges.filter(e => e.target.node === n.id && e.target.port !== "in_addons").map(e => nodeById(e.source.node)).filter(Boolean);
+    const others = design.nodes.filter(o => o.id !== n.id);
+    let x, y;
+    if (srcs.length) { x = Math.max(...srcs.map(s => s.x)) + NODE_W + COL_GAP; y = Math.round(srcs.reduce((a, s) => a + s.y, 0) / srcs.length); }
+    else if (others.length) { x = Math.min(...others.map(o => o.x)); y = Math.max(...others.filter(o => Math.abs(o.x - x) < NODE_W).map(o => o.y + nodeH(o))) + ROW_GAP; }
+    else { x = 80; y = 80; }
+    const hits = (yy) => others.some(o => Math.abs(o.x - x) < NODE_W + 10 && yy < o.y + nodeH(o) + 12 && yy + nodeH(n) + 12 > o.y);
+    let guard = 0; while (hits(y) && guard++ < 60) y += NODE_H + ROW_GAP / 2;
+    n.x = Math.round(x); n.y = Math.round(y);
+    design.edges.forEach(e => { if ((e.source.node === n.id || e.target.node === n.id) && !e.user_routed && e.target.port !== "in_addons") { e.source.side = "right"; e.target.side = "left"; } });
+  }
   function nextFreeColumnX() {
     if (!design.nodes.length) return 80;
     return Math.max(...design.nodes.map(n => n.x)) + NODE_W + 80;
@@ -2223,7 +2249,7 @@
         + `<div class="gp-actions"><button class="tb" id="gp-restart">Restart</button></div>`;
       post({ type: "guide_done", path_id: path.id, demo: !!guide.autoplay });
       // Arrange the finished design by topology (fan-out/fan-in visible), then frame it.
-      setTimeout(() => { if (design.nodes.length > 1) autoLayout(); else fitView(); }, 60);
+      setTimeout(fitView, 60);
     } else {
       const kind = step.action;
       const badge = kind === "note" ? "Read" : (kind === "multiplicity" ? "Set ×N" : (kind === "connect" ? "Connect" : "Add"));
@@ -2286,9 +2312,10 @@
       const id = guide.refs[step.ref]; const node = id && nodeById(id);
       if (node) node.multiplicity = step.multiplicity || 1;
     }
-    // Re-arrange by real data flow so fan-out/fan-in/loops SHOW as branches,
-    // not a vertical column. (Falls back to a plain render for a single node.)
-    if (design.nodes.length > 1) autoLayout(); else { render(); emitChange(); }
+    // Place only the new part, next to what feeds it, so the user's own
+    // arrangement and hand-bent lines survive every step.
+    if (step.action === "add" && guide.refs[step.ref]) placeNear(nodeById(guide.refs[step.ref]));
+    render(); emitChange();
   }
 
   // Connect a node into a SPECIFIC target port (e.g. a residual's in_skip).
@@ -2363,6 +2390,7 @@
   function loadDocument(payload) {
     const doc = payload.document || payload;
     design = { design_id: doc.design_id || "local", name: doc.name || "Untitled", nodes: doc.nodes || [], edges: doc.edges || [], viewport: doc.viewport || { x: 40, y: 60, zoom: 1 }, groups: doc.groups || [], callouts: doc.callouts || [] };
+    design.edges.forEach(e => { if (e.style && e.style.shape === "curved" && !e.user_styled) e.style.shape = "orthogonal"; });
     // Designs saved before every box used the new format: rebuild their insides, keeping chosen slots.
     design.nodes.forEach(n => {
       const spec = catalog.containers[n.type_id];
