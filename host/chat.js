@@ -83,6 +83,8 @@
 
   // Markdown-lite + chips + KaTeX. Text is escaped before any markup is added.
   function renderBody(text, cat, katex, icons) {
+    // Node ids (n7) mean nothing to the reader: drop them if the model slips.
+    text = String(text || "").replace(/\s*\((?:node\s+)?n\d+\)/g, "").replace(/\b(?:node\s+)?n\d+'s\b/g, "its").replace(/\b(?:node|part)\s+n\d+\b/g, "it");
     const math = [];
     let s = String(text || "").replace(/\$\$([\s\S]+?)\$\$/g, (m0, t) => { math.push([t, true]); return `\u0000M${math.length - 1}\u0000`; })
       .replace(/\$([^$\n]+?)\$/g, (m0, t) => { math.push([t, false]); return `\u0000M${math.length - 1}\u0000`; });
