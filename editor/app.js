@@ -117,7 +117,48 @@
         post({ type: "graph", graph: serialize(), reason: "infra" });
       }
     }
+    else if (m.command === "chat_actions") {
+      // Run actions the person clicked in the chat. refs map names the tutor chose to node ids.
+      const res = [], refs = m.payload.refs || {};
+      const id = (x) => (x && nodeById(x)) ? x : refs[x];
+      (m.payload.actions || []).forEach(a => {
+        try {
+          if (a.type === "add") {
+            const n = createNode(a.part, nextFreeColumnX(), 80, a.params ? { params: { ...a.params } } : {});
+            if (!n) { res.push({ ok: false, msg: `Unknown part ${a.part}` }); return; }
+            if (a.ref) refs[a.ref] = n.id; placeNear(n); res.push({ ok: true, msg: `Added ${nodeName(n.id)} (${n.id})` });
+          } else if (a.type === "connect") {
+            const s = nodeById(id(a.from)), t = nodeById(id(a.to));
+            if (!s || !t) { res.push({ ok: false, msg: "A part to connect is not on the canvas" }); return; }
+            const before = design.edges.length;
+            if (a.to_port) connectExplicit(s.id, t.id, a.to_port); else connectByType(s.id, t.id);
+            if (design.edges.length > before) { placeNear(t); res.push({ ok: true, msg: `Connected ${nodeName(s.id)} → ${nodeName(t.id)}` }); }
+            else res.push({ ok: false, msg: `${nodeName(s.id)} cannot connect to ${nodeName(t.id)}${a.to_port ? "'s " + a.to_port : ""} (or it already is)` });
+          } else if (a.type === "set") {
+            const n = nodeById(id(a.node)), ct = n && comp(n.type_id), p = ct && (ct.params || []).find(x => x.key === a.param);
+            if (!p) { res.push({ ok: false, msg: `No setting ${a.param}` }); return; }
+            n.params = n.params || {}; n.params[a.param] = a.value; res.push({ ok: true, msg: `${nodeName(n.id)}: ${p.label} = ${a.value}` });
+          } else if (a.type === "slot") {
+            const n = nodeById(id(a.node));
+            if (!n || !n.container || !n.container.rl) { res.push({ ok: false, msg: "Not a part with a box" }); return; }
+            if (a.type_id && !replaceSlot(n, a.ref, a.type_id)) { res.push({ ok: false, msg: "That cannot go in this slot" }); return; }
+            if (a.params) n.container.params[a.ref] = { ...(n.container.params[a.ref] || {}), ...a.params };
+            n.container.expanded = true; res.push({ ok: true, msg: `${nodeName(n.id)}: ${a.ref} slot updated` });
+          } else if (a.type === "select") {
+            const n = nodeById(id(a.node)); if (!n) { res.push({ ok: false, msg: "Not on the canvas" }); return; }
+            if (a.open && n.container) n.container.expanded = true;
+            focusNode(n.id); res.push({ ok: true, msg: `Selected ${nodeName(n.id)}: its settings are in the Properties panel` });
+          } else if (a.type === "delete") {
+            const n = nodeById(id(a.node)); if (!n) { res.push({ ok: false, msg: "Not on the canvas" }); return; }
+            selectedNodes = new Set([n.id]); const nm = nodeName(n.id); deleteSelection(); res.push({ ok: true, msg: `Deleted ${nm}` });
+          } else if (a.type === "layout") { autoLayout(); res.push({ ok: true, msg: "Tidied the layout" }); }
+        } catch (err) { res.push({ ok: false, msg: String(err) }); }
+      });
+      render(); renderProps(); emitChange();
+      post({ type: "chat_result", results: res, refs, graph: serialize() });
+    }
     else if (m.command === "locate") { const ct = comp(m.payload); if (ct) locatePaletteItem(ct.id, ct.display_name); }
+    else if (m.command === "request_validate_ui") { const b = document.querySelector('#toolbar .tb[data-act="validate"]'); if (b) b.click(); }
     else if (m.command === "close_guide") { clearTimeout(guideTimer); guide = null; const gp = $("guide-panel"); if (gp) gp.hidden = true; }
     else if (m.command === "drop_pattern") { const r = svg.getBoundingClientRect(); const w = screenToWorld(r.left + (design.nodes.length ? 80 : 340), r.top + 70); dropComposite(m.payload, Math.max(w.x, nextFreeColumnX()), w.y); render(); emitChange(); setTimeout(fitView, 50); }
     else if (m.command === "focus") focusNode(m.payload);

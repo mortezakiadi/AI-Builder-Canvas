@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RL Post-Training Canvas</title>
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
-  <link rel="stylesheet" href="host/host.css?v=16" />
+  <link rel="stylesheet" href="host/host.css?v=18" />
 </head>
 <body>
   <header id="topbar">
@@ -22,6 +22,7 @@
       <button id="btn-run" title="Run the exported script on this machine, or import results">Run</button>
       <button id="btn-infra" title="See this pipeline as a Kubernetes (Amazon EKS) architecture, with starter manifests">Infrastructure</button>
       <button id="btn-export">Export recipe</button>
+      <button id="btn-chat" class="primary" title="Talk with the tutor while you build">💬 Chat</button>
       <button id="btn-help" title="How to use">?</button>
     </nav>
   </header>
@@ -31,7 +32,12 @@
     <button id="btn-fix" class="ghost" title="Show what the pipeline still needs">What does it still need?</button>
   </section>
   <main>
-    <iframe id="editor" src="editor/index.html?v=16" title="Pipeline canvas"></iframe>
+    <aside id="chat" hidden>
+      <div class="ch-top"><b>Tutor</b><span id="ch-model" class="dim"></span><button id="ch-new" class="ghost" title="Start a new conversation">New</button><button id="ch-close" class="x" title="Close">×</button></div>
+      <div id="ch-log"></div>
+      <form id="ch-form" autocomplete="off"><textarea id="ch-input" rows="2" placeholder="Ask anything, e.g. teach me GRPO by building it"></textarea><button class="primary" type="submit">Send</button></form>
+    </aside>
+    <iframe id="editor" src="editor/index.html?v=17" title="Pipeline canvas"></iframe>
   </main>
   <div id="modal" class="modal" hidden>
     <div class="modal-card">
@@ -43,11 +49,12 @@
   <input id="file-import" type="file" accept="application/json" hidden />
   <input id="file-results" type="file" accept=".json,.jsonl,application/json" hidden />
   <script src="vendor/katex/katex.min.js"></script>
-  <script src="host/lesson.js?v=16"></script>
-  <script src="host/assistant.js?v=16"></script>
-  <script src="host/recipe.js?v=16"></script>
-  <script src="host/infra.js?v=16"></script>
-  <script src="host/infra-diagram.js?v=16"></script>
-  <script src="host/host.js?v=16"></script>
+  <script src="host/lesson.js?v=17"></script>
+  <script src="host/assistant.js?v=17"></script>
+  <script src="host/recipe.js?v=17"></script>
+  <script src="host/infra.js?v=17"></script>
+  <script src="host/chat.js?v=1"></script>
+  <script src="host/infra-diagram.js?v=17"></script>
+  <script src="host/host.js?v=17"></script>
 </body>
 </html>

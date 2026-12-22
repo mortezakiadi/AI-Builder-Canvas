@@ -2,6 +2,7 @@
 
     python3 serve.py                      # http://127.0.0.1:8765/
     python3 serve.py --port 9000 --python /path/to/venv/bin/python
+    python3 serve.py --aws-profile admin       # enables the chat (Amazon Bedrock)
 
 The page works without this file (any static server will do). With it, the
 "Run" dialog can start the exported TRL script as a local process, stream its
@@ -11,7 +12,10 @@ Safety: it listens on 127.0.0.1 only and refuses requests whose Host or Origin
 is not this server, so another website open in your browser cannot start a
 run. It runs only the script the canvas generated, in its own folder under
 runs/. It is still your machine running Python code: read the script first.
-Standard library only.
+Standard library only, except the chat, which needs boto3 and AWS credentials
+that can call Amazon Bedrock. The model, region and profile are settings
+(--chat-model, --region, --aws-profile or RLC_CHAT_MODEL, RLC_AWS_REGION,
+RLC_AWS_PROFILE); nothing about an account is stored in the code.
 """
 from __future__ import annotations
 
@@ -37,6 +41,11 @@ PACKAGES = ["torch", "transformers", "trl", "datasets", "peft", "accelerate", "m
 MAX_SCRIPT = 400_000
 LOG_TAIL = 12_000
 
+CHAT = {"model": os.environ.get("RLC_CHAT_MODEL", "us.anthropic.claude-sonnet-5-5"),
+        "region": os.environ.get("RLC_AWS_REGION", "us-west-2"),
+        "profile": os.environ.get("RLC_AWS_PROFILE") or None}
+MAX_CHAT_MESSAGES, MAX_CHAT_TEXT, MAX_CONTEXT = 40, 24_000, 160_000
+_bedrock = None
 _procs: dict[str, subprocess.Popen] = {}
 _lock = threading.Lock()
 _pkg_cache: dict = {}
@@ -55,6 +64,47 @@ def check_packages(python: str) -> dict:
         res = {m: None for m in PACKAGES}
     _pkg_cache[python] = res
     return res
+
+
+def chat_available() -> bool:
+    try:
+        import boto3  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def bedrock():
+    global _bedrock
+    if _bedrock is None:
+        import boto3
+        from botocore.config import Config
+        sess = boto3.Session(profile_name=CHAT["profile"]) if CHAT["profile"] else boto3.Session()
+        _bedrock = sess.client("bedrock-runtime", region_name=CHAT["region"], config=Config(read_timeout=180, retries={"max_attempts": 2}))
+    return _bedrock
+
+
+def chat_call(catalog: str, messages: list) -> dict:
+    """One tutor reply. The fixed instructions and the catalog are cacheable; the canvas
+    snapshot travels in the latest user message."""
+    with open(os.path.join(ROOT, "host", "chat_system.md")) as f:
+        instructions = f.read()
+    system = [{"text": instructions}, {"text": "## Catalog\n" + catalog}, {"cachePoint": {"type": "default"}}]
+    msgs = []
+    for m in messages[-MAX_CHAT_MESSAGES:]:
+        role = "assistant" if m.get("role") == "assistant" else "user"
+        text = str(m.get("text") or "")[:MAX_CHAT_TEXT] or "(empty)"
+        if msgs and msgs[-1]["role"] == role:  # Bedrock wants alternating turns
+            msgs[-1]["content"][0]["text"] += "\n\n" + text
+        else:
+            msgs.append({"role": role, "content": [{"text": text}]})
+    if not msgs or msgs[0]["role"] != "user":
+        msgs.insert(0, {"role": "user", "content": [{"text": "(start)"}]})
+    r = bedrock().converse(modelId=CHAT["model"], system=system, messages=msgs,
+                           inferenceConfig={"maxTokens": 2500},
+                           additionalModelRequestFields={"thinking": {"type": "between_tools"}})
+    text = next((b["text"] for b in r["output"]["message"]["content"] if "text" in b), "")
+    return {"text": text, "stop": r.get("stopReason"), "usage": r.get("usage", {}), "model": CHAT["model"]}
 
 
 def read_meta(run_id: str) -> dict:
@@ -162,6 +212,7 @@ class Handler(SimpleHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/api/status":
             return self._json({"runner": True, "python": self.python, "packages": check_packages(self.python),
+                               "chat": {"available": chat_available(), "model": CHAT["model"], "region": CHAT["region"]},
                                "active": [rid for rid, p in _procs.items() if p.poll() is None]})
         if u.path == "/api/runs":
             os.makedirs(RUNS, exist_ok=True)
@@ -188,6 +239,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"error": f"bad request: {e}"}, 400)
         if u.path == "/api/run":
             return self._start(body)
+        if u.path == "/api/chat":
+            return self._chat(body)
         m = re.match(r"^/api/runs/([^/]+)/stop$", u.path)
         if m and RUN_ID.match(m.group(1)):
             return self._stop(m.group(1))
@@ -233,6 +286,27 @@ class Handler(SimpleHTTPRequestHandler):
             write_meta(rid, meta)
         return self._json(meta)
 
+    def _chat(self, body):
+        if not chat_available():
+            return self._json({"error": "The chat needs boto3 in the Python that runs serve.py (pip install boto3)."}, 503)
+        catalog, messages = body.get("catalog"), body.get("messages")
+        if not isinstance(catalog, str) or len(catalog) > MAX_CONTEXT or not isinstance(messages, list) or not messages:
+            return self._json({"error": "bad chat request"}, 400)
+        try:
+            return self._json(chat_call(catalog, messages))
+        except Exception as e:  # credentials, access, throttling: say which, never echo secrets
+            name = type(e).__name__
+            msg = str(e)
+            if "security token" in msg or "ExpiredToken" in msg or "NoCredentials" in name or "credentials" in msg.lower():
+                hint = "AWS credentials were not accepted. Start serve.py with --aws-profile set to a profile that can call Amazon Bedrock."
+            elif "AccessDenied" in msg:
+                hint = f"This AWS identity may not invoke {CHAT['model']} in {CHAT['region']}."
+            elif "Throttl" in msg:
+                hint = "Amazon Bedrock is throttling requests; wait a moment and try again."
+            else:
+                hint = msg[:300]
+            return self._json({"error": hint}, 502)
+
     def _stop(self, rid):
         with _lock:
             p = _procs.get(rid)
@@ -261,12 +335,16 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--python", default=sys.executable, help="Python that has torch/transformers/trl installed")
+    ap.add_argument("--aws-profile", default=CHAT["profile"], help="AWS profile for the chat (Amazon Bedrock)")
+    ap.add_argument("--region", default=CHAT["region"], help="AWS region for the chat")
+    ap.add_argument("--chat-model", default=CHAT["model"], help="Bedrock model or inference profile id for the chat")
     a = ap.parse_args()
+    CHAT.update(profile=a.aws_profile, region=a.region, model=a.chat_model)
     if not shutil.which(a.python) and not os.path.exists(a.python):
         sys.exit(f"python not found: {a.python}")
     Handler.python, Handler.port = a.python, a.port
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
-    print(f"RL Post-Training Canvas on http://127.0.0.1:{a.port}/  (runs use {a.python})")
+    print(f"RL Post-Training Canvas on http://127.0.0.1:{a.port}/  (runs use {a.python}; chat: {CHAT['model'] if chat_available() else 'off, boto3 missing'})")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

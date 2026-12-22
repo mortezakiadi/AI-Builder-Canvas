@@ -71,3 +71,20 @@ class RunnerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChatGuardTest(unittest.TestCase):
+    def test_chat_rejects_bad_requests_without_calling_aws(self):
+        port = free_port()
+        serve.Handler.python, serve.Handler.port = sys.executable, port
+        srv = serve.ThreadingHTTPServer(("127.0.0.1", port), serve.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            c.request("POST", "/api/chat", body=json.dumps({"catalog": "x", "messages": []}), headers={"Host": f"127.0.0.1:{port}", "Content-Type": "application/json"})
+            self.assertIn(c.getresponse().status, (400, 503))
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            c.request("POST", "/api/chat", body="{}", headers={"Host": f"127.0.0.1:{port}", "Origin": "https://evil.example"})
+            self.assertEqual(c.getresponse().status, 403)
+        finally:
+            srv.shutdown()

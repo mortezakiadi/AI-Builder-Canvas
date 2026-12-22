@@ -52,8 +52,13 @@
         updateCoverage();
         if (m.type === "graph" && m.reason === "export") openExport();
         if (m.type === "graph" && m.reason === "infra") openInfra();
+        if (m.type === "graph" && m.reason === "chat") { const w = chatWaiters; chatWaiters = []; w.forEach(f => f(graph)); }
         break;
       case "loaded": updateCoverage(); break;
+      case "chat_result":
+        chatRefs = m.refs || chatRefs; graph = m.graph || graph; updateCoverage();
+        (m.results || []).forEach(r => chatLog.push({ role: "note", text: r.msg, ok: r.ok }));
+        saveChat(); drawChat(); break;
       case "request_suggest": graph = m.graph; send("suggestions", RLAssistant.suggestNext(graph, cat)); break;
       case "request_missing": graph = m.graph; send("missing", RLAssistant.analyzeMissing(graph, cat)); break;
       case "request_validate": graph = m.graph; send("validation", RLAssistant.validate(graph, cat)); break;
@@ -685,6 +690,88 @@
     }));
   }
   $("ask-form").onsubmit = (e) => { e.preventDefault(); const q = $("ask-input").value.trim(); if (q) showAnswer(q); };
+
+
+  // ------------------------------------------------------------ tutor chat
+  const CHAT_KEY = "rlc_chat_v1";
+  let chatLog = [], chatRefs = {}, chatBusy = false, chatWaiters = [];
+  try { const c = JSON.parse(localStorage.getItem(CHAT_KEY) || "null"); if (c) { chatLog = c.log || []; chatRefs = c.refs || {}; } } catch (e) {}
+  const saveChat = () => { try { localStorage.setItem(CHAT_KEY, JSON.stringify({ log: chatLog.slice(-80), refs: chatRefs })); } catch (e) {} };
+  function chatHtml(msg, i) {
+    if (msg.role === "user") return `<div class="ch-msg user"><div class="ch-b">${esc(msg.shown || msg.text)}</div></div>`;
+    if (msg.role === "note") return `<div class="ch-note">${msg.ok === false ? "⚠ " : "✓ "}${esc(msg.text)}</div>`;
+    if (msg.role === "error") return `<div class="ch-note err">${esc(msg.text)}</div>`;
+    const { body, actions } = RLChat.parseReply(msg.text);
+    return `<div class="ch-msg bot"><div class="ch-b">${RLChat.renderBody(body, cat, window.katex, "icons")}</div>
+      ${actions.length ? `<div class="ch-acts">${actions.map((a, k) => `<button class="${k === 0 ? "primary" : ""}" data-msg="${i}" data-act="${k}" ${msg.done && msg.done.includes(k) ? "disabled" : ""}>${msg.done && msg.done.includes(k) ? "✓ " : ""}${esc(a.label || a.type)}</button>`).join("")}
+        ${actions.length > 1 ? `<button class="ghost" data-msg="${i}" data-act="all">Do all</button>` : ""}</div>` : ""}</div>`;
+  }
+  function drawChat() {
+    const log = $("ch-log");
+    log.innerHTML = chatLog.length ? chatLog.map(chatHtml).join("") + (chatBusy ? '<div class="ch-msg bot"><div class="ch-b dim">Thinking…</div></div>' : "")
+      : `<div class="ch-empty"><p>Talk with the tutor while you build. It sees your canvas, explains ideas step by step, and suggests changes as buttons. Nothing changes until you click.</p>
+         <p>Try:</p>${["Teach me GRPO by building it with me", "What is the advantage function? Show me on the canvas", "How did chain-of-thought emerge in DeepSeek-R1?", "Review my design: what is wrong with it?"].map(q => `<button class="ch-try">${esc(q)}</button>`).join("")}</div>`;
+    log.scrollTop = log.scrollHeight;
+    log.querySelectorAll(".ch-try").forEach(b => b.onclick = () => { $("ch-input").value = b.textContent; $("ch-form").requestSubmit(); });
+    log.querySelectorAll(".ch-chip").forEach(c => {
+      c.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", JSON.stringify({ type: c.dataset.part, composite: false })));
+      c.onclick = () => showLesson(c.dataset.part);
+    });
+    log.querySelectorAll("[data-act]").forEach(b => b.onclick = () => runChatActions(Number(b.dataset.msg), b.dataset.act));
+  }
+  function freshGraph() { return new Promise(res => { chatWaiters.push(res); send("request_graph", "chat"); setTimeout(() => res(graph), 800); }); }
+  async function runChatActions(i, which) {
+    const msg = chatLog[i]; if (!msg) return;
+    const { actions } = RLChat.parseReply(msg.text);
+    const idx = which === "all" ? actions.map((_, k) => k).filter(k => !(msg.done || []).includes(k)) : [Number(which)];
+    const todo = idx.map(k => actions[k]).filter(Boolean);
+    msg.done = [...(msg.done || []), ...idx];
+    const canvasActs = todo.filter(a => ["add", "connect", "set", "slot", "select", "delete", "layout"].includes(a.type));
+    for (const a of todo) {
+      if (a.type === "lesson" && cat.components[a.part]) showLesson(a.part);
+      if (a.type === "validate") send("request_validate_ui");
+      if (a.type === "build") {
+        const c = a.concept && concepts.find(x => x.id === a.concept), sc = a.scenario && scenarios.find(x => x.id === a.scenario);
+        const mode = a.mode || "guide";
+        if (sc) runScenario(sc.id, mode);
+        else if (c && c.path) send(mode === "drop" ? "drop_pattern" : "guide", mode === "drop" ? c.path.pattern : { ...c.path, autoplay: mode === "demo" });
+        else if (c && c.scenario) runScenario(c.scenario, mode);
+      }
+    }
+    if (canvasActs.length) send("chat_actions", { actions: canvasActs, refs: chatRefs });
+    saveChat(); drawChat();
+  }
+  async function sendChat(text) {
+    if (chatBusy) return;
+    let st;
+    try { st = await api("api/status"); } catch (e) { st = null; }
+    if (!st || !st.chat || !st.chat.available) {
+      chatLog.push({ role: "error", text: !st ? "The chat needs the app's own server. In Terminal, in the rl-post-training-canvas folder, run: python3 serve.py --aws-profile YOUR_PROFILE, then reload this page from the address it prints." : "The chat needs boto3 in the Python that runs serve.py (pip install boto3)." });
+      drawChat(); return;
+    }
+    $("ch-model").textContent = st.chat.model.replace(/^us\.anthropic\./, "");
+    const g = await freshGraph();
+    chatLog.push({ role: "user", shown: text, text: `${text}\n\n[${RLChat.snapshot(g, cat, RLAssistant)}]` });
+    chatBusy = true; drawChat();
+    try {
+      const msgs = chatLog.filter(m => m.role === "user" || m.role === "assistant").map(m => ({ role: m.role, text: m.text }));
+      const r = await api("api/chat", { method: "POST", body: JSON.stringify({ catalog: chatCatalog(), messages: msgs }) });
+      chatLog.push({ role: "assistant", text: r.text || "(no answer)" });
+    } catch (e) { chatLog.push({ role: "error", text: e.message }); }
+    chatBusy = false; saveChat(); drawChat();
+  }
+  let _catText = null;
+  const chatCatalog = () => (_catText ||= RLChat.catalogText(cat, scenarios, concepts));
+  function openChat(on) {
+    const c = $("chat"); c.hidden = on === false ? true : (on === true ? false : !c.hidden);
+    document.body.classList.toggle("chat-open", !c.hidden);
+    if (!c.hidden) { drawChat(); $("ch-input").focus(); }
+  }
+  $("btn-chat").onclick = () => openChat();
+  $("ch-close").onclick = () => openChat(false);
+  $("ch-new").onclick = () => { if (chatLog.length && !confirm("Start a new conversation? This one is cleared.")) return; chatLog = []; chatRefs = {}; saveChat(); drawChat(); };
+  $("ch-form").onsubmit = (e) => { e.preventDefault(); const t = $("ch-input").value.trim(); if (!t) return; $("ch-input").value = ""; sendChat(t); };
+  $("ch-input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("ch-form").requestSubmit(); } });
 
   // ------------------------------------------------------------ welcome / help
   function showWelcome() {

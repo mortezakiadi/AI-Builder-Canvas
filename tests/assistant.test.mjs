@@ -320,3 +320,15 @@ test("the best-practice review gives the right advice for the stage's size and G
   const dpo = I.build(fromPattern("pattern_sft_then_dpo"), cat).advice;
   assert.ok(dpo.some(a => a.action && a.action.type_id === "ref_precomputed"));
 });
+
+test("chat: catalog fits, snapshot reports the canvas, replies split into text and actions", () => {
+  const C = require("../host/chat.js");
+  const text = C.catalogText(cat, scenarios, load("concepts.json"));
+  assert.ok(text.length < 160000 && text.includes("grpo_trainer") && text.includes("Trainer boxes"));
+  const snap = C.snapshot(fromPattern("pattern_grpo_rlvr"), cat, A);
+  assert.match(snap, /grpo_trainer/); assert.match(snap, /Connections:/); assert.match(snap, /Coverage \d+%/);
+  const r = C.parseReply('Add [[answer_verifier]] next.\n```actions\n[{"type":"add","part":"answer_verifier","ref":"v","label":"Add it"}]\n```');
+  assert.equal(r.actions[0].part, "answer_verifier"); assert.doesNotMatch(r.body, /actions/);
+  const html = C.renderBody("Use [[grpo_trainer]] with $A_i$ <script>x</script>", cat, require("../vendor/katex/katex.min.js"), "icons");
+  assert.match(html, /data-part="grpo_trainer"/); assert.match(html, /katex/); assert.doesNotMatch(html, /<script>/);
+});

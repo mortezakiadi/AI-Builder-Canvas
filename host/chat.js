@@ -1,0 +1,113 @@
+/* RL Post-Training Canvas — tutor chat.
+ * Builds the catalog text the model gets once per conversation, a snapshot of the
+ * canvas for every message, and turns the model's reply into chips, formulas and
+ * action buttons. The model never changes the canvas itself: the person clicks.
+ */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.RLChat = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  // The catalog the tutor may use: RL parts in full, general parts by name, plus scenarios and concepts.
+  function catalogText(cat, scenarios, concepts) {
+    const lines = [];
+    const fmtPort = (p) => `${p.name}:${p.port_type}${p.direction === "in" && p.required ? (p.required === true ? "*" : `*(when ${p.required.param}${p.required.op}${p.required.value})`) : ""}`;
+    lines.push("Port types connect only where allowed: " + Object.entries(cat.allow).map(([o, ins]) => `${o}->${ins.join("|")}`).join("; "));
+    lines.push("Inputs marked * are required. in_addons takes frameworks, GPUs, sweeps and regularisers.");
+    const byGroup = {};
+    Object.values(cat.components).filter(c => !c.internal).forEach(c => { (byGroup[c.category] ||= []).push(c); });
+    Object.entries(byGroup).forEach(([g, list]) => {
+      const rl = list.some(c => !c.general);
+      lines.push(`\n### ${g}`);
+      list.forEach(c => {
+        if (rl) {
+          const ins = (c.ports || []).filter(p => p.direction === "in").map(fmtPort).join(", ");
+          const outs = (c.ports || []).filter(p => p.direction === "out").map(fmtPort).join(", ");
+          const params = (c.params || []).map(p => `${p.key}=${JSON.stringify(p.default)}${p.src === "trl" ? "(TRL)" : ""}`).join(", ");
+          lines.push(`- ${c.id} "${c.display_name}": ${c.description} | in: ${ins || "-"} | out: ${outs || "-"}${params ? ` | params: ${params}` : ""}`);
+        } else lines.push(`- ${c.id} "${c.display_name}"`);
+      });
+    });
+    const boxes = Object.entries(cat.containers || {}).filter(([, v]) => v.rl && Object.keys(v.port_slots || {}).length);
+    lines.push("\n### Trainer boxes (what one training job holds; open with ▸)");
+    boxes.forEach(([id, v]) => lines.push(`- ${id}: ` + v.children.map(ch => `${ch.ref}=${ch.type_id}(${ch.role}${ch.allowed.length > 1 ? `; may swap to ${ch.allowed.filter(a => a !== ch.type_id).join("|")}` : ""}${ch.active_when ? `; only when ${ch.active_when.param}${ch.active_when.op}${ch.active_when.value}` : ""})`).join(", ")));
+    lines.push("\n### Scenarios (build: {scenario: id})");
+    scenarios.forEach(s => lines.push(`- ${s.id}: ${s.title}. ${s.when}`));
+    lines.push("\n### Concepts with a prepared answer and build (build: {concept: id})");
+    concepts.forEach(c => lines.push(`- ${c.id}: ${c.title}${c.path ? "" : (c.scenario ? ` (uses scenario ${c.scenario})` : "")}`));
+    return lines.join("\n");
+  }
+
+  // What is on the canvas now, compact enough to send with every message.
+  function snapshot(graph, cat, A) {
+    const nodes = graph.nodes || [], edges = graph.edges || [];
+    if (!nodes.length) return "Canvas: empty.";
+    const name = (n) => n.label || (cat.components[n.type_id] || {}).display_name || n.type_id;
+    const out = ["Canvas parts:"];
+    nodes.forEach(n => {
+      const ct = cat.components[n.type_id] || {};
+      const changed = Object.entries(n.params || {}).filter(([k, val]) => { const p = (ct.params || []).find(x => x.key === k); return p && p.default !== val; });
+      let line = `- ${n.id} ${n.type_id} "${name(n)}"`;
+      if (changed.length) line += ` params changed: ${changed.map(([k, val]) => `${k}=${JSON.stringify(val)}`).join(", ")}`;
+      if (n.container && n.container.rl && A) {
+        const sl = A.boxSlots(graph, cat, n);
+        if (sl.length) line += ` box: ${sl.map(s => `${s.ref}=${s.type_id}${s.active ? "" : "(off)"}`).join(", ")}`;
+      }
+      out.push(line);
+    });
+    out.push("Connections:");
+    edges.forEach(e => {
+      const s = nodes.find(n => n.id === e.source.node), t = nodes.find(n => n.id === e.target.node);
+      if (s && t) out.push(`- ${s.id}.${e.source.port} -> ${t.id}.${e.target.port}`);
+    });
+    if (A) {
+      const val = A.validate(graph, cat), cov = A.coverage(graph, cat);
+      out.push(`Coverage ${cov.score}% (${cov.family}); stages missing: ${cov.stages.filter(x => x.status === "missing").map(x => x.label).join(", ") || "none"}.`);
+      if (val.issues.length) out.push("Validate says: " + val.issues.slice(0, 8).map(i => `[${i.severity}${i.node_id ? " " + i.node_id : ""}] ${i.message}`).join(" "));
+    }
+    return out.join("\n");
+  }
+
+  // Pull the actions block out of a reply.
+  function parseReply(text) {
+    let actions = [], body = String(text || "");
+    const m = body.match(/```actions\s*([\s\S]*?)```/);
+    if (m) {
+      body = body.replace(m[0], "").trim();
+      try { const a = JSON.parse(m[1]); if (Array.isArray(a)) actions = a.slice(0, 6); } catch (e) { actions = []; }
+    }
+    return { body, actions };
+  }
+
+  // Markdown-lite + chips + KaTeX. Text is escaped before any markup is added.
+  function renderBody(text, cat, katex, icons) {
+    const math = [];
+    let s = String(text || "").replace(/\$\$([\s\S]+?)\$\$/g, (m0, t) => { math.push([t, true]); return `\u0000M${math.length - 1}\u0000`; })
+      .replace(/\$([^$\n]+?)\$/g, (m0, t) => { math.push([t, false]); return `\u0000M${math.length - 1}\u0000`; });
+    s = esc(s);
+    s = s.replace(/```([\s\S]*?)```/g, (m0, c) => `<pre class="ch-code">${c.replace(/^\w*\n/, "")}</pre>`)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+      .replace(/\[\[([a-z0-9_]+)\]\]/g, (m0, id) => {
+        const ct = cat.components[id];
+        if (!ct) return `<code>${id}</code>`;
+        return `<span class="ch-chip" draggable="true" data-part="${id}" title="Drag onto the canvas, or click to see its lesson"><img src="${icons}/${id}.svg" alt="">${esc(ct.display_name)}</span>`;
+      });
+    const lines = s.split("\n"); let html = "", list = null;
+    lines.forEach(l => {
+      const b = l.match(/^\s*(?:[-*]|(\d+)\.)\s+(.*)$/);
+      if (b) { const tag = b[1] ? "ol" : "ul"; if (list !== tag) { if (list) html += `</${list}>`; html += `<${tag}>`; list = tag; } html += `<li>${b[2]}</li>`; return; }
+      if (list) { html += `</${list}>`; list = null; }
+      const h = l.match(/^#{1,4}\s+(.*)$/);
+      if (h) html += `<div class="ch-h">${h[1]}</div>`; else if (l.trim()) html += `<p>${l}</p>`;
+    });
+    if (list) html += `</${list}>`;
+    return html.replace(/\u0000M(\d+)\u0000/g, (m0, i) => {
+      const [t, display] = math[Number(i)];
+      try { return katex.renderToString(t, { displayMode: display, throwOnError: false, strict: false }); } catch (e) { return esc(t); }
+    });
+  }
+  return { catalogText, snapshot, parseReply, renderBody };
+});
