@@ -1548,6 +1548,105 @@
    }
   ]
  },
+ "pattern_spin_self_play": {
+  "display_name": "SPIN: self-play from demonstrations",
+  "scenario": "spin_self_play",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "demos",
+    "type_id": "sft_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "sft",
+    "type_id": "sft_trainer",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "spin",
+    "type_id": "spin_trainer",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "win",
+    "type_id": "win_rate_eval",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 276,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "sft",
+    "to_port": "in_model"
+   },
+   {
+    "from": "demos",
+    "from_port": "out_demos",
+    "to": "sft",
+    "to_port": "in_demos"
+   },
+   {
+    "from": "sft",
+    "from_port": "out_model",
+    "to": "spin",
+    "to_port": "in_model"
+   },
+   {
+    "from": "demos",
+    "from_port": "out_demos",
+    "to": "spin",
+    "to_port": "in_demos"
+   },
+   {
+    "from": "spin",
+    "from_port": "out_model",
+    "to": "win",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "win",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "spin",
+    "to_port": "in_addons"
+   }
+  ]
+ },
  "pattern_iterative_dpo": {
   "display_name": "Iterative DPO with a reward model",
   "scenario": "iterative_dpo",

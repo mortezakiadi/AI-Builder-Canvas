@@ -565,6 +565,35 @@ comp("online_dpo_trainer", "Online DPO Trainer", T,
                                                 papers=["Guo et al. 2024, Direct Language Model Alignment from Online AI Feedback"]),
      method="online_dpo", glyph="scale")
 
+# SPIN settings follow the official code (github.com/uclaml/SPIN, configs/config.yaml and
+# spin/generate.py, checked 2026-12-22): beta 0.1, learning rate 5e-7, 3 epochs per round,
+# max length 1024, greedy generation of up to 256 new tokens, and from round 2 on the
+# training set is this round's pairs plus the previous round's.
+comp("spin_trainer", "SPIN Trainer (self-play)", T,
+     "Self-Play fIne-tuNing. Each round, last round's model writes its own answer to every prompt in the demonstration set. "
+     "Training then makes the real answer more likely and the model's own answer less likely, with a DPO-style loss. "
+     "The trained model is the opponent and the frozen reference for the next round. It needs no preference labels and no reward model.",
+     [pin("model", "model", True, label="the starting model, usually after SFT on the same data"),
+      pin("demos", "demos", True, label="demonstrations: prompts with real answers"),
+      pin("ref", "ref_model"), ADDON, pout("model", "model"), pout("metrics", "metric")], "optimize",
+     [lr(5e-7, src="spin", rec=(1e-7, 1e-6)),
+      num("beta", "Beta", 0.1, 0.001, 5, [0.05, 0.5], "Higher beta keeps each round closer to the last round's model.", "spin", "beta"),
+      choice("loss_type", "Loss", "sigmoid", ["sigmoid", "hinge"], "sigmoid is the SPIN loss; hinge is the SLiC variant. Both exist in TRL's DPO.", "spin", "loss_type"),
+      integer("rounds", "Rounds (self-play iterations)", 3, 1, 10, [2, 4], "The paper ran 4 rounds (iteration 0 to 3); gains shrink after round 3.", "spin"),
+      integer("epochs", "Epochs per round", 3, 1, 10, [1, 3], src="spin", trl="num_train_epochs"),
+      integer("max_length", "Max length", 1024, 16, 131072, src="spin", trl="max_length"),
+      integer("gen_max_tokens", "Longest self-written answer (tokens)", 256, 16, 8192, hint="Greedy decoding, as in the paper's generation step.", src="spin"),
+      flag("keep_previous", "Also train on the previous round's pairs", True, "The paper trains round 2 and later on this round's pairs plus the previous round's.", "spin")],
+     ["sft_trainer", "sft_dataset", "dpo_trainer"],
+     lesson("Pairs are built, not collected: chosen is the real answer from the demonstration set, rejected is what last round's model wrote for the same prompt.",
+            "You have good demonstrations (for example an SFT set) and no preference labels, and SFT alone has stopped improving.",
+            math="L = - log sigmoid( beta * [ log pi(y|x)/pi_t(y|x) - log pi(y'|x)/pi_t(y'|x) ] ),  y = real answer,  y' ~ pi_t (last round's model)",
+            pitfalls=["The real answers must be better than what the model writes. If the model already matches them, chosen and rejected look alike and nothing is learned.",
+                      "Start from a model that was fine-tuned on these demonstrations; the paper starts every run from an SFT model.",
+                      "Each round needs a full generation pass over the dataset, so the cost grows with the number of rounds."],
+            papers=["Chen et al. 2024, Self-Play Fine-Tuning Converts Weak Language Models to Strong Language Models (ICML)"]),
+     method="spin", glyph="loop")
+
 # ---------------------------------------------------------------------------
 # RL · Objective & Regularization
 # ---------------------------------------------------------------------------
@@ -758,6 +787,15 @@ TRAINER_BOXES = {
     "dpo_trainer": {"children": [_POLICY, _ref(_REF_ALL)], "relations": [_REL_COPY], "port_slots": {"in_ref": "ref"}},
     "ipo_trainer": {"children": [_POLICY, _ref(_REF_ALL)], "relations": [_REL_COPY], "port_slots": {"in_ref": "ref"}},
     "kto_trainer": {"children": [_POLICY, _ref(_REF_ALL)], "relations": [_REL_COPY], "port_slots": {"in_ref": "ref"}},
+    "spin_trainer": {"children": [_POLICY,
+                                  {"ref": "ref", "type_id": "reference_model", "role": "frozen", "allowed": ["reference_model"],
+                                   "why": "Last round's model, frozen. In round 1 it is the starting model. The loss measures how far this round moves away from it."},
+                                  {"ref": "opponent", "type_id": "rollout_engine", "role": "frozen", "allowed": ["rollout_engine"],
+                                   "params": {"engine": "HF generate"}, "show": [],
+                                   "why": "Last round's model writing its own answer to every prompt, greedily. Those answers are the rejected side of each pair."}],
+                     "relations": [{"from": "policy", "to": "ref", "kind": "copy", "label": "becomes the next round's reference"},
+                                   {"from": "ref", "to": "opponent", "kind": "flow", "label": "same weights write the rejected answers"}],
+                     "port_slots": {"in_ref": "ref"}},
 }
 for _cid in TRAINER_BOXES:
     next(c for c in COMPONENTS if c["id"] == _cid)["is_container"] = True
@@ -767,11 +805,14 @@ for _cid in TRAINER_BOXES:
 # checked 2026-12-21: TRL docs v1.20.0, OpenRLHF README, veRL README).
 # ---------------------------------------------------------------------------
 FRAMEWORKS = {
-    "fw_trl": {"name": "TRL", "methods": ["sft", "reward", "grpo", "rloo", "dpo", "ipo", "kto"],
+    # TRL has no SPIN trainer; the canvas exports SPIN as rounds of TRL's DPOTrainer,
+    # which is what the official SPIN code does with its own copy of the DPO loss.
+    "fw_trl": {"name": "TRL", "methods": ["sft", "reward", "grpo", "rloo", "dpo", "ipo", "kto", "spin"],
                "experimental": ["ppo", "orpo", "online_dpo", "simpo"],
                "imports": {"sft": "from trl import SFTConfig, SFTTrainer", "reward": "from trl import RewardConfig, RewardTrainer",
                            "grpo": "from trl import GRPOConfig, GRPOTrainer", "rloo": "from trl import RLOOConfig, RLOOTrainer",
                            "dpo": "from trl import DPOConfig, DPOTrainer", "ipo": "from trl import DPOConfig, DPOTrainer",
+                           "spin": "from trl import DPOConfig, DPOTrainer",
                            "kto": "from trl import KTOConfig, KTOTrainer", "ppo": "from trl.experimental.ppo import PPOConfig, PPOTrainer",
                            "orpo": "from trl.experimental.orpo import ORPOConfig, ORPOTrainer",
                            "online_dpo": "from trl.experimental.online_dpo import OnlineDPOConfig, OnlineDPOTrainer",

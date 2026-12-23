@@ -10,7 +10,7 @@
   "use strict";
 
   const ONLINE = new Set(["ppo", "grpo", "rloo", "reinforce_pp", "online_dpo"]);
-  const OFFLINE_PREF = new Set(["dpo", "ipo", "simpo", "orpo", "kto"]);
+  const OFFLINE_PREF = new Set(["dpo", "ipo", "simpo", "orpo", "kto", "spin"]);
   const NEEDS_GROUP = new Set(["grpo", "rloo"]);
   const GPU_GB = { "L4 24GB": 24, "A10G 24GB": 24, "L40S 48GB": 48, "A100 80GB": 80, "H100 80GB": 80, "H200 141GB": 141 };
 
@@ -157,6 +157,8 @@
     if (fam === "inference" && v.present.has("eval_prompt_set")) has.data = true;  // no training data needed, only prompts to answer
     if (fam === "offline_pref" && (v.present.has("preference_dataset") || v.present.has("binary_feedback_dataset")
       || v.present.has("ai_labeler") || v.present.has("pair_builder") || v.present.has("human_labeling"))) has.reward = true;
+    // SPIN's signal is built in: the real answer is preferred over the model's own answer.
+    if (v.present.has("spin_trainer")) { has.reward = true; has.rollout = true; }
     const req = {
       online: ["data", "base", "reward", "optimize", "rollout", "eval"],
       offline_pref: ["data", "base", "reward", "optimize", "eval"],
@@ -335,6 +337,13 @@
         if (!sftBefore && !onPolicy && root && root.type_id === "base_model")
           out.push({ rule_id: "offpolicy_no_sft", severity: "warning", node_id: t.id, add: "sft_trainer", message: `${nm} learns from pairs that your model did not write. Results are usually much better after an SFT stage on the chosen answers.` });
       }
+      // SPIN starts from a model fine-tuned on the same demonstrations (Chen et al. 2024)
+      if (m === "spin" && polNode) {
+        const root = modelRoot(v, polNode);
+        const sftBefore = root && v.comp(root) && v.comp(root).method === "sft";
+        if (!sftBefore && root && root.type_id === "base_model")
+          out.push({ rule_id: "spin_no_sft", severity: "warning", node_id: t.id, add: "sft_trainer", message: `${nm} starts from ${name(v, root)} with no SFT stage. The SPIN paper starts from a model fine-tuned on the same demonstrations; otherwise the first round mostly repeats SFT.` });
+      }
       // KTO weight balance (TRL docs: ratio between 1:1 and 4:3)
       if (m === "kto") {
         const d = upstreamOf(v, t.id, "in_labels");
@@ -504,6 +513,7 @@
     sft: "supervised fine-tuning", reward: "reward-model training", ppo: "PPO (online RL with a critic)", grpo: "GRPO (online RL, group-relative advantages)",
     rloo: "RLOO (online RL, leave-one-out baseline)", reinforce_pp: "REINFORCE++", dpo: "DPO (offline preferences)", ipo: "IPO", simpo: "SimPO (reference-free preferences)",
     orpo: "ORPO (single-stage SFT + preferences)", kto: "KTO (thumbs up/down)", online_dpo: "Online DPO (on-policy pairs judged live)",
+    spin: "SPIN (self-play: real answers against the model's own)",
   };
   function stageOrder(v) {
     // trainers in data-flow order
@@ -586,7 +596,7 @@
       case "demos":
         return pick(a.task === "math" || a.task === "code" ? "rejection_sampling_ft" : "sft_baseline",
           a.task === "math" || a.task === "code" ? "You have examples and a checkable task: start with SFT, then let the model write more examples and keep only the correct ones." : "With example answers only, SFT is the right first stage. Collect preferences next.",
-          ["sft_baseline", "rejection_sampling_ft"]);
+          ["sft_baseline", "rejection_sampling_ft", "spin_self_play"]);
       case "pairs":
         if (a.online === "yes" && !one && a.compute === "cluster") return pick("classic_rlhf_ppo", "Pairs plus a cluster and online sampling: train a reward model and run PPO.", ["sft_then_dpo", "iterative_dpo"]);
         if (one) return pick("orpo_single_stage", "Pairs on one GPU: ORPO does SFT and preference learning in one stage with no reference model.", ["sft_then_dpo"]);

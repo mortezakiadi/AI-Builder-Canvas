@@ -3266,6 +3266,176 @@
   "method": "online_dpo"
  },
  {
+  "id": "spin_trainer",
+  "display_name": "SPIN Trainer (self-play)",
+  "category": "RL · Trainers",
+  "description": "Self-Play fIne-tuNing. Each round, last round's model writes its own answer to every prompt in the demonstration set. Training then makes the real answer more likely and the model's own answer less likely, with a DPO-style loss. The trained model is the opponent and the frozen reference for the next round. It needs no preference labels and no reward model.",
+  "icon": "icons/spin_trainer.svg",
+  "ports": [
+   {
+    "name": "in_model",
+    "direction": "in",
+    "port_type": "model",
+    "required": true,
+    "label": "the starting model, usually after SFT on the same data"
+   },
+   {
+    "name": "in_demos",
+    "direction": "in",
+    "port_type": "demos",
+    "required": true,
+    "label": "demonstrations: prompts with real answers"
+   },
+   {
+    "name": "in_ref",
+    "direction": "in",
+    "port_type": "ref_model"
+   },
+   {
+    "name": "in_addons",
+    "direction": "in",
+    "port_type": "addon",
+    "label": "add-ons: framework, compute, KL, sweep, environment"
+   },
+   {
+    "name": "out_model",
+    "direction": "out",
+    "port_type": "model"
+   },
+   {
+    "name": "out_metrics",
+    "direction": "out",
+    "port_type": "metric"
+   }
+  ],
+  "related": [
+   "sft_trainer",
+   "sft_dataset",
+   "dpo_trainer"
+  ],
+  "is_container": true,
+  "stage": "optimize",
+  "params": [
+   {
+    "key": "learning_rate",
+    "label": "Learning rate",
+    "type": "number",
+    "default": 5e-07,
+    "hint": "Full fine-tune RL usually sits between 1e-7 and 5e-6. LoRA tolerates about 10x higher.",
+    "src": "spin",
+    "min": 1e-08,
+    "max": 0.01,
+    "rec": [
+     1e-07,
+     1e-06
+    ],
+    "trl": "learning_rate",
+    "step": 1e-07
+   },
+   {
+    "key": "beta",
+    "label": "Beta",
+    "type": "number",
+    "default": 0.1,
+    "hint": "Higher beta keeps each round closer to the last round's model.",
+    "src": "spin",
+    "min": 0.001,
+    "max": 5,
+    "rec": [
+     0.05,
+     0.5
+    ],
+    "trl": "beta"
+   },
+   {
+    "key": "loss_type",
+    "label": "Loss",
+    "type": "select",
+    "default": "sigmoid",
+    "options": [
+     "sigmoid",
+     "hinge"
+    ],
+    "hint": "sigmoid is the SPIN loss; hinge is the SLiC variant. Both exist in TRL's DPO.",
+    "src": "spin",
+    "trl": "loss_type"
+   },
+   {
+    "key": "rounds",
+    "label": "Rounds (self-play iterations)",
+    "type": "int",
+    "default": 3,
+    "hint": "The paper ran 4 rounds (iteration 0 to 3); gains shrink after round 3.",
+    "src": "spin",
+    "min": 1,
+    "max": 10,
+    "rec": [
+     2,
+     4
+    ]
+   },
+   {
+    "key": "epochs",
+    "label": "Epochs per round",
+    "type": "int",
+    "default": 3,
+    "hint": "",
+    "src": "spin",
+    "min": 1,
+    "max": 10,
+    "rec": [
+     1,
+     3
+    ],
+    "trl": "num_train_epochs"
+   },
+   {
+    "key": "max_length",
+    "label": "Max length",
+    "type": "int",
+    "default": 1024,
+    "hint": "",
+    "src": "spin",
+    "min": 16,
+    "max": 131072,
+    "trl": "max_length"
+   },
+   {
+    "key": "gen_max_tokens",
+    "label": "Longest self-written answer (tokens)",
+    "type": "int",
+    "default": 256,
+    "hint": "Greedy decoding, as in the paper's generation step.",
+    "src": "spin",
+    "min": 16,
+    "max": 8192
+   },
+   {
+    "key": "keep_previous",
+    "label": "Also train on the previous round's pairs",
+    "type": "bool",
+    "default": true,
+    "hint": "The paper trains round 2 and later on this round's pairs plus the previous round's.",
+    "src": "spin"
+   }
+  ],
+  "glyph": "loop",
+  "teach": {
+   "what": "Pairs are built, not collected: chosen is the real answer from the demonstration set, rejected is what last round's model wrote for the same prompt.",
+   "when": "You have good demonstrations (for example an SFT set) and no preference labels, and SFT alone has stopped improving.",
+   "math": "L = - log sigmoid( beta * [ log pi(y|x)/pi_t(y|x) - log pi(y'|x)/pi_t(y'|x) ] ),  y = real answer,  y' ~ pi_t (last round's model)",
+   "pitfalls": [
+    "The real answers must be better than what the model writes. If the model already matches them, chosen and rejected look alike and nothing is learned.",
+    "Start from a model that was fine-tuned on these demonstrations; the paper starts every run from an SFT model.",
+    "Each round needs a full generation pass over the dataset, so the cost grows with the number of rounds."
+   ],
+   "papers": [
+    "Chen et al. 2024, Self-Play Fine-Tuning Converts Weak Language Models to Strong Language Models (ICML)"
+   ]
+  },
+  "method": "spin"
+ },
+ {
   "id": "kl_penalty",
   "display_name": "KL Penalty to Reference",
   "category": "RL · Objective & Regularization",

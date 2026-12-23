@@ -251,6 +251,24 @@ SCENARIOS = [
         ],
     },
     {
+        "id": "spin_self_play",
+        "title": "SPIN: self-play from demonstrations",
+        "family": "dpo", "policy": "semi-online", "signal": "demonstrations", "cost": 2,
+        "keywords": ["spin", "self-play", "self play", "self-play fine-tuning", "iterations", "no preference labels", "demonstrations only"],
+        "when": "You have good example answers, SFT has stopped improving, and you have no preference labels or reward model.",
+        "watch": "Reward margin per round (real minus own answer), and held-out win rate after each round.",
+        "ablate": "Number of rounds (1 to 4); keeping the previous round's pairs or not; beta.",
+        "steps": [
+            step("base", "base_model", instruction="Add the starting model.", why=""),
+            step("demos", "sft_dataset", instruction="Add the demonstrations.", why="SPIN uses the same real answers as SFT; it needs nothing else."),
+            step("sft", "sft_trainer", ["base", "demos"], instruction="Stage 1: SFT on the demonstrations.", why="The paper starts every SPIN run from an SFT model."),
+            step("spin", "spin_trainer", ["sft", "demos"], instruction="Stage 2: SPIN.",
+                 why="Each round the model answers the prompts itself; training prefers the real answer over its own."),
+            step("evp", "eval_prompt_set", instruction="Add held-out prompts.", why=""),
+            step("win", "win_rate_eval", ["spin", "evp"], instruction="Measure win rate against the SFT model.", why=""),
+        ],
+    },
+    {
         "id": "iterative_dpo",
         "title": "Iterative DPO with a reward model",
         "family": "dpo", "policy": "semi-online", "signal": "reward model", "cost": 3,
@@ -299,7 +317,7 @@ WIZARD = {
 # demo never claims a gain from a single run. Online scenarios also get a
 # tracker and a reward-hacking monitor if they do not have one.
 _TRAINERS = {"sft_trainer", "reward_trainer", "ppo_trainer", "grpo_trainer", "rloo_trainer", "reinforce_pp_trainer", "dpo_trainer",
-             "ipo_trainer", "simpo_trainer", "orpo_trainer", "kto_trainer", "online_dpo_trainer"}
+             "ipo_trainer", "simpo_trainer", "orpo_trainer", "kto_trainer", "online_dpo_trainer", "spin_trainer"}
 _ONLINE = {"ppo_trainer", "grpo_trainer", "rloo_trainer", "reinforce_pp_trainer", "online_dpo_trainer"}
 for _sc in SCENARIOS:
     _adds = [s for s in _sc["steps"] if not s.get("note")]

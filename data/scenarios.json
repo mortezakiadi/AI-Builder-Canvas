@@ -254,6 +254,28 @@
   "size": 7
  },
  {
+  "id": "spin_self_play",
+  "title": "SPIN: self-play from demonstrations",
+  "family": "dpo",
+  "policy": "semi-online",
+  "signal": "demonstrations",
+  "cost": 2,
+  "when": "You have good example answers, SFT has stopped improving, and you have no preference labels or reward model.",
+  "watch": "Reward margin per round (real minus own answer), and held-out win rate after each round.",
+  "ablate": "Number of rounds (1 to 4); keeping the previous round's pairs or not; beta.",
+  "keywords": [
+   "spin",
+   "self-play",
+   "self play",
+   "self-play fine-tuning",
+   "iterations",
+   "no preference labels",
+   "demonstrations only"
+  ],
+  "pattern": "pattern_spin_self_play",
+  "size": 7
+ },
+ {
   "id": "iterative_dpo",
   "title": "Iterative DPO with a reward model",
   "family": "dpo",

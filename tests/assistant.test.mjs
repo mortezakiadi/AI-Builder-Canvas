@@ -332,3 +332,18 @@ test("chat: catalog fits, snapshot reports the canvas, replies split into text a
   const html = C.renderBody("Use [[grpo_trainer]] with $A_i$ <script>x</script>", cat, require("../vendor/katex/katex.min.js"), "icons");
   assert.match(html, /data-part="grpo_trainer"/); assert.match(html, /katex/); assert.doesNotMatch(html, /<script>/);
 });
+test("SPIN exports rounds of DPO on real-versus-own answers, and warns without SFT first", () => {
+  const graph = fromPattern("pattern_spin_self_play");
+  assert.ok(A.validate(graph, cat).valid);
+  const script = R.trlScript(R.build(graph, cat));
+  assert.match(script, /from trl import DPOConfig, DPOTrainer/);
+  assert.match(script, /for round_2 in range\(1 if RLC_SMOKE else 3\):/);
+  assert.match(script, /pairs_2 = spin_pairs\(model_2, demos_2, 256 if not RLC_SMOKE else 32\)/);
+  assert.match(script, /concatenate_datasets\(\[pairs_2, previous_pairs_2\]\)/);
+  assert.match(script, /model_2 = "stage1-sft"/);
+  assert.match(script, /beta=0.1/);
+  assert.match(script, /learning_rate=5e-7/);
+  const base = nodeOf("base_model"), demos = nodeOf("sft_dataset"), spin = nodeOf("spin_trainer");
+  const bare = g([base, demos, spin], [edge(base, "out_model", spin, "in_model"), edge(demos, "out_demos", spin, "in_demos")]);
+  assert.ok(A.validate(bare, cat).issues.some(i => i.rule_id === "spin_no_sft"));
+});

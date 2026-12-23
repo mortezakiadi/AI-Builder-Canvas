@@ -13,11 +13,11 @@
 
   const CLASS = {
     sft: ["SFTConfig", "SFTTrainer"], reward: ["RewardConfig", "RewardTrainer"], grpo: ["GRPOConfig", "GRPOTrainer"], rloo: ["RLOOConfig", "RLOOTrainer"],
-    dpo: ["DPOConfig", "DPOTrainer"], ipo: ["DPOConfig", "DPOTrainer"], kto: ["KTOConfig", "KTOTrainer"], ppo: ["PPOConfig", "PPOTrainer"],
+    dpo: ["DPOConfig", "DPOTrainer"], ipo: ["DPOConfig", "DPOTrainer"], spin: ["DPOConfig", "DPOTrainer"], kto: ["KTOConfig", "KTOTrainer"], ppo: ["PPOConfig", "PPOTrainer"],
     orpo: ["ORPOConfig", "ORPOTrainer"], online_dpo: ["OnlineDPOConfig", "OnlineDPOTrainer"], simpo: ["CPOConfig", "CPOTrainer"],
   };
   const DATA_PORT = { sft: "in_demos", reward: "in_pairs", grpo: "in_prompts", rloo: "in_prompts", dpo: "in_pairs", ipo: "in_pairs", kto: "in_labels",
-    ppo: "in_prompts", orpo: "in_pairs", online_dpo: "in_prompts", simpo: "in_pairs", reinforce_pp: "in_prompts" };
+    ppo: "in_prompts", orpo: "in_pairs", online_dpo: "in_prompts", simpo: "in_pairs", reinforce_pp: "in_prompts", spin: "in_demos" };
 
   function build(graph, cat) {
     const A = (typeof RLAssistant !== "undefined") ? RLAssistant : require("./assistant.js");
@@ -98,6 +98,9 @@
         if (a.type_id === "vllm_colocate" && (m === "grpo" || m === "rloo" || m === "online_dpo")) { args.use_vllm = true; args.vllm_mode = P(a, "mode"); if (P(a, "mode") === "colocate") args.vllm_gpu_memory_utilization = P(a, "gpu_memory_utilization"); }
       });
       if (m === "dpo" && Array.isArray(args.loss_type) === false) args.loss_type = [String(args.loss_type)];
+      // SPIN: rounds of DPO where chosen = the real answer and rejected = last round's own answer.
+      const spin = m === "spin" ? { rounds: Number(P(t, "rounds")), gen_max_tokens: Number(P(t, "gen_max_tokens")), keep_previous: !!P(t, "keep_previous") } : null;
+      if (spin) args.loss_type = [String(args.loss_type)];
       const fw = v.inEdges(t.id, "in_addons").map(e => v.byId[e.source.node]).find(n => n && (cat.frameworks || {})[n.type_id]);
       return {
         node_id: t.id, method: m, name: ct.display_name, output_dir: outDir[t.id], framework: fw ? cat.frameworks[fw.type_id].name : "TRL",
@@ -105,6 +108,7 @@
         rewards: ["grpo", "rloo", "reinforce_pp", "ppo"].includes(m) ? rewardsOf(t, "in_reward") : (m === "online_dpo" ? rewardsOf(t, "in_judge") : []),
         has_ref: !!up(t.id, "in_ref"), has_critic: !!up(t.id, "in_critic"), ref_checkpoint: refCheckpoint,
         ...(groupFilter ? { verl_filter_groups: groupFilter } : {}),
+        ...(spin ? { spin } : {}),
       };
     });
     const evals = v.nodes.filter(n => ["benchmark_eval", "win_rate_eval", "safety_eval", "human_eval", "final_checker"].includes(n.type_id)).map(n => ({ name: v.comp(n).display_name, params: n.params || {} }));
@@ -247,12 +251,60 @@ class CanvasMetrics(TrainerCallback):
         self._write({"stage": self.stage, "node_id": self.node_id, "event": "end", "step": state.global_step, "time": time.time()})
 `;
 
+const SPIN_HELPERS = `
+# ---------------------------------------------------------------- SPIN helpers
+# SPIN (Chen et al. 2024) as rounds of TRL's DPOTrainer, following github.com/uclaml/SPIN:
+# each round, last round's model answers every prompt greedily; the pair is
+# chosen = the real answer from the demonstrations, rejected = the model's own answer.
+def spin_split(row):
+    """(prompt messages, real answer) from a demonstration row: chat 'messages' or prompt/completion."""
+    if "messages" in row:
+        msgs = row["messages"]
+        last = max(i for i, m in enumerate(msgs) if m["role"] == "assistant")
+        return msgs[:last], msgs[last]["content"]
+    prompt, completion = row["prompt"], row["completion"]
+    prompt = prompt if isinstance(prompt, list) else [{"role": "user", "content": prompt}]
+    completion = completion[-1]["content"] if isinstance(completion, list) else completion
+    return prompt, completion
+
+
+def spin_generate(model_id, prompts, max_new_tokens, batch_size=16):
+    """Greedy answers from one model, as in the paper's generation step."""
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    tok = AutoTokenizer.from_pretrained(model_id, padding_side="left")
+    if tok.pad_token is None:
+        tok.pad_token = tok.eos_token
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = AutoModelForCausalLM.from_pretrained(model_id, torch_dtype="auto").to(device).eval()
+    out = []
+    for i in range(0, len(prompts), batch_size):
+        texts = [tok.apply_chat_template(p, tokenize=False, add_generation_prompt=True) for p in prompts[i:i + batch_size]]
+        enc = tok(texts, return_tensors="pt", padding=True, add_special_tokens=False).to(device)
+        with torch.no_grad():
+            ids = model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False, pad_token_id=tok.pad_token_id)
+        out += tok.batch_decode(ids[:, enc["input_ids"].shape[1]:], skip_special_tokens=True)
+    del model
+    if device == "cuda":
+        torch.cuda.empty_cache()
+    return out
+
+
+def spin_pairs(model_id, demos, max_new_tokens):
+    """One round of SPIN data: real answer as chosen, the model's own answer as rejected."""
+    from datasets import Dataset
+    split = [spin_split(r) for r in demos]
+    own = spin_generate(model_id, [p for p, _ in split], max_new_tokens)
+    return Dataset.from_list([{"prompt": p, "chosen": [{"role": "assistant", "content": real}],
+                               "rejected": [{"role": "assistant", "content": mine}]} for (p, real), mine in zip(split, own)])
+`;
+
   function trlScript(recipe) {
     const lines = [];
     lines.push(`# ${recipe.name} — generated by RL Post-Training Canvas`);
     lines.push("# Starting point for TRL (checked against the TRL docs, v1.20.0). Review dataset columns and TODOs before running.");
     lines.push("# Run each stage with: accelerate launch this_file.py  (or torchrun --nproc_per_node N)");
-    lines.push("from datasets import load_dataset");
+    lines.push(recipe.stages.some(s => s.method === "spin") ? "from datasets import concatenate_datasets, load_dataset" : "from datasets import load_dataset");
     const imports = new Set();
     let needPeft = false;
     recipe.stages.forEach(s => {
@@ -268,6 +320,7 @@ class CanvasMetrics(TrainerCallback):
     const rf = recipe.stages.map(rewardFunctions);
     [...new Set(rf.flatMap(x => x.imports))].forEach(i => lines.push(i));
     lines.push(HELPERS);
+    if (recipe.stages.some(s => s.method === "spin" && s.framework === "TRL")) lines.push(SPIN_HELPERS);
     const seenDefs = new Set();
     rf.forEach(x => x.defs.forEach(d => { if (!seenDefs.has(d)) { seenDefs.add(d); lines.push(d, ""); } }));
     recipe.stages.forEach((s, i) => {
@@ -280,6 +333,7 @@ class CanvasMetrics(TrainerCallback):
       if (!s.data.dataset && s.data.generated) lines.push(`# The data for this stage is produced by '${s.data.generated}' on the canvas. Save it to disk and point load_dataset at it.`);
       if (s.verl_filter_groups) lines.push(`# Dynamic sampling (drop same-reward groups) is set on the canvas, but TRL's GRPO has no such option, so it is left out here.`,
         `# In veRL it is algorithm.filter_groups: enable=True, metric=${s.verl_filter_groups.metric}, max_num_gen_batches=${s.verl_filter_groups.max_num_gen_batches} (see recipe.json).`);
+      if (s.method === "spin") { spinStage(lines, s, i, ds); const body = lines.splice(stageStart).map(l => l ? "    " + l : l); lines.push(`if rlc_stage(${i + 1}):`, ...body, ""); return; }
       lines.push(`train_dataset_${i + 1} = rlc_data(load_dataset(${ds}, split="train"))`);
       const args = Object.entries(s.args).filter(([k]) => k !== "temperature" || ["grpo", "rloo", "online_dpo", "ppo"].includes(s.method));
       lines.push(`args_${i + 1} = rlc_args(${Cfg},`);
@@ -329,6 +383,32 @@ class CanvasMetrics(TrainerCallback):
     if (recipe.evals.length) lines.push("# Evaluation planned on the canvas: " + recipe.evals.map(e => e.name).join(", ") + ". Run it on held-out prompts after the last stage.");
     if (recipe.ablations.length) lines.push("# Ablations planned: " + recipe.ablations.map(a => `${a.name} ${JSON.stringify(a.params)}`).join("; "));
     return lines.join("\n") + "\n";
+  }
+
+  function spinStage(lines, s, i, ds) {
+    const n = i + 1, sp = s.spin;
+    const start = s.model.fromStage ? py(s.model.id) : `rlc_model(${py(s.model.id)})`;
+    lines.push(`# SPIN: ${sp.rounds} round(s). Round k trains on pairs written by round k-1's model, which is also its frozen reference`);
+    lines.push(`# (DPOTrainer copies the model it is given as the reference). A trial run does one round with short answers.`);
+    lines.push(`demos_${n} = rlc_data(load_dataset(${ds}, split="train"))`);
+    lines.push(`model_${n} = ${start}`);
+    lines.push(`previous_pairs_${n} = None`);
+    lines.push(`for round_${n} in range(1 if RLC_SMOKE else ${sp.rounds}):`);
+    lines.push(`    pairs_${n} = spin_pairs(model_${n}, demos_${n}, ${sp.gen_max_tokens} if not RLC_SMOKE else 32)`);
+    if (sp.keep_previous) {
+      lines.push(`    train_dataset_${n} = pairs_${n} if previous_pairs_${n} is None else concatenate_datasets([pairs_${n}, previous_pairs_${n}])`);
+    } else lines.push(`    train_dataset_${n} = pairs_${n}`);
+    lines.push(`    previous_pairs_${n} = pairs_${n}`);
+    lines.push(`    round_dir_${n} = f"${s.output_dir}/round{round_${n} + 1}"`);
+    lines.push(`    args_${n} = rlc_args(DPOConfig,`);
+    lines.push(`        output_dir=round_dir_${n},`);
+    Object.entries(s.args).forEach(([k, val]) => lines.push(`        ${k}=${py(val)},`));
+    lines.push(`    )`);
+    lines.push(`    trainer_${n} = DPOTrainer(model=model_${n}, args=args_${n}, train_dataset=train_dataset_${n}, callbacks=[CanvasMetrics(${n}, ${py(s.node_id)})])`);
+    lines.push(`    trainer_${n}.train()`);
+    lines.push(`    trainer_${n}.save_model(round_dir_${n})`);
+    lines.push(`    model_${n} = round_dir_${n}`);
+    lines.push(`trainer_${n}.save_model(${py(s.output_dir)})  # the last round is this stage's output`);
   }
 
   return { build, trlScript };

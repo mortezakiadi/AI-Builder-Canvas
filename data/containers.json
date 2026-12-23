@@ -2289,5 +2289,68 @@
     ]
    }
   ]
+ },
+ "spin_trainer": {
+  "display_name": "SPIN Trainer (self-play)",
+  "rl": true,
+  "title": "One GPU job holds:",
+  "children": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "allowed": [
+     "policy_slot"
+    ],
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "allowed": [
+     "reference_model"
+    ],
+    "why": "Last round's model, frozen. In round 1 it is the starting model. The loss measures how far this round moves away from it.",
+    "dx": 0,
+    "dy": 40
+   },
+   {
+    "ref": "opponent",
+    "type_id": "rollout_engine",
+    "role": "frozen",
+    "allowed": [
+     "rollout_engine"
+    ],
+    "params": {
+     "engine": "HF generate"
+    },
+    "show": [],
+    "why": "Last round's model writing its own answer to every prompt, greedily. Those answers are the rejected side of each pair.",
+    "dx": 0,
+    "dy": 80
+   }
+  ],
+  "edges": [],
+  "relations": [
+   {
+    "from": "policy",
+    "to": "ref",
+    "kind": "copy",
+    "label": "becomes the next round's reference"
+   },
+   {
+    "from": "ref",
+    "to": "opponent",
+    "kind": "flow",
+    "label": "same weights write the rejected answers"
+   }
+  ],
+  "port_slots": {
+   "in_ref": "ref"
+  },
+  "slots": []
  }
 }

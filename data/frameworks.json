@@ -8,7 +8,8 @@
    "rloo",
    "dpo",
    "ipo",
-   "kto"
+   "kto",
+   "spin"
   ],
   "experimental": [
    "ppo",
@@ -23,6 +24,7 @@
    "rloo": "from trl import RLOOConfig, RLOOTrainer",
    "dpo": "from trl import DPOConfig, DPOTrainer",
    "ipo": "from trl import DPOConfig, DPOTrainer",
+   "spin": "from trl import DPOConfig, DPOTrainer",
    "kto": "from trl import KTOConfig, KTOTrainer",
    "ppo": "from trl.experimental.ppo import PPOConfig, PPOTrainer",
    "orpo": "from trl.experimental.orpo import ORPOConfig, ORPOTrainer",

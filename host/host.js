@@ -233,7 +233,7 @@
         <div class="flow-arrow">→</div><div class="flow-col">${before.map(b => flowChip(b.id, portWord(b.port))).join("") || '<span class="dim">ends here</span>'}</div></div>`;
     const usedIn = (w.scenarios || []).map(id => scenarios.find(s => s.id === id)).filter(Boolean);
     const ports = (ct.ports || []).map(p => `<li>${p.direction === "in" ? "Input" : "Output"}: <b>${esc(p.label || p.name.replace(/^(in|out)_/, ""))}</b> (${esc(p.port_type)})${p.direction === "in" ? (p.required ? (p.required === true ? ", required" : `, required when ${esc(p.required.param)} ${esc(p.required.op)} ${esc(p.required.value)}`) : ", optional") : ""}</li>`).join("");
-    const params = (ct.params || []).map(p => `<li><b>${esc(p.label)}</b>: default ${esc(p.default)}${p.rec ? `, usual ${p.rec[0]} to ${p.rec[1]}` : ""} <span class="dim">(${p.src === "trl" ? "TRL default" : "typical starting point"})</span>${p.hint ? ". " + esc(p.hint) : ""}</li>`).join("");
+    const params = (ct.params || []).map(p => `<li><b>${esc(p.label)}</b>: default ${esc(p.default)}${p.rec ? `, usual ${p.rec[0]} to ${p.rec[1]}` : ""} <span class="dim">(${p.src === "trl" ? "TRL default" : p.src === "spin" ? "SPIN paper default" : "typical starting point"})</span>${p.hint ? ". " + esc(p.hint) : ""}</li>`).join("");
     const sec = (n, title, color) => `<div class="ls-sec"><span class="ls-num" style="background:${color}">${n}</span>${title}</div>`;
     let n = 0;
     const html = `<div class="lesson-x">
@@ -341,7 +341,7 @@
   let runPoll = null, watchedRun = null;
   try { results = JSON.parse(localStorage.getItem(RESULTS_KEY) || "{}"); } catch (e) { results = {}; }
   const SKIP = new Set(["step", "stage", "node_id", "event", "time", "epoch", "total_flos", "train_runtime", "train_samples_per_second", "train_steps_per_second", "num_tokens", "step_time"]);
-  const PRIMARY = { grpo: "reward", rloo: "reward", ppo: "reward", reinforce_pp: "reward", online_dpo: "reward", dpo: "rewards/margins", ipo: "rewards/margins",
+  const PRIMARY = { grpo: "reward", rloo: "reward", ppo: "reward", reinforce_pp: "reward", online_dpo: "reward", dpo: "rewards/margins", ipo: "rewards/margins", spin: "rewards/margins",
     simpo: "rewards/margins", orpo: "rewards/margins", kto: "rewards/margins", sft: "loss", reward: "accuracy" };
   const ORDER = ["reward", "reward_std", "frac_reward_zero_std", "kl", "completions/mean_length", "entropy", "rewards/margins", "rewards/accuracies",
     "rewards/chosen", "rewards/rejected", "loss", "train_loss", "mean_token_accuracy", "accuracy", "grad_norm", "learning_rate"];

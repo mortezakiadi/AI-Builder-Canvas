@@ -86,16 +86,16 @@
     {
      "id": "base_model",
      "port": "in_model",
+     "n": 4
+    },
+    {
+     "id": "sft_dataset",
+     "port": "in_demos",
      "n": 3
     },
     {
      "id": "seed_replicates",
      "port": "in_addons",
-     "n": 2
-    },
-    {
-     "id": "sft_dataset",
-     "port": "in_demos",
      "n": 2
     },
     {
@@ -139,13 +139,19 @@
      "id": "dpo_trainer",
      "port": "in_model",
      "n": 1
+    },
+    {
+     "id": "spin_trainer",
+     "port": "in_model",
+     "n": 1
     }
    ],
    "scenarios": [
     "classic_rlhf_ppo",
     "rejection_sampling_ft",
     "sft_baseline",
-    "sft_then_dpo"
+    "sft_then_dpo",
+    "spin_self_play"
    ]
   }
  },
@@ -1216,6 +1222,153 @@
    "scenarios": []
   }
  },
+ "spin_trainer": {
+  "tex": [
+   "[[L]]_{\\mathrm{SPIN}} = -[[log]]\\,[[sigma]]\\!\\left([[beta]][[log]]\\frac{[[pi]]([[yreal]] \\mid [[x]])}{[[pit]]([[yreal]] \\mid [[x]])} - [[beta]][[log]]\\frac{[[pi]]([[yself]] \\mid [[x]])}{[[pit]]([[yself]] \\mid [[x]])}\\right), \\qquad [[yself]] \\sim [[pit]](\\cdot \\mid [[x]])"
+  ],
+  "plain": "Each round, {{pit:last round's model}} answers every prompt itself. Training then makes {{yreal:the real answer}} more likely and {{yself:the model's own answer}} less likely for {{pi:the model being trained}}, both measured against {{pit:last round's model}}. {{beta:β}} sets how far one round may move. When the model's answers become as good as the real ones, the two sides look alike and the loss stops pushing.",
+  "example": "Real answer log-ratio +0.5, own answer −0.3, β = 0.1: σ(0.1 × 0.8) = σ(0.08) = 0.520, loss = −log 0.520 = 0.654. The next round starts from this model, writes new answers, and repeats.",
+  "role": "After SFT, when you have demonstrations but no preference labels. Each round is one generation pass and one DPO-style training pass.",
+  "parts": {
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "sigma": {
+    "tex": "\\sigma",
+    "color": "#f472b6",
+    "name": "The sigmoid function",
+    "say": "sigma: \"SIG-muh\"",
+    "what": "Here σ (sigma) is a squashing function. It turns any number into a value between 0 and 1: big positive numbers become nearly 1, big negative numbers nearly 0, and 0 becomes exactly 0.5. Read σ(z) as \"the probability that the first one wins\"."
+   },
+   "beta": {
+    "tex": "\\beta",
+    "color": "#38bdf8",
+    "name": "Beta: how strongly to stay close to the reference",
+    "say": "beta: \"BAY-tuh\"",
+    "what": "A dial. A bigger β (beta) means \"change the model less, stay near the frozen copy\". A smaller β lets the model move further to fit the data."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "yreal": {
+    "tex": "y",
+    "color": "#4ade80",
+    "name": "The real answer",
+    "what": "The answer from the demonstration dataset for this prompt, written by a person or a stronger model. It plays the part of the chosen answer."
+   },
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "pit": {
+    "tex": "\\pi_{t}",
+    "color": "#a78bfa",
+    "name": "Last round's model, frozen",
+    "say": "pi sub t: \"pie tee\"",
+    "what": "The model as it was at the end of the previous round (in round 1, the starting model). It does two jobs: it writes the model's own answers, and it is the frozen reference the loss compares against."
+   },
+   "yself": {
+    "tex": "y'",
+    "color": "#f87171",
+    "name": "The model's own answer",
+    "say": "y prime",
+    "what": "What last round's model wrote for the same prompt, with greedy decoding. It plays the part of the rejected answer."
+   }
+  },
+  "order": [
+   "L",
+   "log",
+   "sigma",
+   "beta",
+   "pi",
+   "yreal",
+   "x",
+   "pit",
+   "yself"
+  ],
+  "box": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "allowed": [
+     "policy_slot"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "why": "Last round's model, frozen. In round 1 it is the starting model. The loss measures how far this round moves away from it.",
+    "allowed": [
+     "reference_model"
+    ],
+    "active_when": null,
+    "relation": "becomes the next round's reference"
+   },
+   {
+    "ref": "opponent",
+    "type_id": "rollout_engine",
+    "role": "frozen",
+    "why": "Last round's model writing its own answer to every prompt, greedily. Those answers are the rejected side of each pair.",
+    "allowed": [
+     "rollout_engine"
+    ],
+    "active_when": null,
+    "relation": "same weights write the rejected answers"
+   }
+  ],
+  "where": {
+   "group": "RL · Trainers",
+   "after": [
+    {
+     "id": "sft_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "sft_dataset",
+     "port": "in_demos",
+     "n": 1
+    },
+    {
+     "id": "seed_replicates",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "win_rate_eval",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "spin_self_play"
+   ]
+  }
+ },
  "simpo_trainer": {
   "tex": [
    "[[L]]_{\\mathrm{SimPO}} = -[[log]]\\,[[sigma]]\\!\\left(\\frac{[[beta]]}{|[[yw]]|}[[log]]\\,[[pi]]([[yw]]\\mid[[x]]) - \\frac{[[beta]]}{|[[yl]]|}[[log]]\\,[[pi]]([[yl]]\\mid[[x]]) - [[gamma]]\\right)"
@@ -1797,7 +1950,8 @@
    "online_dpo_trainer",
    "ppo_trainer",
    "reinforce_pp_trainer",
-   "rloo_trainer"
+   "rloo_trainer",
+   "spin_trainer"
   ],
   "where": {
    "group": "RL · Models",
@@ -2845,7 +2999,7 @@
     {
      "id": "eval_prompt_set",
      "port": "in_prompts",
-     "n": 7
+     "n": 8
     },
     {
      "id": "dpo_trainer",
@@ -2871,6 +3025,11 @@
      "id": "online_dpo_trainer",
      "port": "in_model",
      "n": 1
+    },
+    {
+     "id": "spin_trainer",
+     "port": "in_model",
+     "n": 1
     }
    ],
    "before": [
@@ -2887,7 +3046,8 @@
     "online_dpo_judge",
     "orpo_single_stage",
     "rlaif_constitutional",
-    "sft_then_dpo"
+    "sft_then_dpo",
+    "spin_self_play"
    ]
   }
  },
@@ -2981,7 +3141,8 @@
    "online_dpo_trainer",
    "ppo_trainer",
    "reinforce_pp_trainer",
-   "rloo_trainer"
+   "rloo_trainer",
+   "spin_trainer"
   ],
   "where": {
    "group": "RL · Rollout & Sampling",
@@ -3226,6 +3387,11 @@
      "id": "rloo_trainer",
      "port": "in_addons",
      "n": 1
+    },
+    {
+     "id": "spin_trainer",
+     "port": "in_addons",
+     "n": 1
     }
    ],
    "scenarios": [
@@ -3238,7 +3404,8 @@
     "rejection_sampling_ft",
     "rlaif_constitutional",
     "rloo_code",
-    "sft_baseline"
+    "sft_baseline",
+    "spin_self_play"
    ]
   }
  },
@@ -3379,7 +3546,8 @@
    "online_dpo_trainer",
    "ppo_trainer",
    "reinforce_pp_trainer",
-   "rloo_trainer"
+   "rloo_trainer",
+   "spin_trainer"
   ],
   "where": {
    "group": "RL · Models",
@@ -3530,10 +3698,15 @@
     {
      "id": "sft_trainer",
      "port": "in_demos",
-     "n": 2
+     "n": 3
     },
     {
      "id": "chat_template",
+     "port": "in_demos",
+     "n": 1
+    },
+    {
+     "id": "spin_trainer",
      "port": "in_demos",
      "n": 1
     }
@@ -3541,7 +3714,8 @@
    "scenarios": [
     "classic_rlhf_ppo",
     "sft_baseline",
-    "sft_then_dpo"
+    "sft_then_dpo",
+    "spin_self_play"
    ]
   }
  },
@@ -3607,14 +3781,14 @@
    "after": [],
    "before": [
     {
-     "id": "rollout_engine",
+     "id": "sft_trainer",
      "port": "in_model",
      "n": 4
     },
     {
-     "id": "sft_trainer",
+     "id": "rollout_engine",
      "port": "in_model",
-     "n": 3
+     "n": 4
     },
     {
      "id": "dpo_trainer",
@@ -3669,7 +3843,8 @@
     "rlaif_constitutional",
     "rloo_code",
     "sft_baseline",
-    "sft_then_dpo"
+    "sft_then_dpo",
+    "spin_self_play"
    ]
   }
  },
@@ -3784,7 +3959,7 @@
     {
      "id": "win_rate_eval",
      "port": "in_prompts",
-     "n": 7
+     "n": 8
     },
     {
      "id": "benchmark_eval",
@@ -3814,7 +3989,8 @@
     "rlaif_constitutional",
     "rloo_code",
     "sft_baseline",
-    "sft_then_dpo"
+    "sft_then_dpo",
+    "spin_self_play"
    ]
   }
  },

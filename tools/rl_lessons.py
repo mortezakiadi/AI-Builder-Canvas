@@ -136,6 +136,20 @@ L["ipo_trainer"] = {
     "example": "τ = 0.1 makes the target gap 1/(2 × 0.1) = 5. A gap of 3 gives loss (3 − 5)² = 4; a gap of 8 gives (8 − 5)² = 9, so overshooting is penalised too.",
     "role": "Drop-in alternative to DPO, after SFT.",
 }
+L["spin_trainer"] = {
+    "tex": [r"[[L]]_{\mathrm{SPIN}} = -[[log]]\,[[sigma]]\!\left([[beta]][[log]]\frac{[[pi]]([[yreal]] \mid [[x]])}{[[pit]]([[yreal]] \mid [[x]])} - [[beta]][[log]]\frac{[[pi]]([[yself]] \mid [[x]])}{[[pit]]([[yself]] \mid [[x]])}\right), \qquad [[yself]] \sim [[pit]](\cdot \mid [[x]])"],
+    "parts": {
+        "pit": {"tex": r"\pi_{t}", "color": C["ref"], "name": "Last round's model, frozen", "say": "pi sub t: \"pie tee\"",
+                "what": "The model as it was at the end of the previous round (in round 1, the starting model). It does two jobs: it writes the model's own answers, and it is the frozen reference the loss compares against."},
+        "yreal": {"tex": "y", "color": C["win"], "name": "The real answer",
+                  "what": "The answer from the demonstration dataset for this prompt, written by a person or a stronger model. It plays the part of the chosen answer."},
+        "yself": {"tex": "y'", "color": C["lose"], "name": "The model's own answer", "say": "y prime",
+                  "what": "What last round's model wrote for the same prompt, with greedy decoding. It plays the part of the rejected answer."},
+    },
+    "plain": "Each round, {{pit:last round's model}} answers every prompt itself. Training then makes {{yreal:the real answer}} more likely and {{yself:the model's own answer}} less likely for {{pi:the model being trained}}, both measured against {{pit:last round's model}}. {{beta:β}} sets how far one round may move. When the model's answers become as good as the real ones, the two sides look alike and the loss stops pushing.",
+    "example": "Real answer log-ratio +0.5, own answer −0.3, β = 0.1: σ(0.1 × 0.8) = σ(0.08) = 0.520, loss = −log 0.520 = 0.654. The next round starts from this model, writes new answers, and repeats.",
+    "role": "After SFT, when you have demonstrations but no preference labels. Each round is one generation pass and one DPO-style training pass.",
+}
 L["simpo_trainer"] = {
     "tex": [r"[[L]]_{\mathrm{SimPO}} = -[[log]]\,[[sigma]]\!\left(\frac{[[beta]]}{|[[yw]]|}[[log]]\,[[pi]]([[yw]]\mid[[x]]) - \frac{[[beta]]}{|[[yl]]|}[[log]]\,[[pi]]([[yl]]\mid[[x]]) - [[gamma]]\right)"],
     "parts": {"gamma": {"name": "Gamma: the target margin", "what": "γ (gamma) is how far the chosen answer must beat the rejected one before the loss is satisfied. In TRL it is simpo_gamma."}},

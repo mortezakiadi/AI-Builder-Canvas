@@ -75,6 +75,7 @@
       }
       if (slots.critic && slots.critic.active) inside.push({ t: "critic (trainable)", note: "a third model; Ray frameworks can place it on other GPUs" });
       if (rollout && !vllmServer) inside.push(rollout.engine === "vLLM" ? { t: "vLLM engine, sharing the training GPUs", note: "server mode moves it to its own pod" } : { t: "generation by the policy itself (HF generate)", note: "slow; vLLM is the usual choice" });
+      if (s.spin) inside.push({ t: `last round's model writing its own answers, before each of the ${s.spin.rounds} training rounds`, note: "same pod, one after the other" });
       const rw = (s.rewards || []).map(r => r.type_id);
       if (rw.some(x => ["answer_verifier", "format_reward", "length_penalty"].includes(x))) inside.push({ t: "reward functions (plain Python, no model)" });
       if (rw.includes("reward_model_pretrained") || rw.includes("__stage_rm")) inside.push({ t: "reward model (frozen)", note: "can be served as its own pod" });
