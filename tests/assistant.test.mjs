@@ -402,3 +402,14 @@ test("multi-objective parts export: Lagrangian constraint, Pareto sweep jobs, so
   const mo = R.trlScript(R.build(fromPattern("pattern_modpo_front"), cat));
   assert.match(mo, /rlc_modpo\("stage1-sft", args_2, train_dataset_2, margins=\[judge_reward_n\d+\], w=rlc_weights\(\[0.5\]\)\[0\], beta=0.1/);
 });
+test("the diagram links a stage to an earlier stage only when its model really comes from there", () => {
+  const I = require("../host/infra.js");
+  const a = fromPattern("pattern_grpo_rlvr"), b = fromPattern("pattern_ptrl_grpo_quiz");
+  const two = { nodes: [...a.nodes, ...b.nodes], edges: [...a.edges, ...b.edges] };
+  const links = I.build(two, cat).links;
+  assert.ok(!links.some(l => /starts from the model of stage|checkpoint of stage/.test(l.label)), "two independent trainers");
+  assert.ok(I.build(two, cat).warnings.some(w => /2 pipelines that are not connected: stage 1 \(GRPO Trainer\); stage 2 \(GRPO Trainer\)/.test(w)), I.build(two, cat).warnings.join(" | "));
+  assert.ok(!I.build(fromPattern("pattern_sft_then_dpo"), cat).warnings.some(w => /not connected/.test(w)));
+  const chained = I.build(fromPattern("pattern_sft_then_dpo"), cat).links;
+  assert.ok(chained.some(l => l.label === "starts from the model of stage 1"));
+});

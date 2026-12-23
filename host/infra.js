@@ -106,7 +106,10 @@
         inside, group: "gpu", stage, family: g.family,
         placement: [`nodeSelector: instance-family=${g.family}`, "tolerates taint nvidia.com/gpu", ...(nodeCount > 1 ? [`podAntiAffinity: 1 pod per node (${nodeCount} nodes)`] : [])],
         mounts: ["code + inputs copied from S3 to /work", "script at /app", "results copied to S3 at the end"] });
-      links.push({ from: lastCkpt || (s.model.fromStage ? "s3" : (usesHub ? "hub" : "s3")), to: wid, label: lastCkpt ? `checkpoint of stage ${stage - 1}` : "base model", kind: "data" });
+      // the model this stage starts from: an earlier stage's checkpoint only when it is wired that way
+      const src = s.model.fromStage ? recipe.stages.findIndex(o => o.output_dir === s.model.id) : -1;
+      links.push(src >= 0 ? { from: `w${src + 1}`, to: wid, label: `starts from the model of stage ${src + 1}`, kind: "data" }
+        : { from: usesHub ? "hub" : "s3", to: wid, label: "base model", kind: "data" });
       if (s.data.dataset) links.push({ from: /^s3:|^\//.test(s.data.dataset) || !usesHub ? "s3" : "hub", to: wid, label: "training data", kind: "data" });
       links.push({ from: wid, to: "s3", label: `model → runs/${s.output_dir}/model`, kind: "data" });
       lastCkpt = wid;
@@ -144,6 +147,13 @@
       if (isRay && s.framework === "veRL") warnings.push(`${s.name}: the RayJob runs a placeholder entrypoint. Replace it with your veRL launch command and the settings in recipe.json.`);
     });
     if (!recipe.stages.length) warnings.push("There is no trainer on the canvas, so there is no training workload.");
+    // Separate pipelines on one canvas: every trainer still becomes a stage, run one after another.
+    { const parent = {}; const f = (x) => { while (parent[x] !== undefined && parent[x] !== x) x = parent[x]; return x; };
+      graph.nodes.forEach(n => { parent[n.id] = n.id; });
+      (graph.edges || []).forEach(e => { const r1 = f(e.source.node), r2 = f(e.target.node); if (r1 !== r2) parent[r1] = r2; });
+      const groups = {}; recipe.stages.forEach((st, i) => { (groups[f(st.node_id)] = groups[f(st.node_id)] || []).push(i + 1); });
+      const list = Object.values(groups);
+      if (list.length > 1) warnings.push(`This canvas holds ${list.length} pipelines that are not connected: ${list.map(g => (g.length > 1 ? "stages " : "stage ") + g.map(n => `${n} (${recipe.stages[n - 1].name})`).join(", ")).join("; ")}. Each trainer becomes its own GPU job, and the run script runs them one after another. Delete the parts you do not want to deploy, or keep each pipeline on its own canvas.`); }
 
     // ---- tracker, evaluation, serving
     const tracker = v.nodes.find(n => n.type_id === "experiment_tracker");
