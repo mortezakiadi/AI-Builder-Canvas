@@ -351,3 +351,13 @@ pre.code.hl { background: #1e1e1e; color: #d4d4d4; border-radius: 8px; padding: 
 .hl-key { color: #9cdcfe; } .hl-s { color: #ce9178; } .hl-n { color: #b5cea8; } .hl-c { color: #6a9955; font-style: italic; }
 .hl-k { color: #c586c0; } .hl-f { color: #dcdcaa; } .hl-v { color: #4fc1ff; } .hl-o { color: #9cdcfe; } .hl-p { color: #808080; }
 .code-explain { font-size: 12.5px; line-height: 1.55; margin: 2px 0 8px; }
+/* concept highlight from the chat: glowing parts, faded rest, arrows flowing along the path */
+.node.hl .body { stroke: #f59e0b !important; stroke-width: 3px !important; filter: drop-shadow(0 0 8px rgba(245,158,11,.75)); }
+.node.dimmed, path.edge.dimmed, .group-box.dimmed { opacity: .22; }
+path.edge.flowing { animation: rlc-flow .7s linear infinite; filter: drop-shadow(0 0 4px rgba(245,158,11,.8)); }
+path.edge.flowing.rev { animation-direction: reverse; }
+.hl-arrow { fill: none; stroke: #f59e0b; stroke-width: 3; stroke-dasharray: 10 7; animation: rlc-flow .7s linear infinite; filter: drop-shadow(0 0 4px rgba(245,158,11,.8)); pointer-events: none; }
+@keyframes rlc-flow { to { stroke-dashoffset: -17; } }
+.box-row.hl-row .box-row-bg { fill: rgba(245,158,11,.28) !important; stroke: #f59e0b !important; stroke-width: 2px; }
+.hl-label { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); background: #f59e0b; color: #111; padding: 6px 10px; border-radius: 8px; font-size: 12.5px; z-index: 20; display: flex; gap: 8px; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.hl-label[hidden] { display: none; } .hl-label .tb { background: #111; color: #fff; border: 0; }

@@ -842,7 +842,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=35";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=36";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>
@@ -981,6 +981,13 @@
     });
     log.querySelectorAll("[data-act]").forEach(b => b.onclick = () => runChatActions(Number(b.dataset.msg), b.dataset.act));
     log.querySelectorAll("[data-concept]").forEach(a => a.onclick = (e) => { e.preventDefault(); const c = concepts.find(x => x.id === a.dataset.concept); if (c) showAnswer(c.title); });
+    log.querySelectorAll(".ch-show").forEach(a => a.onclick = (e) => {
+      e.preventDefault();
+      let sh; try { sh = JSON.parse(a.dataset.show); } catch (err) { return; }
+      if (infraOn) setView("pipeline");
+      log.querySelectorAll(".ch-show.on").forEach(x => x.classList.remove("on")); a.classList.add("on");
+      send("highlight", sh);
+    });
   }
   function freshGraph() { return new Promise(res => { chatWaiters.push(res); send("request_graph", "chat"); setTimeout(() => res(graph), 800); }); }
   async function runChatActions(i, which) {

@@ -434,3 +434,12 @@ test("the Infrastructure view is a canvas document whose arranged layout is kept
   assert.equal(again.edges[0].style.color, "#000000");
   assert.equal(again.groups[1].label, "My cluster");
 });
+test("chat: a {{show:...}} link carries the parts and the order to light up, and never shows ids as text", () => {
+  const C = require("../host/chat.js");
+  const html = C.renderBody("See {{show:the reward loop|n2>n4.rollout>n3, bad>n9}} here.", cat, { renderToString: x => x }, "icons");
+  const m = html.match(/data-show="([^"]+)"/);
+  assert.ok(m, html);
+  const sh = JSON.parse(m[1].replace(/&quot;/g, '"'));
+  assert.deepEqual(sh, { label: "the reward loop", chains: [["n2", "n4.rollout", "n3"], ["n9"]] });
+  assert.match(html, />✨ the reward loop</);
+});

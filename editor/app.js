@@ -41,6 +41,9 @@
   let groupLassoMode = false;     // when on, the next empty-canvas drag boxes nodes to group
   let groupLassoTargetId = null;  // if set, the lasso ADDS to this existing group instead of creating one
   let readonly = false;
+  // A concept shown from the chat: its parts glow, everything else fades, and arrows flow
+  // along the path in order. { label, nodes: Set, slots: Set("n5.rollout"), pairs: [[a, b]] }
+  let highlight = null;
   let runResults = {};  // node_id -> {status, primary:{key,value,trend}, series:{key:[[step,v]]}, alerts:[]} from the host
   let seq = 1;
   // "Diagram look": light/paper theme with plain white boxes (Raschka-style).
@@ -166,6 +169,8 @@
     else if (m.command === "close_guide") { clearTimeout(guideTimer); guide = null; const gp = $("guide-panel"); if (gp) gp.hidden = true; }
     else if (m.command === "drop_pattern") { const r = svg.getBoundingClientRect(); const w = screenToWorld(r.left + (design.nodes.length ? 80 : 340), r.top + 70); dropComposite(m.payload, Math.max(w.x, nextFreeColumnX()), w.y); render(); emitChange(); setTimeout(fitView, 50); }
     else if (m.command === "focus") focusNode(m.payload);
+    else if (m.command === "highlight") showHighlight(m.payload);
+    else if (m.command === "clear_highlight") { highlight = null; render(); updateHighlightLabel(); }
     else if (m.command === "clear") loadDocument({ design_id: "local", name: "Untitled", nodes: [], edges: [] });
     else if (m.command === "request_graph") post({ type: "graph", graph: serialize(), reason: m.payload || "" });
   });
@@ -326,7 +331,7 @@
     vp.setAttribute("transform", `translate(${v.x},${v.y}) scale(${v.zoom})`);
     $("zoom-label").textContent = Math.round(v.zoom * 100) + "%";
   }
-  function render() { renderGroups(); renderEdges(); renderNodes(); renderCallouts(); renderLegend(); }
+  function render() { renderGroups(); renderEdges(); renderNodes(); renderCallouts(); renderLegend(); renderHighlightArrows(); }
 
   // ---- "×N Layers" grouping boxes (Raschka-style) ----
   // A group draws a pale rounded box around its member nodes; the box auto-fits
@@ -523,7 +528,8 @@
       const g = document.createElementNS(svg.namespaceURI, "g");
       const missing = missingRequired(node);
       g.setAttribute("class", "node" + (selectedNodes.has(node.id) ? " selected" : "") + (node.__issue ? " issue-" + node.__issue : "")
-        + (node.__link === "yes" ? " can-link" : "") + (node.__link === "no" ? " no-link" : "") + (missing.length ? " needs-input" : ""));
+        + (node.__link === "yes" ? " can-link" : "") + (node.__link === "no" ? " no-link" : "") + (missing.length ? " needs-input" : "")
+        + (highlight ? (highlight.nodes.has(node.id) ? " hl" : " dimmed") : ""));
       g.setAttribute("transform", `translate(${node.x},${node.y})`);
       const mult = (node.multiplicity && node.multiplicity > 1) ? node.multiplicity : 1;
       if (mult > 1) {
@@ -680,7 +686,8 @@
     rows.forEach((r, i) => {
       const y = top + 18 + i * BOX_ROW; yOf[r.ref] = y + BOX_ROW / 2;
       const row = document.createElementNS(NS, "g");
-      row.setAttribute("class", "box-row" + (r.active ? "" : " off") + (focusSlot && focusSlot.node === node.id && focusSlot.ref === r.ref ? " on" : ""));
+      row.setAttribute("class", "box-row" + (r.active ? "" : " off") + (focusSlot && focusSlot.node === node.id && focusSlot.ref === r.ref ? " on" : "")
+        + (highlight && highlight.slots.has(node.id + "." + r.ref) ? " hl-row" : ""));
       row.dataset.slot = r.ref; row.dataset.node = node.id;
       const bg = rect(22, y + 2, NODE_W - 28, BOX_ROW - 4, "box-row-bg"); bg.setAttribute("rx", 6); row.appendChild(bg);
       const img = document.createElementNS(NS, "image");
@@ -824,12 +831,19 @@
         : (backward && style.shape === "curved") ? sideBow(a, b, lane++)
         : backward ? sideLoop(a, b, lane++) : routePath(a, b, style.shape, null, a.side);
       path.setAttribute("d", d);
-      path.setAttribute("class", "edge" + (sel ? " selected" : "") + (backward ? " backward" : ""));
+      let flow = "";
+      if (highlight) {
+        const fw = highlight.pairs.some(([x, y]) => x === e.source.node && y === e.target.node), bw = highlight.pairs.some(([x, y]) => y === e.source.node && x === e.target.node);
+        flow = fw ? " flowing" : bw ? " flowing rev" : " dimmed";
+        if (fw || bw) e.__flowed = true;
+      }
+      path.setAttribute("class", "edge" + (sel ? " selected" : "") + (backward ? " backward" : "") + flow);
       // Apply styling as INLINE style props (not presentation attributes) so they
       // win over the .edge stylesheet rule. Selected edges show the accent color.
-      path.style.stroke = sel ? "var(--accent)" : (style.color || "#94a3b8");
+      path.style.stroke = sel ? "var(--accent)" : (flow.includes("flowing") ? "#f59e0b" : (style.color || "#94a3b8"));
       path.style.strokeWidth = String(style.weight || 2);
-      if (style.pattern === "dashed") path.style.strokeDasharray = "7 5";
+      if (flow.includes("flowing")) { path.style.strokeDasharray = "10 7"; path.style.strokeWidth = "3"; }
+      else if (style.pattern === "dashed") path.style.strokeDasharray = "7 5";
       else if (style.pattern === "dotted") path.style.strokeDasharray = "2 4";
       else if (style.pattern === "solid") path.style.strokeDasharray = "none";
       path.dataset.edge = e.id;
@@ -1399,7 +1413,7 @@
     svg.classList.add("panning");
     function mv(ev) { if (Math.abs(ev.clientX - start.x) + Math.abs(ev.clientY - start.y) > 3) moved = true; design.viewport.x = start.vx + (ev.clientX - start.x); design.viewport.y = start.vy + (ev.clientY - start.y); applyViewport(); }
     // a click on empty canvas (no drag) lets go of whatever was selected
-    function up() { svg.classList.remove("panning"); window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); if (moved) emitChange(); else clearSelection(); }
+    function up() { svg.classList.remove("panning"); window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); if (moved) emitChange(); else { clearSelection(); if (highlight) { highlight = null; render(); updateHighlightLabel(); } } }
     window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
   }
   function startMarquee(e, onDone) {
@@ -2563,6 +2577,63 @@
       if (!c.explain) body.appendChild(head);
       body.appendChild(pre);
     });
+  }
+  // ---- concept highlight from the chat ----
+  function slotPoint(node, ref) {
+    const rows = boxRows(node), i = rows.findIndex(r => r.ref === ref);
+    if (i < 0 || !node.container || !node.container.expanded) return { x: node.x + NODE_W / 2, y: node.y + NODE_H / 2 };
+    return { x: node.x + NODE_W / 2 + 6, y: node.y + boxTop(node) + 18 + i * BOX_ROW + BOX_ROW / 2 };
+  }
+  function pointOf(key) {
+    const [id, ref] = String(key).split("."); const n = nodeById(id); if (!n) return null;
+    return ref ? slotPoint(n, ref) : { x: n.x + NODE_W / 2, y: n.y + NODE_H / 2 };
+  }
+  function showHighlight(p) {
+    const chains = (p && p.chains) || [];
+    const nodes = new Set(), slots = new Set(), pairs = [], links = [];
+    chains.forEach(ch => ch.forEach((k, i) => {
+      const [id, ref] = String(k).split(".");
+      const n = nodeById(id); if (!n) return;
+      nodes.add(id);
+      if (ref) { slots.add(id + "." + ref); if (n.container && n.container.rl) n.container.expanded = true; }
+      if (i) { const prev = String(ch[i - 1]); pairs.push([prev.split(".")[0], id]); links.push([prev, String(k)]); }
+    }));
+    if (!nodes.size) { toast("Those parts are not on the canvas any more.", "warn"); return; }
+    highlight = { label: p.label || "", nodes, slots, pairs: pairs.filter(([a, b]) => a !== b), links };
+    render(); updateHighlightLabel();
+    // bring the highlighted parts into view without zooming in past 100%
+    const ns = [...nodes].map(nodeById), r = svg.getBoundingClientRect();
+    const minX = Math.min(...ns.map(n => n.x)) - 60, maxX = Math.max(...ns.map(n => n.x + NODE_W)) + 60;
+    const minY = Math.min(...ns.map(n => n.y)) - 60, maxY = Math.max(...ns.map(n => n.y + nodeH(n))) + 60;
+    const zoom = Math.min(1, Math.max(0.3, Math.min(r.width / (maxX - minX), r.height / (maxY - minY))));
+    design.viewport = { x: (r.width - (maxX - minX) * zoom) / 2 - minX * zoom, y: (r.height - (maxY - minY) * zoom) / 2 - minY * zoom, zoom };
+    applyViewport();
+  }
+  // Arrows for steps that have no line on the canvas (inside a box, or between parts that are not wired).
+  function renderHighlightArrows() {
+    let layer = $("hl-layer");
+    if (!layer) { layer = document.createElementNS(svg.namespaceURI, "g"); layer.id = "hl-layer"; vp.appendChild(layer); }
+    layer.innerHTML = "";
+    if (!highlight) return;
+    highlight.links.forEach(([ka, kb]) => {
+      const a0 = ka.split(".")[0], b0 = kb.split(".")[0];
+      // a step between two wired parts already flows along their line; draw only the missing steps
+      const wired = a0 !== b0 && design.edges.some(e => (e.source.node === a0 && e.target.node === b0) || (e.source.node === b0 && e.target.node === a0));
+      if (wired) return;
+      const a = pointOf(ka), b = pointOf(kb); if (!a || !b) return;
+      const path = document.createElementNS(svg.namespaceURI, "path");
+      const same = a0 === b0;   // two rows inside one box: a small bow on the right side
+      const d = same ? `M${a.x + 60},${a.y} C${a.x + 100},${a.y} ${b.x + 100},${b.y} ${b.x + 60},${b.y}`
+        : `M${a.x},${a.y} C${(a.x + b.x) / 2},${a.y} ${(a.x + b.x) / 2},${b.y} ${b.x},${b.y}`;
+      path.setAttribute("d", d); path.setAttribute("class", "hl-arrow"); path.setAttribute("marker-end", "url(#hl-head)");
+      layer.appendChild(path);
+    });
+  }
+  function updateHighlightLabel() {
+    let el = $("hl-label");
+    if (!el) { el = document.createElement("div"); el.id = "hl-label"; el.className = "hl-label"; $("canvas-wrap").appendChild(el); }
+    el.hidden = !highlight;
+    if (highlight) { el.innerHTML = `<b>Showing: ${escapeHtml(highlight.label || "on the canvas")}</b> <button class="tb" id="hl-stop">Stop</button>`; $("hl-stop").onclick = () => { highlight = null; render(); updateHighlightLabel(); }; }
   }
   function setupLayoutMode() {
     document.body.classList.add("layout-mode");

@@ -84,6 +84,12 @@
   // Markdown-lite + chips + KaTeX. Text is escaped before any markup is added.
   function renderBody(text, cat, katex, icons) {
     // Node ids (n7) mean nothing to the reader: drop them if the model slips.
+    // {{show:Label|n4>n5.rollout>n5.policy, n2>n5}} becomes a link that lights up those parts on the canvas.
+    const shows = [];
+    text = String(text || "").replace(/\{\{show:([^|}]+)\|([^}]+)\}\}/g, (m0, label, path) => {
+      const chains = path.split(",").map(c => c.split(">").map(x => x.trim()).filter(x => /^n\d+(\.[a-z_]+)?$/.test(x))).filter(c => c.length);
+      shows.push({ label: label.trim(), chains }); return `\u0000S${shows.length - 1}\u0000`;
+    });
     text = String(text || "").replace(/\s*\((?:node\s+)?n\d+\)/g, "").replace(/\b(?:node\s+)?n\d+'s\b/g, "its").replace(/\b(?:node|part)\s+n\d+\b/g, "it");
     const math = [];
     let s = String(text || "").replace(/\$\$([\s\S]+?)\$\$/g, (m0, t) => { math.push([t, true]); return `\u0000M${math.length - 1}\u0000`; })
@@ -106,6 +112,8 @@
       if (h) html += `<div class="ch-h">${h[1]}</div>`; else if (l.trim()) html += `<p>${l}</p>`;
     });
     if (list) html += `</${list}>`;
+    html = html.replace(/\u0000S(\d+)\u0000/g, (m0, i) => { const sh = shows[Number(i)];
+      return `<a href="#" class="ch-show" data-show="${esc(JSON.stringify(sh))}" title="Show it on the canvas">✨ ${esc(sh.label)}</a>`; });
     return html.replace(/\u0000M(\d+)\u0000/g, (m0, i) => {
       const [t, display] = math[Number(i)];
       try { return katex.renderToString(t, { displayMode: display, throwOnError: false, strict: false }); } catch (e) { return esc(t); }
