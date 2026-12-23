@@ -1,0 +1,485 @@
+[
+ {
+  "id": "infra_s3",
+  "display_name": "Amazon S3",
+  "category": "Infrastructure",
+  "description": "The bucket: your code bundle, data, models, logs and scores.",
+  "icon": "icons/infra_s3.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_iam",
+  "display_name": "IAM role",
+  "category": "Infrastructure",
+  "description": "What the pods may do in AWS: read and write the bucket, and call Bedrock when a part needs it.",
+  "icon": "icons/infra_iam.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_ecr",
+  "display_name": "Amazon ECR",
+  "category": "Infrastructure",
+  "description": "Holds the trainer image that AWS CodeBuild builds.",
+  "icon": "icons/infra_ecr.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_bedrock",
+  "display_name": "Amazon Bedrock",
+  "category": "Infrastructure",
+  "description": "The judge models that score answers.",
+  "icon": "icons/infra_bedrock.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_hf",
+  "display_name": "Hugging Face Hub",
+  "category": "Infrastructure",
+  "description": "Base models and public datasets, downloaded by the jobs.",
+  "icon": "icons/infra_hf.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_tracker",
+  "display_name": "Experiment tracker",
+  "category": "Infrastructure",
+  "description": "Run metrics.",
+  "icon": "icons/infra_tracker.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_automode",
+  "display_name": "EKS Auto Mode",
+  "category": "Infrastructure",
+  "description": "Launches a node when a pod is waiting and removes it when it is empty (managed Karpenter).",
+  "icon": "icons/infra_automode.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_nvidia",
+  "display_name": "NVIDIA device plugin",
+  "category": "Infrastructure",
+  "description": "Built into Auto Mode nodes; exposes the GPUs to pods.",
+  "icon": "icons/infra_nvidia.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_podid",
+  "display_name": "Pod Identity agent",
+  "category": "Infrastructure",
+  "description": "Built into Auto Mode; gives pods the IAM role.",
+  "icon": "icons/infra_podid.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_kuberay",
+  "display_name": "KubeRay operator",
+  "category": "Infrastructure",
+  "description": "Runs RayJobs for veRL and OpenRLHF.",
+  "icon": "icons/infra_kuberay.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_gvisor",
+  "display_name": "gVisor (runsc)",
+  "category": "Infrastructure",
+  "description": "Sandboxed container runtime for model-written code.",
+  "icon": "icons/infra_gvisor.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_sa",
+  "display_name": "ServiceAccount",
+  "category": "Infrastructure",
+  "description": "The identity the pods run as; linked to the IAM role.",
+  "icon": "icons/infra_sa.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_secret",
+  "display_name": "Secret",
+  "category": "Infrastructure",
+  "description": "Tokens the pods read, such as HF_TOKEN.",
+  "icon": "icons/infra_secret.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_script",
+  "display_name": "ConfigMap (script)",
+  "category": "Infrastructure",
+  "description": "The exported training script, mounted at /app.",
+  "icon": "icons/infra_script.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_settings",
+  "display_name": "ConfigMap (settings)",
+  "category": "Infrastructure",
+  "description": "Bucket, Region, code version and your settings, as environment variables.",
+  "icon": "icons/infra_settings.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_netpol",
+  "display_name": "NetworkPolicy",
+  "category": "Infrastructure",
+  "description": "Who may talk to whom inside the cluster.",
+  "icon": "icons/infra_netpol.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_quota",
+  "display_name": "ResourceQuota",
+  "category": "Infrastructure",
+  "description": "A ceiling on the GPUs this namespace can ask for.",
+  "icon": "icons/infra_quota.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_nodepool",
+  "display_name": "NodePool",
+  "category": "Infrastructure",
+  "description": "Which EC2 instances Auto Mode may launch for these pods.",
+  "icon": "icons/infra_nodepool.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_job",
+  "display_name": "Job",
+  "category": "Infrastructure",
+  "description": "One training stage or the evaluation: runs to the end, then stops.",
+  "icon": "icons/infra_job.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_rayjob",
+  "display_name": "RayJob",
+  "category": "Infrastructure",
+  "description": "A training stage on Ray (veRL or OpenRLHF).",
+  "icon": "icons/infra_rayjob.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_deployment",
+  "display_name": "Deployment",
+  "category": "Infrastructure",
+  "description": "A long-running server: vLLM, serving, the sandbox or the tracker.",
+  "icon": "icons/infra_deployment.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ }
+]

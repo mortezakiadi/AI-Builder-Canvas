@@ -320,7 +320,7 @@
   }
   async function saveDesign() {
     const name = ($("design-name").value || "Untitled pipeline").trim();
-    const entry = { name, graph: { ...graph, name }, results, saved_at: new Date().toISOString() };
+    const entry = { name, graph: { ...graph, name }, results, infra_layout: infraLayouts()[name] || null, saved_at: new Date().toISOString() };
     const all = designs(); all[name] = entry;
     try { localStorage.setItem(STORE, JSON.stringify(all)); } catch (e) {}
     const ok = await diskSave(entry); disk = null;
@@ -340,7 +340,9 @@
     const where = d ? `<p class="dim">Files are in ${esc(d.folder)}. That folder is outside the project, so nothing here is ever pushed to GitHub.</p>`
       : `<p class="warnline">Only designs saved in this browser, at this address, are listed. Start the canvas with python3 serve.py to save designs as files that open from any address and survive a cleared browser.</p>`;
     modal("Open a design", `${where}${rows || '<p class="dim">No saved designs yet.</p>'}<div class="sc-actions"><button id="imp">Import a design file…</button></div>`);
-    const load = (entry) => { send("load", entry.graph); graph = entry.graph; results = entry.results || {}; saveResults(); $("design-name").value = entry.name; updateCoverage(); closeModal(); };
+    const load = (entry) => { send("load", entry.graph); graph = entry.graph; results = entry.results || {}; saveResults(); $("design-name").value = entry.name;
+      if (entry.infra_layout) saveInfraLayout(entry.name, entry.infra_layout);
+      updateCoverage(); closeModal(); if (infraOn) drawInfraView(); };
     $("modal-body").querySelectorAll("[data-open]").forEach(b => b.onclick = async () => {
       const x = items[Number(b.dataset.open)];
       if (x.where === "file") { try { load(await api("/api/design?name=" + encodeURIComponent(x.name))); } catch (e) { alert("Could not open: " + e.message); } }
@@ -685,21 +687,40 @@
   }
   function showInfra() { infraOn = true; $("editor").hidden = true; $("infra-view").hidden = false;
     document.querySelectorAll("#view-switch [data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === "infra")); drawInfraView(); }
+  // The Infrastructure view is a second canvas (the editor in layout mode): the parts come from
+  // the pipeline, and what you arrange there is kept per design (browser and design file).
+  const INFRA_LAYOUT = "rlc_infra_layout_v1";
+  const infraFrame = $("infra-editor");
+  let infraReady = false, infraDoc = null, infraKey = "";
+  function infraLayouts() { try { return JSON.parse(localStorage.getItem(INFRA_LAYOUT) || "{}"); } catch (e) { return {}; } }
+  function saveInfraLayout(name, lay) { const all = infraLayouts(); if (lay) all[name] = lay; else delete all[name]; try { localStorage.setItem(INFRA_LAYOUT, JSON.stringify(all)); } catch (e) {} }
+  function infraSend(command, payload) { if (infraReady) infraFrame.contentWindow.postMessage({ command, payload }, "*"); }
+  window.addEventListener("message", (e) => {
+    if (e.source !== infraFrame.contentWindow) return;
+    const m = e.data || {};
+    if (m.type === "ready") { infraReady = true; if (infraDoc) infraSend("load", infraDoc); }
+    if (m.type === "graph_changed" && m.graph && infraKey) saveInfraLayout(infraKey, RLInfraDiagram.layoutOf(m.graph));
+    if (m.type === "reset_layout" && infraKey) { saveInfraLayout(infraKey, null); drawInfraView(); }
+  });
   function drawInfraView() {
     graph.name = $("design-name").value;
+    infraKey = graph.name || "Untitled";
     let m;
-    try { m = RLInfra.build(graph, cat); } catch (e) { $("infra-view").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
-    $("infra-view").innerHTML = `<div id="iv-diagram" class="iv-diagram"></div>
-      <aside class="iv-side"><h3>Infrastructure on Amazon EKS</h3>
-        <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The boxes come from the pipeline; change parts in the Pipeline view. Here you can move boxes, reroute lines and change colours (Edit layout).</p>
+    try { m = RLInfra.build(graph, cat); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
+    infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=31";
+    else infraSend("load", infraDoc);
+    $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
+        <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>
         ${m.warnings.length ? `<p class="warnline">${m.warnings.map(esc).join("<br>")}</p>` : ""}
         ${reviewHtml(m)}
         <div class="sc-actions"><button class="primary" id="iv-deploy">Deploy: scripts and download</button></div>
-      </aside>`;
-    RLInfraDiagram.mount($("iv-diagram"), m, graph.name || "Untitled");
-    wireReview($("infra-view"), m);
+        <h4 style="margin:14px 0 4px">Numbered connections</h4>
+        <div class="iv-legend">${infraDoc.legend.map(x => `<div><span class="id-k" style="border-color:${x.color};border-top-style:${x.pattern === "solid" ? "solid" : x.pattern}"></span><b>${x.n}</b> ${esc(x.fromName)} → ${esc(x.toName)}: ${esc(x.label)}</div>`).join("")}</div>`;
+    wireReview($("iv-side"), m);
     $("iv-deploy").onclick = () => openDeploy();
   }
+
   // Minimal zip writer (stored, no compression) so "Download all" needs no library.
   function makeZip(files) {
     const enc = new TextEncoder(), crcT = [];

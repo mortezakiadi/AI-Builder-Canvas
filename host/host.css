@@ -198,10 +198,12 @@ main { display: flex; }
 .seg button.on { background: var(--accent); color: #111; font-weight: 700; }
 #infra-view { flex: 1; display: flex; min-width: 0; min-height: 0; }
 #infra-view[hidden], #editor[hidden] { display: none; }
+#infra-editor { flex: 1; min-width: 0; border: 0; display: block; height: 100%; }
 .iv-diagram { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 8px 10px; overflow: hidden; }
 .iv-diagram .id-wrap { flex: 1; height: auto; min-height: 200px; }
 .iv-diagram .id-keys { flex: 0 0 auto; }
 .iv-diagram .id-legend { flex: 0 0 auto; max-height: 20vh; overflow: auto; }
-.iv-side { width: 380px; flex: 0 0 380px; border-left: 1px solid var(--border); background: var(--bg2); padding: 10px 14px; overflow: auto; }
+.iv-side { width: 320px; flex: 0 0 320px; border-left: 1px solid var(--border); background: var(--bg2); padding: 10px 14px; overflow: auto; }
 .iv-side h3 { margin: 4px 0 6px; font-size: 14px; }
 .adv-ok summary { cursor: pointer; color: var(--text2); font-size: 12px; padding: 6px 0 2px; }
+.iv-legend { font-size: 11.5px; line-height: 1.55; color: var(--text2); } .iv-legend b { color: var(--text); }

@@ -413,3 +413,19 @@ test("the diagram links a stage to an earlier stage only when its model really c
   const chained = I.build(fromPattern("pattern_sft_then_dpo"), cat).links;
   assert.ok(chained.some(l => l.label === "starts from the model of stage 1"));
 });
+test("the Infrastructure view is a canvas document whose arranged layout is kept", () => {
+  const I = require("../host/infra.js"), D = require("../host/infra-diagram.js");
+  const infraTypes = new Set(load("infra_components.json").map(c => c.id));
+  const m = I.build(fromPattern("pattern_ptrl_grpo_quiz"), cat);
+  const doc = D.toCanvas(m);
+  assert.ok(doc.nodes.every(n => infraTypes.has(n.type_id)), "every part has an infra type");
+  assert.ok(doc.edges.every(e => doc.nodes.some(n => n.id === e.source.node) && doc.nodes.some(n => n.id === e.target.node)));
+  assert.deepEqual(doc.groups.map(g => g.id).slice(0, 3), ["g-cloud", "g-eks", "g-ns"]);
+  const w1 = doc.nodes.find(n => n.id === "w1"); w1.x += 300; w1.color = "#d946ef";
+  doc.edges[0].style.color = "#000000"; doc.groups[1].label = "My cluster";
+  const again = D.toCanvas(m, D.layoutOf(doc));
+  assert.equal(again.nodes.find(n => n.id === "w1").x, w1.x);
+  assert.equal(again.nodes.find(n => n.id === "w1").color, "#d946ef");
+  assert.equal(again.edges[0].style.color, "#000000");
+  assert.equal(again.groups[1].label, "My cluster");
+});

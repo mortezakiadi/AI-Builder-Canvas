@@ -338,5 +338,77 @@
     finally { btn.textContent = old; btn.disabled = false; }
   }
   function save(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1500); }
-  return { render, mount };
+  // ---------------------------------------------------------------- the same architecture as a canvas document
+  // Every box becomes a canvas part of an infra_* type, every frame (AWS Cloud, EKS cluster,
+  // namespace, node pool) a canvas box, every connection a canvas line. Ids are stable, so
+  // the layout you arrange (positions, bends, colours, labels) is kept per design and put back.
+  const TYPE_OF = { s3: "infra_s3", iam: "infra_iam", ecr: "infra_ecr", judge: "infra_bedrock", hub: "infra_hf", tracker: "infra_tracker",
+    karpenter: "infra_automode", nvidia: "infra_nvidia", podid: "infra_podid", kuberay: "infra_kuberay", gvisor: "infra_gvisor",
+    sa: "infra_sa", secret: "infra_secret", cm: "infra_script", pvc: "infra_settings", netpol: "infra_netpol", quota: "infra_quota" };
+  const KIND_TYPE = { job: "infra_job", indexedjob: "infra_job", rayjob: "infra_rayjob", deployment: "infra_deployment", storage: "infra_s3", external: "infra_hf" };
+  const PATTERN = { data: "solid", sync: "dashed", metric: "dotted", security: "dashed", config: "dotted", control: "dashed" };
+  function hash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+  function toCanvas(m, layout, theme) {
+    const colors = COLORS[theme === "dark" ? "dark" : "light"];
+    const nodes = [], edges = [], groups = [];
+    const add = (id, type, label, x, y, info) => { nodes.push({ id, type_id: type, label, x, y, info: info || [] }); return id; };
+    // outside AWS, AWS services
+    (m.external || []).forEach((o, i) => add(o.id, TYPE_OF[o.id] || "infra_hf", o.label, 0, 140 + i * 96, [o.sub]));
+    (m.aws || []).forEach((o, i) => add(o.id, TYPE_OF[o.id] || "infra_s3", o.label, 280, 140 + i * 96, [o.sub]));
+    // the cluster
+    const X0 = 600, Y0 = 150;
+    const addonIds = (m.addons || []).map((o, i) => add(o.id, TYPE_OF[o.id] || "infra_automode", o.label, X0 + 30 + i * 210, Y0, [o.sub]));
+    const cfgIds = (m.config || []).map((o, i) => add(o.id, TYPE_OF[o.id] || "infra_script", o.label, X0 + 50 + (i % 3) * 210, Y0 + 150 + Math.floor(i / 3) * 96, [o.sub]));
+    let y = Y0 + 150 + Math.ceil((m.config || []).length / 3) * 96 + 70;
+    const poolMembers = {}, poolNodeIds = [];
+    (m.poolList || []).forEach((p, j) => {
+      const px = X0 + 60 + j * 260, pid = add(p.id, "infra_nodepool", p.label, px, y, [p.sub, p.taint]);
+      poolNodeIds.push(pid); poolMembers[p.id] = [pid];
+      const work = (m.nodes || []).filter(n => !["s3", "hub", "judge"].includes(n.id) && (p.gpu ? (n.group === "gpu" && (n.family || p.family) === p.family) : n.group === "cpu"));
+      work.forEach((n, k) => {
+        const info = [n.sub, ...(n.heading ? [n.heading] : []), ...(n.inside || []).flatMap(it => typeof it === "string" ? ["• " + it] : ["• " + it.t, ...(it.note ? ["  → " + it.note] : [])]),
+          ...(n.placement || []).map(t => "placement: " + t), ...(n.mounts || []).map(t => "  " + t)];
+        poolMembers[p.id].push(add(n.id, KIND_TYPE[n.kind] || "infra_job", n.label, px, y + 110 + k * 96, info));
+      });
+    });
+    const allWork = Object.values(poolMembers).flat();
+    // frames, outermost first so they are drawn underneath
+    const awsIds = (m.aws || []).map(o => o.id);
+    groups.push({ id: "g-cloud", label: "AWS Cloud · Region us-west-2", node_ids: [...awsIds, ...addonIds, ...cfgIds, ...allWork], pad: 58, color: "#475569" });
+    groups.push({ id: "g-eks", label: "Amazon EKS cluster (Auto Mode)", node_ids: [...addonIds, ...cfgIds, ...allWork], pad: 40, color: "#ea580c" });
+    groups.push({ id: "g-ns", label: "Namespace rl-canvas", node_ids: [...cfgIds, ...allWork], pad: 22, color: "#326ce5" });
+    (m.poolList || []).forEach(p => groups.push({ id: "g-" + p.id, label: p.label, node_ids: poolMembers[p.id], pad: 10, color: p.gpu ? "#059669" : "#0284c7" }));
+    // connections
+    const have = new Set(nodes.map(n => n.id)), seen = new Set(), legend = [];
+    [...(m.infraLinks || []), ...(m.links || [])].forEach(l => {
+      const ends = (id) => id === "pools" || id === "workloads" ? poolNodeIds : (have.has(id) ? [id] : []);
+      ends(l.from).forEach(a => ends(l.to).forEach(b => {
+        if (a === b) return;
+        const key = a + ">" + b + ">" + l.label; if (seen.has(key)) return; seen.add(key);
+        const label = l.to === "workloads" ? l.label + " (pods in this pool)" : l.label;
+        legend.push({ n: legend.length + 1, from: a, to: b, label, kind: l.kind });
+        edges.push({ id: "e" + hash(key), source: { node: a, port: "out_a" }, target: { node: b, port: "in_a" }, label: String(legend.length),
+          title: label, flow: "data", style: { pattern: PATTERN[l.kind] || "solid", color: colors[l.kind] || colors.data, shape: "orthogonal" }, user_styled: true });
+      }));
+    });
+    // what you arranged before
+    const L = layout || {};
+    nodes.forEach(n => { const s = (L.nodes || {})[n.id]; if (s) ["x", "y", "label", "color", "text_style"].forEach(k => { if (s[k] !== undefined) n[k] = s[k]; }); });
+    edges.forEach((e, i) => { const s = (L.edges || {})[e.id]; if (!s) return;
+      const { id, source, target, ...rest } = s; Object.assign(e, rest);
+      if (source && source.side) e.source.side = source.side; if (target && target.side) e.target.side = target.side; });
+    groups.forEach(g => { const s = (L.groups || {})[g.id]; if (s) ["label", "color"].forEach(k => { if (s[k] !== undefined) g[k] = s[k]; }); });
+    const nameOf = Object.fromEntries(nodes.map(n => [n.id, n.label]));
+    return { design_id: "infra", name: "Infrastructure", nodes, edges, groups, callouts: [],
+      legend: legend.map(x => ({ ...x, fromName: nameOf[x.from], toName: nameOf[x.to], color: colors[x.kind] || colors.data, pattern: PATTERN[x.kind] || "solid" })) };
+  }
+  // What to keep from the canvas after you arranged it.
+  function layoutOf(doc) {
+    const out = { nodes: {}, edges: {}, groups: {} };
+    (doc.nodes || []).forEach(n => { out.nodes[n.id] = { x: n.x, y: n.y, label: n.label, color: n.color, text_style: n.text_style }; });
+    (doc.edges || []).forEach(e => { out.edges[e.id] = JSON.parse(JSON.stringify(e)); });
+    (doc.groups || []).forEach(g => { out.groups[g.id] = { label: g.label, color: g.color }; });
+    return out;
+  }
+  return { render, mount, toCanvas, layoutOf };
 });

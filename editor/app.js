@@ -6,6 +6,9 @@
 (() => {
   "use strict";
   const DATA = "../data";
+  // mode=layout: the Infrastructure view. The parts come from the pipeline, so here you can
+  // only arrange them: move parts and boxes, reroute lines, change colours and labels.
+  const LAYOUT = new URLSearchParams(location.search).get("mode") === "layout";
   const ICONS = "../icons";
   const NODE_W = 172, NODE_H = 54, PORT_R = 6;
   const CATEGORY_COLORS = {
@@ -43,7 +46,8 @@
   // "Diagram look": light/paper theme with plain white boxes (Raschka-style).
   // Per-browser view preference, persisted in localStorage.
   let diagramLook = false;
-  try { diagramLook = localStorage.getItem("abc_diagram_look") === "1"; } catch (e) {}
+  const LOOK_KEY = LAYOUT ? "abc_diagram_look_layout" : "abc_diagram_look";
+  try { const v = localStorage.getItem(LOOK_KEY); diagramLook = LAYOUT ? v !== "0" : v === "1"; } catch (e) {}
 
   const $ = (id) => document.getElementById(id);
   const svg = $("scene"), vp = $("viewport");
@@ -171,7 +175,7 @@
     try {
       const opts = { cache: "no-store" };  // always load the latest taxonomy/rules
       const [c, comp, comps, cont, examples, groups] = await Promise.all([
-        fetch(`${DATA}/components.json`, opts).then(r => r.json()),
+        fetch(`${DATA}/${LAYOUT ? "infra_components.json" : "components.json"}`, opts).then(r => r.json()),
         fetch(`${DATA}/compatibility.json`, opts).then(r => r.json()),
         fetch(`${DATA}/composites.json`, opts).then(r => r.json()),
         fetch(`${DATA}/containers.json`, opts).then(r => r.json()),
@@ -184,6 +188,7 @@
       catalog.allow = comp.allow || {}; catalog.flow = comp.flow || {};
       catalog.composites = comps || {}; catalog.containers = cont || {};
       catalog.examples = examples || {};
+      if (LAYOUT) { catalog.composites = {}; catalog.containers = {}; catalog.groups = []; catalog.allow = { infra: ["infra"] }; catalog.flow = { "infra->infra": "data" }; }
       buildPalette();
       wireToolbar();
       wirePanels();
@@ -191,6 +196,7 @@
       applyDiagramLook();
       applyViewport();
       resetHistory();
+      if (LAYOUT) setupLayoutMode();
       post({ type: "ready" });
     } catch (err) {
       toast("Failed to load component library: " + err, "error");
@@ -341,11 +347,12 @@
         edgeWaypoints(e).forEach(w => { xs.push(w.x); ys.push(w.y); });
       }
     });
+    const pad = gr.pad != null ? gr.pad : GROUP_PAD, top = gr.pad != null ? gr.pad + 14 : GROUP_PAD_TOP;
     return {
-      minX: Math.min(...xs) - GROUP_PAD,
-      minY: Math.min(...ys) - GROUP_PAD_TOP,
-      maxX: Math.max(...xs) + GROUP_PAD,
-      maxY: Math.max(...ys) + GROUP_PAD,
+      minX: Math.min(...xs) - pad,
+      minY: Math.min(...ys) - top,
+      maxX: Math.max(...xs) + pad,
+      maxY: Math.max(...ys) + pad,
     };
   }
   // The topmost group box containing a world point, if any.
@@ -376,11 +383,13 @@
       const g = document.createElementNS(svg.namespaceURI, "g");
       const box = rect(minX, minY, maxX - minX, maxY - minY, "group-box" + (selectedGroup === gr.id ? " selected" : ""));
       box.setAttribute("rx", 14);
+      if (gr.color) { box.style.stroke = gr.color; box.style.fill = gr.color + "0d"; }
       g.appendChild(box);
       // Title chip (top-left) — the clickable handle for selecting the group.
       const label = gr.label || "×N Layers";
       const chipW = Math.min(200, 14 + label.length * 7);
       const chip = rect(minX + 10, minY - 11, chipW, 22, "group-chip");
+      if (gr.color) chip.style.fill = gr.color;
       chip.setAttribute("rx", 7); chip.dataset.group = gr.id;
       const ct = document.createElementNS(svg.namespaceURI, "title"); ct.textContent = "Click to select this box (then Delete removes it with everything inside). Drag to move it."; chip.appendChild(ct);
       const t = text(minX + 10 + chipW / 2, minY + 4, label, "group-chip-txt", "middle");
@@ -523,7 +532,9 @@
           g.appendChild(s);
         }
       }
-      g.appendChild(rect(0, 0, NODE_W, NODE_H, "body"));
+      const bodyRect = rect(0, 0, NODE_W, NODE_H, "body");
+      if (node.color) { bodyRect.style.stroke = node.color; bodyRect.style.strokeWidth = "2"; }
+      g.appendChild(bodyRect);
       // icon: colored rounded rect fallback + the real SVG icon on top (Req 18.2/18.4)
       const color = CATEGORY_COLORS[ct.category] || "#94a3b8";
       if (ct.id === "residual_connection") {
@@ -535,14 +546,14 @@
         ring.setAttribute("class", "adder-glyph"); ring.setAttribute("fill", color);
         g.appendChild(ring);
         g.appendChild(text(cx0, cy0 + 6, "+", "adder-plus", "middle"));
-      } else if (diagramLook) {
+      } else if (diagramLook && !LAYOUT) {
         // Paper style: plain white box with a small colored dot (no icon chip).
         const dot = document.createElementNS(svg.namespaceURI, "circle");
         dot.setAttribute("cx", 16); dot.setAttribute("cy", NODE_H / 2); dot.setAttribute("r", 5);
         dot.setAttribute("class", "ndot"); dot.setAttribute("fill", color);
         g.appendChild(dot);
       } else {
-        const ic = rect(8, NODE_H / 2 - 11, 22, 22, "nicon"); ic.setAttribute("rx", 5); ic.setAttribute("fill", color);
+        const ic = rect(8, NODE_H / 2 - 11, 22, 22, "nicon"); ic.setAttribute("rx", 5); ic.setAttribute("fill", LAYOUT ? "#ffffff" : (node.color || color));
         g.appendChild(ic);
         const img = document.createElementNS(svg.namespaceURI, "image");
         img.setAttribute("x", 8); img.setAttribute("y", NODE_H / 2 - 11);
@@ -553,7 +564,7 @@
       }
       // label (honor per-node font size from the properties panel)
       const lbl = node.label || ct.display_name;
-      const lblX = (diagramLook && ct.id !== "residual_connection") ? 28 : 38;
+      const lblX = (diagramLook && !LAYOUT && ct.id !== "residual_connection") ? 28 : 38;
       const lblEl = text(lblX, NODE_H / 2 + 4, fit(lbl, 18), "label");
       if (node.text_style && node.text_style.size) lblEl.style.fontSize = node.text_style.size + "px";
       g.appendChild(lblEl);
@@ -1007,7 +1018,7 @@
   function wireCanvas() {
     svg.addEventListener("dragover", (e) => { e.preventDefault(); });
     svg.addEventListener("drop", (e) => {
-      e.preventDefault(); if (readonly) return;
+      e.preventDefault(); if (readonly || LAYOUT) return;
       let data; try { data = JSON.parse(e.dataTransfer.getData("text/plain")); } catch { return; }
       const w = screenToWorld(e.clientX, e.clientY);
       const r = svg.getBoundingClientRect();
@@ -1146,6 +1157,7 @@
     $("sp-close").onclick = () => { p.hidden = true; };
   }
   function dropComposite(cid, x, y) {
+    if (LAYOUT) return;
     const spec = catalog.composites[cid]; if (!spec) { toast("Unknown composite", "error"); return; }
     // all-or-nothing (Req 5.4)
     const refMap = {};
@@ -1243,6 +1255,7 @@
 
   let wire = null;
   function startWire(port, e) {
+    if (LAYOUT) return;
     const node = nodeById(port.dataset.node);
     const from = portPos(node, port.dataset.port, port.dataset.side);
     wire = { node: port.dataset.node, port: port.dataset.port, ptype: port.dataset.ptype, dir: port.dataset.dir, side: port.dataset.side, from };
@@ -1350,6 +1363,7 @@
   function flowType(o, i) { return catalog.flow[`${o}->${i}`] || "data"; }
 
   function deleteSelection() {
+    if (LAYOUT) { toast("In the Infrastructure view parts come from the pipeline. Change them in the Pipeline view.", "warn"); return; }
     if (selectedGroup) {
       // Deleting a box removes everything inside it: its parts and every line touching them.
       return deleteGroup(selectedGroup, true);
@@ -1583,7 +1597,7 @@
   function renderGroupProps(body, gr) {
     if (!gr) { body.innerHTML = ""; return; }
     body.innerHTML = "";
-    if (!readonly) {
+    if (!readonly && !LAYOUT) {
       const n = (gr.node_ids || []).length;
       const all = document.createElement("button"); all.className = "tb danger"; all.style = "display:block;width:100%;margin-bottom:6px";
       all.textContent = `Delete box and its ${n} parts (Delete key)`; all.onclick = () => deleteGroup(gr.id, true);
@@ -1597,6 +1611,7 @@
       if (v.length > LABEL_MAX) { errEl.textContent = "Too long"; return false; }
       gr.label = v; render(); emitChange(); return true;
     }));
+    body.appendChild(fieldColor("Colour", gr.color || "#64748b", v => { gr.color = v; render(); emitChange(); }));
     const info = document.createElement("p"); info.className = "muted"; info.style = "font-size:11px;margin-top:6px";
     info.textContent = `${(gr.node_ids || []).length} component(s) wrapped. The box auto-fits as you move them.`;
     body.appendChild(info);
@@ -1629,7 +1644,7 @@
     body.appendChild(del);
   }
   function deleteButton(body, label) {
-    if (readonly) return;
+    if (readonly || LAYOUT) return;
     const b = document.createElement("button"); b.className = "tb danger"; b.style = "width:100%;margin-bottom:10px";
     b.textContent = label + "  (Delete key)"; b.onclick = () => deleteSelection(); body.appendChild(b);
   }
@@ -1647,6 +1662,13 @@
       if (v.length < 1 || v.length > LABEL_MAX) { errEl.textContent = `Label must be 1–${LABEL_MAX} characters.`; return false; } // Req 1.8
       node.label = v; render(); emitChange(); return true;
     }));
+    body.appendChild(fieldColor("Colour", node.color || "#64748b", v => { node.color = v; render(); emitChange(); }));
+    if (node.info && node.info.length) {
+      const inf = document.createElement("div"); inf.className = "node-info";
+      inf.innerHTML = node.info.map(l => `<div class="${l.startsWith("  ") ? "muted" : ""}">${escapeHtml(l)}</div>`).join("");
+      body.appendChild(inf);
+    }
+    if (LAYOUT) return;
     body.appendChild(fieldNumber("Multiplicity (×N)", node.multiplicity || 1, (v, errEl) => {
       if (!Number.isInteger(v) || v < 1) { errEl.textContent = "Must be a positive integer."; return false; } // Req 16.4
       node.multiplicity = v; render(); emitChange(); return true;
@@ -1995,7 +2017,7 @@
 
   function toggleDiagramLook() {
     diagramLook = !diagramLook;
-    try { localStorage.setItem("abc_diagram_look", diagramLook ? "1" : "0"); } catch (e) {}
+    try { localStorage.setItem(LOOK_KEY, diagramLook ? "1" : "0"); } catch (e) {}
     applyDiagramLook();
     render();
     toast(diagramLook ? "Diagram look on (light, paper-style)." : "Diagram look off (dark).", "ok");
@@ -2148,7 +2170,8 @@
   function fitView() {
     if (!design.nodes.length) { design.viewport = { x: 40, y: 60, zoom: 1 }; applyViewport(); return; }
     const xs = design.nodes.map(n => n.x), ys = design.nodes.map(n => n.y);
-    const minX = Math.min(...xs), maxX = Math.max(...xs) + NODE_W, minY = Math.min(...ys), maxY = Math.max(...ys) + NODE_H;
+    let minX = Math.min(...xs), maxX = Math.max(...xs) + NODE_W, minY = Math.min(...ys), maxY = Math.max(...ys) + NODE_H;
+    (design.groups || []).forEach(gr => { const b = groupBounds(gr); if (b) { minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY - 14); maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY); } });
     const r = svg.getBoundingClientRect();
     // Fit zooms OUT to show everything, but never magnifies past natural size
     // (otherwise a single small node fills the whole screen).
@@ -2517,6 +2540,20 @@
   }
 
   // ---- load / readonly ----
+  function setupLayoutMode() {
+    document.body.classList.add("layout-mode");
+    togglePanel("palette", false); $("show-palette").hidden = true;
+    const keep = new Set(["undo", "redo", "autolayout", "diagram-look", "zoom-out", "zoom-in", "fit"]);
+    document.querySelectorAll("#toolbar .tb[data-act]").forEach(b => { if (!keep.has(b.dataset.act)) b.hidden = true; });
+    const obj = $("objective"); if (obj) obj.hidden = true;
+    const tb = $("toolbar");
+    const reset = document.createElement("button"); reset.className = "tb"; reset.textContent = "Reset layout";
+    reset.title = "Put every part and line back where the canvas placed them";
+    reset.onclick = () => post({ type: "reset_layout" });
+    const note = document.createElement("span"); note.className = "muted"; note.style = "margin-left:8px;font-size:12px";
+    note.textContent = "Move parts and boxes, drag lines to reroute them, click anything to change its colour. Parts come from the pipeline.";
+    tb.insertBefore(reset, tb.firstChild); tb.appendChild(note);
+  }
   function loadDocument(payload) {
     const doc = payload.document || payload;
     design = { design_id: doc.design_id || "local", name: doc.name || "Untitled", nodes: doc.nodes || [], edges: doc.edges || [], viewport: doc.viewport || { x: 40, y: 60, zoom: 1 }, groups: doc.groups || [], callouts: doc.callouts || [] };

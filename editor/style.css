@@ -339,3 +339,8 @@ html, body { margin: 0; height: 100%; background: var(--bg-primary); color: var(
 .slot-role.noweights { color: #94a3b8; } .slot-role.state { color: #facc15; } .slot-role.service { color: #e879f9; }
 .box-link.flow { stroke: #64748b; } .box-link.skip { stroke: #34d399; stroke-dasharray: 3 2; }
 .edge-end { fill: #FF9900; stroke: #0b1220; stroke-width: 2; cursor: grab; }
+/* Infrastructure view (mode=layout) */
+.node-info { font-size: 11.5px; line-height: 1.5; border: 1px solid var(--border, #334155); border-radius: 8px; padding: 6px 8px; margin: 8px 0 12px; }
+.node-info .muted { opacity: .75; }
+body.layout-mode #show-palette { display: none; }
+body.layout-mode .port { display: none; }

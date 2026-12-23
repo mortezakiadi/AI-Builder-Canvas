@@ -303,8 +303,54 @@ def build_lessons(by_id, patterns, base_composites=None, base_paths=None, contai
     return out
 
 
+# Parts of the Infrastructure view (editor mode=layout). They come from the pipeline, so they
+# are not in any palette; each has one input and one output so the canvas can draw lines.
+INFRA = [  # id, name, icon (vendor/icons/... or None for a letter badge), letters, colour, description
+    ("infra_s3", "Amazon S3", "aws/Arch_Amazon-Simple-Storage-Service_48.svg", "", "#7AA116", "The bucket: your code bundle, data, models, logs and scores."),
+    ("infra_iam", "IAM role", "aws/Res_AWS-Identity-Access-Management_Role_48.svg", "", "#DD344C", "What the pods may do in AWS: read and write the bucket, and call Bedrock when a part needs it."),
+    ("infra_ecr", "Amazon ECR", "aws/Arch_Amazon-Elastic-Container-Registry_48.svg", "", "#ED7100", "Holds the trainer image that AWS CodeBuild builds."),
+    ("infra_bedrock", "Amazon Bedrock", "aws/Arch_Amazon-Bedrock_48.svg", "", "#01A88D", "The judge models that score answers."),
+    ("infra_hf", "Hugging Face Hub", None, "HF", "#334155", "Base models and public datasets, downloaded by the jobs."),
+    ("infra_tracker", "Experiment tracker", None, "W&B", "#334155", "Run metrics."),
+    ("infra_automode", "EKS Auto Mode", "aws/Arch_Amazon-Elastic-Kubernetes-Service_48.svg", "", "#ED7100", "Launches a node when a pod is waiting and removes it when it is empty (managed Karpenter)."),
+    ("infra_nvidia", "NVIDIA device plugin", None, "NV", "#76b900", "Built into Auto Mode nodes; exposes the GPUs to pods."),
+    ("infra_podid", "Pod Identity agent", None, "ID", "#7c3aed", "Built into Auto Mode; gives pods the IAM role."),
+    ("infra_kuberay", "KubeRay operator", None, "Ray", "#028CF0", "Runs RayJobs for veRL and OpenRLHF."),
+    ("infra_gvisor", "gVisor (runsc)", None, "gV", "#4285f4", "Sandboxed container runtime for model-written code."),
+    ("infra_sa", "ServiceAccount", "k8s/sa.svg", "", "#326ce5", "The identity the pods run as; linked to the IAM role."),
+    ("infra_secret", "Secret", "k8s/secret.svg", "", "#326ce5", "Tokens the pods read, such as HF_TOKEN."),
+    ("infra_script", "ConfigMap (script)", "k8s/cm.svg", "", "#326ce5", "The exported training script, mounted at /app."),
+    ("infra_settings", "ConfigMap (settings)", "k8s/cm.svg", "", "#326ce5", "Bucket, Region, code version and your settings, as environment variables."),
+    ("infra_netpol", "NetworkPolicy", "k8s/netpol.svg", "", "#326ce5", "Who may talk to whom inside the cluster."),
+    ("infra_quota", "ResourceQuota", "k8s/quota.svg", "", "#326ce5", "A ceiling on the GPUs this namespace can ask for."),
+    ("infra_nodepool", "NodePool", "k8s/node.svg", "", "#059669", "Which EC2 instances Auto Mode may launch for these pods."),
+    ("infra_job", "Job", "k8s/job.svg", "", "#326ce5", "One training stage or the evaluation: runs to the end, then stops."),
+    ("infra_rayjob", "RayJob", "k8s/job.svg", "", "#028CF0", "A training stage on Ray (veRL or OpenRLHF)."),
+    ("infra_deployment", "Deployment", "k8s/deploy.svg", "", "#326ce5", "A long-running server: vLLM, serving, the sandbox or the tracker."),
+]
+
+
+def build_infra():
+    import shutil
+    comps = []
+    for (iid, name, icon, letters, col, desc) in INFRA:
+        dst = os.path.join(ROOT, "icons", iid + ".svg")
+        if icon:
+            shutil.copyfile(os.path.join(ROOT, "vendor", "icons", icon), dst)
+        else:
+            fs = 10 if len(letters) > 2 else 12
+            open(dst, "w").write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="{col}"/>'
+                                 f'<text x="12" y="16" font-family="Helvetica,Arial,sans-serif" font-size="{fs}" font-weight="700" fill="#fff" text-anchor="middle">{letters}</text></svg>')
+        comps.append({"id": iid, "display_name": name, "category": "Infrastructure", "description": desc, "icon": f"icons/{iid}.svg",
+                      "ports": [{"name": "in_a", "direction": "in", "port_type": "infra"}, {"name": "out_a", "direction": "out", "port_type": "infra"}],
+                      "related": [], "is_container": False, "params": [], "infra": True})
+    write("infra_components.json", comps)
+    return len(comps)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
+    n_infra = build_infra()
     base_components = [c for c in load("components.json") if c["id"] not in REMOVED]
     for c in base_components:
         c["related"] = [r for r in c.get("related", []) if r not in REMOVED]
