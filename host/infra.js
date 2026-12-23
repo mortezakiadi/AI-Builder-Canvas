@@ -49,7 +49,10 @@
 
     // ---- storage and external services
     nodes.push({ id: "s3", kind: "storage", label: "S3 bucket", sub: "datasets, checkpoints, logs", group: "aws" });
-    const usesHub = recipe.stages.some(s => s.data.dataset && !/^s3:|^\//.test(s.data.dataset)) || recipe.stages.some(s => !s.model.fromStage);
+    // A dataset is on the Hugging Face Hub when it is an id like "org/name"; a file name (.jsonl, .csv ...)
+    // lives in your Project Code, and s3:// or an absolute path in your bucket.
+    const notHub = (ds) => /^s3:|^\/|\.(jsonl?|csv|parquet)$/i.test(ds);
+    const usesHub = recipe.stages.some(s => s.data.dataset && !notHub(s.data.dataset)) || recipe.stages.some(s => !s.model.fromStage);
     if (usesHub) nodes.push({ id: "hub", kind: "external", label: "Hugging Face Hub", sub: "base models and public datasets", group: "external" });
 
     // ---- one workload per training stage
@@ -110,7 +113,8 @@
       const src = s.model.fromStage ? recipe.stages.findIndex(o => o.output_dir === s.model.id) : -1;
       links.push(src >= 0 ? { from: `w${src + 1}`, to: wid, label: `starts from the model of stage ${src + 1}`, kind: "data" }
         : { from: usesHub ? "hub" : "s3", to: wid, label: "base model", kind: "data" });
-      if (s.data.dataset) links.push({ from: /^s3:|^\//.test(s.data.dataset) || !usesHub ? "s3" : "hub", to: wid, label: "training data", kind: "data" });
+      if (s.data.dataset) links.push({ from: notHub(s.data.dataset) || !usesHub ? "s3" : "hub", to: wid,
+        label: /^s3:|^\//.test(s.data.dataset) || !notHub(s.data.dataset) ? "training data" : `training data (${s.data.dataset}, in your Project Code)`, kind: "data" });
       links.push({ from: wid, to: "s3", label: `model → runs/${s.output_dir}/model`, kind: "data" });
       lastCkpt = wid;
 

@@ -88,3 +88,33 @@ class ChatGuardTest(unittest.TestCase):
             self.assertEqual(c.getresponse().status, 403)
         finally:
             srv.shutdown()
+
+
+class DesignStoreTest(RunnerTest):
+    """Designs are files under RLC_HOME (outside the repository)."""
+    def test_save_list_open_delete(self):
+        import tempfile
+        home = tempfile.mkdtemp()
+        old = (serve.HOME, serve.DESIGNS)
+        serve.HOME, serve.DESIGNS = home, os.path.join(home, "designs")
+        try:
+            g = {"name": "My / design", "nodes": [{"id": "n1", "type_id": "base_model"}], "edges": []}
+            st, r = self.req("POST", "/api/design", {"name": "My / design", "graph": g, "saved_at": "2026-12-23T10:00:00"})
+            self.assertEqual(st, 200, r)
+            self.assertTrue(r["file"].startswith(home))
+            self.assertEqual(oct(os.stat(r["file"]).st_mode & 0o777), "0o600")
+            st, r = self.req("GET", "/api/designs")
+            self.assertEqual([d["name"] for d in r["designs"]], ["My / design"])
+            st, r = self.req("GET", "/api/design?name=My%20%2F%20design")
+            self.assertEqual(r["graph"]["nodes"][0]["type_id"], "base_model")
+            st, r = self.req("POST", "/api/autosave", {"graph": g})
+            st, r = self.req("GET", "/api/autosave")
+            self.assertEqual(r["graph"]["name"], "My / design")
+            self.req("POST", "/api/design/delete", {"name": "My / design"})
+            st, r = self.req("GET", "/api/designs")
+            self.assertEqual(r["designs"], [])
+            st, r = self.req("POST", "/api/design", {"graph": "nope"})
+            self.assertEqual(st, 400)
+        finally:
+            serve.HOME, serve.DESIGNS = old
+            shutil.rmtree(home, ignore_errors=True)

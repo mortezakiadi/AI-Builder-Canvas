@@ -43,15 +43,26 @@
         pending.forEach(p => frame.contentWindow.postMessage(p, "*")); pending = [];
         updateCoverage();
         send("run_results", results);
-        if (!restored || !(restored.nodes || []).length) setTimeout(showWelcome, 300);
+        if (!restored || !(restored.nodes || []).length) {
+          // nothing in this browser at this address: fall back to the last autosave on disk
+          diskInfo().then(async d => {
+            let g = null; if (d) { try { g = (await api("/api/autosave")).graph; } catch (err) {} }
+            if (g && (g.nodes || []).length) { send("load", g); graph = g; $("design-name").value = g.name || "Untitled pipeline"; updateCoverage(); banner("Restored your last design from the file on your computer.", 4000); }
+            else setTimeout(showWelcome, 300);
+          });
+        }
+        copyBrowserDesignsToDisk();
         break;
       }
       case "graph_changed": case "graph":
         graph = m.graph || graph; graph.name = $("design-name").value;
         try { localStorage.setItem(AUTOSAVE, JSON.stringify(graph)); } catch (err) {}
+        autosaveToDisk();
         updateCoverage();
+        if (infraOn) drawInfraView();
         if (m.type === "graph" && m.reason === "export") openExport();
-        if (m.type === "graph" && m.reason === "infra") openInfra();
+        if (m.type === "graph" && m.reason === "infra") showInfra();
+        if (m.type === "graph" && m.reason === "deploy") openDeploy();
         if (m.type === "graph" && m.reason === "chat") { const w = chatWaiters; chatWaiters = []; w.forEach(f => f(graph)); }
         break;
       case "loaded": updateCoverage(); break;
@@ -279,21 +290,70 @@
   }
 
   // ------------------------------------------------------------ save / open / export
+  // Designs are saved twice: as files on this computer through serve.py (~/.rl-canvas/designs,
+  // outside the repository) and in this browser as a backup. The browser keeps a separate store
+  // per address (127.0.0.1:8765 and localhost:8766 are different), so the files are what make a
+  // design open from anywhere.
   function designs() { try { return JSON.parse(localStorage.getItem(STORE) || "{}"); } catch (e) { return {}; } }
-  function saveDesign() {
-    const name = ($("design-name").value || "Untitled pipeline").trim();
-    const all = designs();
-    all[name] = { name, graph: { ...graph, name }, results, saved_at: new Date().toISOString() };
-    localStorage.setItem(STORE, JSON.stringify(all));
-    banner(`Saved “${esc(name)}” in this browser.`, 3000);
+  let disk = null;   // null = not checked yet, false = no serve.py, {folder} = files available
+  async function diskInfo() {
+    if (disk !== null) return disk;
+    try { const r = await api("/api/designs"); disk = { folder: r.folder, list: r.designs }; } catch (e) { disk = false; }
+    return disk;
   }
-  function openDesigns() {
-    const all = Object.values(designs()).sort((a, b) => b.saved_at.localeCompare(a.saved_at));
-    const rows = all.map(d => `<div class="row"><span><b>${esc(d.name)}</b> <span class="dim">${(d.graph.nodes || []).length} parts · ${new Date(d.saved_at).toLocaleString()}</span></span>
-      <span><button data-open="${esc(d.name)}">Open</button><button class="ghost" data-del="${esc(d.name)}">Delete</button></span></div>`).join("");
-    modal("Open a design", `${rows || '<p class="dim">No saved designs in this browser yet.</p>'}<div class="sc-actions"><button id="imp">Import a design file…</button></div>`);
-    $("modal-body").querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const d = designs()[b.dataset.open]; if (d) { send("load", d.graph); graph = d.graph; results = d.results || {}; saveResults(); $("design-name").value = d.name; updateCoverage(); closeModal(); } });
-    $("modal-body").querySelectorAll("[data-del]").forEach(b => b.onclick = () => { if (!confirm(`Delete “${b.dataset.del}” from this browser?`)) return; const a = designs(); delete a[b.dataset.del]; localStorage.setItem(STORE, JSON.stringify(a)); openDesigns(); });
+  async function diskSave(entry) {
+    const d = await diskInfo(); if (!d) return false;
+    try { await api("/api/design", { method: "POST", body: JSON.stringify(entry) }); return true; } catch (e) { return false; }
+  }
+  // Copy designs that exist only in this browser to files, once per browser address.
+  async function copyBrowserDesignsToDisk() {
+    const d = await diskInfo(); if (!d) return;
+    const onDisk = new Set((d.list || []).map(x => x.name));
+    const only = Object.values(designs()).filter(x => x && x.name && !onDisk.has(x.name));
+    for (const x of only) await diskSave(x);
+    if (only.length) { disk = null; banner(`Copied ${only.length} design${only.length > 1 ? "s" : ""} from this browser to files on your computer.`, 6000); }
+  }
+  let autosaveTimer = null;
+  function autosaveToDisk() {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(async () => { if (await diskInfo()) api("/api/autosave", { method: "POST", body: JSON.stringify({ graph, saved_at: new Date().toISOString() }) }).catch(() => {}); }, 1500);
+  }
+  async function saveDesign() {
+    const name = ($("design-name").value || "Untitled pipeline").trim();
+    const entry = { name, graph: { ...graph, name }, results, saved_at: new Date().toISOString() };
+    const all = designs(); all[name] = entry;
+    try { localStorage.setItem(STORE, JSON.stringify(all)); } catch (e) {}
+    const ok = await diskSave(entry); disk = null;
+    banner(ok ? `Saved “${esc(name)}” as a file on your computer (${esc((await diskInfo() || {}).folder || "")}) and in this browser.`
+      : `Saved “${esc(name)}” in this browser only. To save it as a file that opens from any address, start the canvas with python3 serve.py.`, 6000);
+  }
+  async function openDesigns() {
+    disk = null;
+    const d = await diskInfo();
+    const local = designs();
+    const items = [];
+    (d ? d.list : []).forEach(x => items.push({ name: x.name, parts: x.parts, saved_at: x.saved_at, where: "file" }));
+    Object.values(local).forEach(x => { if (!items.some(i => i.name === x.name)) items.push({ name: x.name, parts: (x.graph.nodes || []).length, saved_at: x.saved_at, where: "browser" }); });
+    items.sort((a, b) => String(b.saved_at || "").localeCompare(String(a.saved_at || "")));
+    const rows = items.map((x, k) => `<div class="row"><span><b>${esc(x.name)}</b> <span class="dim">${x.parts} parts · ${x.saved_at ? new Date(x.saved_at).toLocaleString() : ""} · ${x.where === "file" ? "file on your computer" : "this browser only"}</span></span>
+      <span><button data-open="${k}">Open</button>${x.where === "browser" && d ? `<button class="ghost" data-copy="${k}">Save as file</button>` : ""}<button class="ghost" data-del="${k}">Delete</button></span></div>`).join("");
+    const where = d ? `<p class="dim">Files are in ${esc(d.folder)}. That folder is outside the project, so nothing here is ever pushed to GitHub.</p>`
+      : `<p class="warnline">Only designs saved in this browser, at this address, are listed. Start the canvas with python3 serve.py to save designs as files that open from any address and survive a cleared browser.</p>`;
+    modal("Open a design", `${where}${rows || '<p class="dim">No saved designs yet.</p>'}<div class="sc-actions"><button id="imp">Import a design file…</button></div>`);
+    const load = (entry) => { send("load", entry.graph); graph = entry.graph; results = entry.results || {}; saveResults(); $("design-name").value = entry.name; updateCoverage(); closeModal(); };
+    $("modal-body").querySelectorAll("[data-open]").forEach(b => b.onclick = async () => {
+      const x = items[Number(b.dataset.open)];
+      if (x.where === "file") { try { load(await api("/api/design?name=" + encodeURIComponent(x.name))); } catch (e) { alert("Could not open: " + e.message); } }
+      else load(local[x.name]);
+    });
+    $("modal-body").querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { const x = items[Number(b.dataset.copy)]; await diskSave(local[x.name]); openDesigns(); });
+    $("modal-body").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+      const x = items[Number(b.dataset.del)];
+      if (!confirm(`Delete “${x.name}”${x.where === "file" ? " (its file and its browser copy)" : " from this browser"}?`)) return;
+      const a = designs(); delete a[x.name]; localStorage.setItem(STORE, JSON.stringify(a));
+      if (d) await api("/api/design/delete", { method: "POST", body: JSON.stringify({ name: x.name }) }).catch(() => {});
+      openDesigns();
+    });
     $("imp").onclick = () => $("file-import").click();
   }
   $("file-import").onchange = async (e) => {
@@ -568,37 +628,77 @@
       <defs><marker id="ia" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker></defs>
       ${lines}${svg}</svg><div class="infra-legend"><b>What flows where</b>${legend}</div></div>`;
   }
-  function openInfra() {
+  // Review rows: actions first; the "Fine as is" rows fold into one line that opens on click.
+  function reviewHtml(m) {
+    const rows = (a, i) => `<div class="adv-row ${a.level}"><span class="adv-badge">${{ change: "Recommended", consider: "Consider", ok: "Fine as is" }[a.level]}</span><div class="adv-t"><b>${esc(a.title)}</b><div>${esc(a.why)}</div></div>
+      ${a.action ? `<button class="primary" data-adv="${i}">${esc(a.label)}</button>` : ""}</div>`;
+    const adv = (m.advice || []).map((a, i) => ({ a, i }));
+    const act = adv.filter(x => x.a.level !== "ok"), ok = adv.filter(x => x.a.level === "ok");
+    if (!adv.length) return "";
+    return `<div class="adv"><div class="adv-h">Best-practice review: how to split each stage across pods</div>
+      ${act.map(x => rows(x.a, x.i)).join("") || '<div class="dim">Nothing to change.</div>'}
+      ${ok.length ? `<details class="adv-ok"><summary>${ok.length} ${ok.length > 1 ? "checks" : "check"} found nothing to change</summary>${ok.map(x => rows(x.a, x.i)).join("")}</details>` : ""}</div>`;
+  }
+  function wireReview(root, m) {
+    root.querySelectorAll("[data-adv]").forEach(b => b.onclick = () => { const x = m.advice[Number(b.dataset.adv)]; if (x && x.action) { b.disabled = true; b.textContent = "Applying…"; send("set_slot", x.action); } });
+  }
+  function downloadKit(m) {
+    const recipe = RLRecipe.build(graph, cat);
+    const all = { ...m.files, "train_trl.py": RLRecipe.trlScript(recipe), "recipe.json": JSON.stringify(recipe, null, 2) };
+    const a = document.createElement("a"); a.href = URL.createObjectURL(makeZip(all)); a.download = (graph.name || "pipeline").replace(/[^\w.-]+/g, "-") + "-eks.zip"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  // Deploy: the scripts and manifests for this pipeline, to read and download.
+  function openDeploy(firstTab) {
     graph.name = $("design-name").value;
     let m;
-    try { m = RLInfra.build(graph, cat); } catch (e) { alert("Could not build the infrastructure view: " + e.message); return; }
+    try { m = RLInfra.build(graph, cat); } catch (e) { alert("Could not build the deployment files: " + e.message); return; }
     const names = Object.keys(m.files);
-    let tab = "diagram";
+    let tab = firstTab && m.files[firstTab] ? firstTab : (m.files["k8s/README.md"] ? "k8s/README.md" : names[0]);
+    const order = ["k8s/README.md", ...names.filter(n => n !== "k8s/README.md")];
     const render = () => {
-      const tabs = ["diagram", ...names];
-      modal("Infrastructure: Kubernetes on Amazon EKS", `
-        <p class="lead">How this pipeline runs on an EKS Auto Mode cluster. Each training stage is one GPU job: it copies its code and inputs from S3, trains on the node's own disk, and copies the results back. GPU nodes appear only while a job needs one. "Download all" gives the manifests and the scripts that create the cluster, run the pipeline and delete everything again (see its README).</p>
+      modal("Deploy on Amazon EKS", `
+        <p class="lead">Everything needed to run this pipeline on an EKS Auto Mode cluster. Download all, edit deploy/config.env, then run setup, a trial, the full run and teardown (README.md says how). Each training stage is one GPU job that copies its code and inputs from S3 and copies its results back.</p>
         ${m.warnings.length ? `<p class="warnline">${m.warnings.map(esc).join("<br>")}</p>` : ""}
-        ${(m.advice || []).length ? `<div class="adv"><div class="adv-h">Best-practice review: how to split each stage across pods</div>${m.advice.map((a, i) => `<div class="adv-row ${a.level}">
-          <span class="adv-badge">${{ change: "Recommended", consider: "Consider", ok: "Fine as is" }[a.level]}</span><div class="adv-t"><b>${esc(a.title)}</b><div>${esc(a.why)}</div></div>
-          ${a.action ? `<button class="primary" data-adv="${i}">${esc(a.label)}</button>` : ""}</div>`).join("")}</div>` : ""}
-        <div class="tabs wrap">${tabs.map(t => `<button class="${t === tab ? "on" : ""}" data-tab="${esc(t)}">${t === "diagram" ? "Diagram" : esc(t.replace(/^k8s\//, ""))}</button>`).join("")}</div>
-        ${tab === "diagram" ? `<div id="inf-diagram"></div>` : `<pre class="code hl">${RLHighlight.html(m.files[tab], tab)}</pre>`}
-        <div class="sc-actions"><button class="primary" id="inf-zip">Download all (zip)</button>${tab !== "diagram" ? `<button id="inf-one">Download ${esc(tab.replace(/^k8s\//, ""))}</button><button id="inf-copy">Copy</button>` : ""}</div>`, true);
-      if (tab === "diagram") RLInfraDiagram.mount($("inf-diagram"), m, graph.name || "Untitled");
+        ${reviewHtml(m)}
+        <div class="tabs wrap">${order.map(t => `<button class="${t === tab ? "on" : ""}" data-tab="${esc(t)}">${esc(t.replace(/^k8s\//, ""))}</button>`).join("")}</div>
+        <pre class="code hl">${RLHighlight.html(m.files[tab], tab)}</pre>
+        <div class="sc-actions"><button class="primary" id="inf-zip">Download all (zip)</button><button id="inf-one">Download ${esc(tab.replace(/^k8s\//, ""))}</button><button id="inf-copy">Copy</button>
+          <button id="inf-view">See the architecture</button></div>`, true);
       $("modal-body").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
-      $("modal-body").querySelectorAll("[data-adv]").forEach(b => b.onclick = () => { const x = m.advice[Number(b.dataset.adv)]; if (x && x.action) { b.disabled = true; b.textContent = "Applying…"; send("set_slot", x.action); } });
-      $("inf-zip").onclick = () => {
-        const recipe = RLRecipe.build(graph, cat);
-        const all = { ...m.files, "train_trl.py": RLRecipe.trlScript(recipe), "recipe.json": JSON.stringify(recipe, null, 2) };
-        const blob = makeZip(all);
-        const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = (graph.name || "pipeline").replace(/[^\w.-]+/g, "-") + "-eks.zip"; a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      };
-      const one = $("inf-one"); if (one) one.onclick = () => download(tab.split("/").pop(), m.files[tab], "text/plain");
-      const cp = $("inf-copy"); if (cp) cp.onclick = () => navigator.clipboard.writeText(m.files[tab]).then(() => banner("Copied.", 1500));
+      wireReview($("modal-body"), m);
+      $("inf-zip").onclick = () => downloadKit(m);
+      $("inf-one").onclick = () => download(tab.split("/").pop(), m.files[tab], "text/plain");
+      $("inf-copy").onclick = () => navigator.clipboard.writeText(m.files[tab]).then(() => banner("Copied.", 1500));
+      $("inf-view").onclick = () => { closeModal(); setView("infra"); };
     };
     render();
+  }
+  // The Infrastructure view: the architecture of this pipeline drawn full size in the canvas area.
+  let infraOn = false;
+  function setView(v) {
+    if (v === "infra" && !infraOn) { send("request_graph", "infra"); return; }   // the graph reply calls showInfra()
+    infraOn = v === "infra";
+    $("editor").hidden = infraOn; $("infra-view").hidden = !infraOn;
+    document.querySelectorAll("#view-switch [data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === (infraOn ? "infra" : "pipeline")));
+    if (infraOn) drawInfraView();
+  }
+  function showInfra() { infraOn = true; $("editor").hidden = true; $("infra-view").hidden = false;
+    document.querySelectorAll("#view-switch [data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === "infra")); drawInfraView(); }
+  function drawInfraView() {
+    graph.name = $("design-name").value;
+    let m;
+    try { m = RLInfra.build(graph, cat); } catch (e) { $("infra-view").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
+    $("infra-view").innerHTML = `<div id="iv-diagram" class="iv-diagram"></div>
+      <aside class="iv-side"><h3>Infrastructure on Amazon EKS</h3>
+        <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The boxes come from the pipeline; change parts in the Pipeline view. Here you can move boxes, reroute lines and change colours (Edit layout).</p>
+        ${m.warnings.length ? `<p class="warnline">${m.warnings.map(esc).join("<br>")}</p>` : ""}
+        ${reviewHtml(m)}
+        <div class="sc-actions"><button class="primary" id="iv-deploy">Deploy: scripts and download</button></div>
+      </aside>`;
+    RLInfraDiagram.mount($("iv-diagram"), m, graph.name || "Untitled");
+    wireReview($("infra-view"), m);
+    $("iv-deploy").onclick = () => openDeploy();
   }
   // Minimal zip writer (stored, no compression) so "Download all" needs no library.
   function makeZip(files) {
@@ -806,7 +906,9 @@
       <li><b>Learn:</b> the Learn button on a palette item opens its lesson: how it works, the math, pitfalls, papers.</li>
       <li><b>Saving:</b> the design autosaves in this browser. Save names it; Open lists saved designs and imports files.</li>
       <li><b>Ask:</b> type a question in the box at the top, such as “what is the advantage function?” or “how did chain-of-thought emerge in DeepSeek-R1?”. The answer explains it, shows the formula with clickable pieces, lists the icons to drop, and can build the example on the canvas with you step by step.</li>
-      <li><b>Infrastructure:</b> shows how the pipeline runs on Kubernetes (Amazon EKS Auto Mode): one GPU job per training stage, an S3 bucket for code, data and results, GPU node pools, a vLLM server when the trainer box uses server mode, and the evaluation and serving workloads. Download all gives the manifests plus setup, run and teardown scripts.</li>
+      <li><b>Pipeline | Infrastructure</b> (next to the design name): Infrastructure draws how this pipeline runs on Amazon EKS Auto Mode, full size in the canvas area: one GPU job per training stage, the S3 bucket, the node pools, vLLM servers, evaluation and serving. Zoom, move boxes, reroute lines, change colours and export it as SVG or PNG.</li>
+      <li><b>Deploy:</b> the scripts and manifests that create the cluster, run the pipeline and delete everything again, coloured like an editor, with Download all (zip).</li>
+      <li><b>Save / Open:</b> designs are saved as files on your computer (in .rl-canvas/designs in your home folder) when the canvas runs through python3 serve.py, so they open from any address and survive restarts; the browser keeps a copy too.</li>
       <li><b>Export recipe:</b> a TRL starting script, a framework-neutral recipe, and the design file.</li>
       <li><b>Delete:</b> click a part or a line to select it, then press Delete or Backspace, or use the red Delete button at the top of the Properties panel. Shift + drag selects several parts. To delete a whole pipeline box, click its title tab (or "Select its box" on any part inside) and press Delete: the box goes with all its parts and lines. Undo brings it back.</li>
       <li><b>Move and zoom:</b> drag empty space or scroll to move around; pinch, or hold Ctrl/⌘ and scroll, to zoom; Fit shows everything.</li>
@@ -822,7 +924,8 @@
   $("btn-save").onclick = saveDesign;
   $("btn-export").onclick = () => { send("request_graph", "export"); };
   $("btn-run").onclick = openRun;
-  $("btn-infra").onclick = () => { send("request_graph", "infra"); };
+  $("btn-infra").onclick = () => { send("request_graph", "deploy"); };
+  document.querySelectorAll("#view-switch [data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
   $("btn-help").onclick = showHelp;
   $("btn-fix").onclick = () => send("missing", RLAssistant.analyzeMissing(graph, cat));
   $("design-name").onchange = () => { graph.name = $("design-name").value; try { localStorage.setItem(AUTOSAVE, JSON.stringify(graph)); } catch (e) {} };

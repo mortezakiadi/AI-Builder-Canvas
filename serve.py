@@ -45,6 +45,38 @@ CHAT = {"model": os.environ.get("RLC_CHAT_MODEL", "us.anthropic.claude-sonnet-5-
         "region": os.environ.get("RLC_AWS_REGION", "us-west-2"),
         "profile": os.environ.get("RLC_AWS_PROFILE") or None}
 MAX_CHAT_MESSAGES, MAX_CHAT_TEXT, MAX_CONTEXT = 40, 24_000, 160_000
+# Your designs are saved as files in your home folder, never inside this repository,
+# so they survive restarts, other ports and a cleared browser, and are never pushed.
+HOME = os.environ.get("RLC_HOME") or os.path.join(os.path.expanduser("~"), ".rl-canvas")
+DESIGNS = os.path.join(HOME, "designs")
+MAX_DESIGN = 2_000_000
+
+
+def design_file(name: str) -> str:
+    slug = re.sub(r"[^\w .-]+", "-", str(name)).strip(" .-")[:80] or "Untitled"
+    return os.path.join(DESIGNS, slug + ".json")
+
+
+def write_private(path: str, obj) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def list_designs() -> list:
+    out = []
+    if os.path.isdir(DESIGNS):
+        for fn in os.listdir(DESIGNS):
+            if fn.endswith(".json"):
+                try:
+                    d = json.load(open(os.path.join(DESIGNS, fn), encoding="utf-8"))
+                    out.append({"name": d.get("name"), "saved_at": d.get("saved_at"), "parts": len((d.get("graph") or {}).get("nodes") or [])})
+                except Exception:
+                    continue
+    return sorted(out, key=lambda d: d.get("saved_at") or "", reverse=True)
 _bedrock = None
 _procs: dict[str, subprocess.Popen] = {}
 _lock = threading.Lock()
@@ -221,6 +253,18 @@ class Handler(SimpleHTTPRequestHandler):
                 if RUN_ID.match(rid) and os.path.exists(os.path.join(RUNS, rid, "meta.json")):
                     items.append(refresh_status(rid, read_meta(rid)))
             return self._json({"runs": items})
+        if u.path == "/api/designs":
+            return self._json({"designs": list_designs(), "folder": DESIGNS})
+        if u.path == "/api/design":
+            from urllib.parse import parse_qs
+            name = (parse_qs(u.query).get("name") or [""])[0]
+            f = design_file(name)
+            if not name or not os.path.exists(f):
+                return self._json({"error": "no such design"}, 404)
+            return self._json(json.load(open(f, encoding="utf-8")))
+        if u.path == "/api/autosave":
+            f = os.path.join(HOME, "autosave.json")
+            return self._json(json.load(open(f, encoding="utf-8")) if os.path.exists(f) else {})
         m = re.match(r"^/api/runs/([^/]+)$", u.path)
         if m and RUN_ID.match(m.group(1)) and os.path.isdir(os.path.join(RUNS, m.group(1))):
             rid = m.group(1)
@@ -241,6 +285,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._start(body)
         if u.path == "/api/chat":
             return self._chat(body)
+        if u.path in ("/api/design", "/api/autosave", "/api/design/delete"):
+            return self._design(u.path, body)
         m = re.match(r"^/api/runs/([^/]+)/stop$", u.path)
         if m and RUN_ID.match(m.group(1)):
             return self._stop(m.group(1))
@@ -307,6 +353,22 @@ class Handler(SimpleHTTPRequestHandler):
                 hint = msg[:300]
             return self._json({"error": hint}, 502)
 
+    def _design(self, path, body):
+        if path == "/api/design/delete":
+            f = design_file(body.get("name") or "")
+            if os.path.exists(f):
+                os.remove(f)
+            return self._json({"ok": True})
+        graph = body.get("graph")
+        if not isinstance(graph, dict) or not isinstance(graph.get("nodes"), list) or len(json.dumps(body)) > MAX_DESIGN:
+            return self._json({"error": "not a design"}, 400)
+        if path == "/api/autosave":
+            write_private(os.path.join(HOME, "autosave.json"), {"graph": graph, "saved_at": body.get("saved_at")})
+            return self._json({"ok": True})
+        name = str(body.get("name") or graph.get("name") or "Untitled pipeline")[:120]
+        f = design_file(name)
+        write_private(f, {"name": name, "graph": graph, "results": body.get("results") or {}, "saved_at": body.get("saved_at") or time.strftime("%Y-%m-%dT%H:%M:%S")})
+        return self._json({"ok": True, "file": f})
     def _stop(self, rid):
         with _lock:
             p = _procs.get(rid)
