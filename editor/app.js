@@ -1672,7 +1672,7 @@
       inf.innerHTML = node.info.map(l => `<div class="${l.startsWith("  ") ? "muted" : ""}">${escapeHtml(l)}</div>`).join("");
       body.appendChild(inf);
     }
-    renderCode(body, node.code);
+    renderCode(body, node.code, node.code_title);
     if (LAYOUT) return;
     body.appendChild(fieldNumber("Multiplicity (×N)", node.multiplicity || 1, (v, errEl) => {
       if (!Number.isInteger(v) || v < 1) { errEl.textContent = "Must be a positive integer."; return false; } // Req 16.4
@@ -2546,9 +2546,10 @@
 
   // ---- load / readonly ----
   // The files that create this part, from the deployment kit (Infrastructure view).
-  function renderCode(body, code) {
+  function renderCode(body, code, title) {
+    if (title) { const t = document.createElement("p"); t.className = "muted"; t.style = "font-size:12px;margin:8px 0"; t.textContent = title; body.appendChild(t); }
     if (!code || !code.length) return;
-    body.appendChild(sectionLabel(code.length > 1 ? "Created by these files" : "Created by this file"));
+    body.appendChild(sectionLabel(title ? (code.length > 1 ? "Where the kit sets it up" : "Where the kit sets it up") : (code.length > 1 ? "Created by these files" : "Created by this file")));
     code.forEach(c => {
       const head = document.createElement("div"); head.className = "code-head";
       head.innerHTML = `<b>${escapeHtml(c.file)}</b>${c.part ? ` <span class="muted">(${escapeHtml(c.part)})</span>` : ""}`;

@@ -357,11 +357,15 @@
       return { file: "deploy/setup.sh", part, text: t.slice(i, j < 0 ? undefined : j).trim() };
     };
     const whole = (name, part) => F[name] ? { file: name, part, text: F[name] } : null;
+    // only the lines of a file that match, e.g. the Bedrock permission inside the IAM step
+    const lines = (name, re, part) => { const t = F[name] || ""; const ls = t.split("\n").filter(l => re.test(l)); return ls.length ? { file: name, part, text: ls.join("\n") } : null; };
     const matching = (re, part) => Object.keys(F).filter(f => re.test(f)).sort().map(f => whole(f, part));
     const map = {
       s3: [step("S3 bucket", "creates the bucket")],
       iam: [step("IAM role for the pods", "creates the role and its permissions, links it to the pods")],
-      judge: [step("IAM role for the pods", "the Bedrock permission is in this role's policy")],
+      judge: [lines("deploy/setup.sh", /BEDROCK/, "the permission the pods get to call Bedrock (part of the IAM role step)"),
+        lines("k8s/02-settings.yaml", /JUDGE|BEDROCK/i, "which judge models your code calls, as settings every job reads")],
+      hub: [],
       ecr: [step("Trainer image", "creates the repository and builds the image"), whole("k8s/Dockerfile", "what is in the image"), whole("deploy/buildspec.yml", "how CodeBuild builds it")],
       karpenter: [whole("deploy/cluster.yaml", "Auto Mode is switched on here"), step("EKS Auto Mode cluster", "creates the cluster")],
       nvidia: [whole("deploy/cluster.yaml", "built into Auto Mode nodes; nothing to install")],
@@ -386,7 +390,10 @@
   function toCanvas(m, layout, theme) {
     const colors = COLORS[theme === "dark" ? "dark" : "light"];
     const nodes = [], edges = [], groups = [];
-    const add = (id, type, label, x, y, info) => { nodes.push({ id, type_id: type, label, x, y, info: info || [], code: codeFor(id, m.files) }); return id; };
+    // AWS services and outside services the kit uses but does not create
+    const MANAGED = { judge: "Not created by the kit: Amazon Bedrock is a managed AWS service that is already there. The kit only gives the pods permission to call it and tells your code which models to use:",
+      hub: "Not created by the kit: the Hugging Face Hub is a public service. The jobs download the base model and public datasets from it." };
+    const add = (id, type, label, x, y, info) => { nodes.push({ id, type_id: type, label, x, y, info: info || [], code: codeFor(id, m.files), ...(MANAGED[id] ? { code_title: MANAGED[id] } : {}) }); return id; };
     // outside AWS, AWS services
     (m.external || []).forEach((o, i) => add(o.id, TYPE_OF[o.id] || "infra_hf", o.label, 0, 140 + i * 96, [o.sub]));
     (m.aws || []).forEach((o, i) => add(o.id, TYPE_OF[o.id] || "infra_s3", o.label, 280, 140 + i * 96, [o.sub]));
