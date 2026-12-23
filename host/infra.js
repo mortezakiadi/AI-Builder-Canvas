@@ -75,7 +75,7 @@
       if (!gpuNode) addons.forEach(a => { const g = up(a.id, "in_compute").find(n => n.type_id === "gpu_pool"); if (g) gpuNode = g; });
       const gpuType = gpuNode ? P(gpuNode, "gpu") : "L40S 48GB";
       const gpuCount = gpuNode ? Number(P(gpuNode, "count")) || 1 : 1;
-      if (!gpuNode) warnings.push(`${s.name}: no GPU Pool on its add-ons, so 1 × L40S (g6e) is assumed.`);
+      if (!gpuNode) warnings.push(`${s.name}: no GPU Pool part is connected, so the plan uses one L40S GPU (a g6e machine). This stage does use a GPU; connect a GPU Pool to the trainer's add-ons to choose another type or count.`);
       const g = GPU[gpuType] || GPU["L40S 48GB"];
       const perNode = Math.min(gpuCount, g.max), nodeCount = Math.ceil(gpuCount / g.max);
       pools[g.family] = { family: g.family, gpus: Math.max((pools[g.family] || {}).gpus || 0, perNode), nodes: Math.max((pools[g.family] || {}).nodes || 0, nodeCount), type: gpuType };

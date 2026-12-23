@@ -309,6 +309,9 @@ test("the best-practice review gives the right advice for the stage's size and G
   const I = require("../host/infra.js");
   const g1 = fromPattern("pattern_rloo_code");
   let adv = I.build(g1, cat).advice.map(a => a.title);
+  assert.ok(!adv.some(t => /generate with vLLM/.test(t)), "vLLM colocate is the starting setting: " + adv.join(" | "));
+  g1.nodes.find(n => n.type_id === "rloo_trainer").container.params.rollout.engine = "HF generate";
+  adv = I.build(g1, cat).advice.map(a => a.title);
   assert.ok(adv.some(t => /generate with vLLM/.test(t)), adv.join(" | "));
   const graph = fromPattern("pattern_grpo_rlvr");
   adv = I.build(graph, cat).advice;

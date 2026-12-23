@@ -1841,7 +1841,9 @@
      "rollout_engine"
     ],
     "params": {
-     "engine": "HF generate"
+     "engine": "vLLM",
+     "vllm_mode": "colocate",
+     "gpu_memory_utilization": 0.3
     },
     "show": [
      "engine",
@@ -1950,7 +1952,9 @@
      "rollout_engine"
     ],
     "params": {
-     "engine": "HF generate"
+     "engine": "vLLM",
+     "vllm_mode": "colocate",
+     "gpu_memory_utilization": 0.3
     },
     "show": [
      "engine",
@@ -2085,7 +2089,9 @@
      "rollout_engine"
     ],
     "params": {
-     "engine": "HF generate"
+     "engine": "vLLM",
+     "vllm_mode": "colocate",
+     "gpu_memory_utilization": 0.3
     },
     "show": [
      "engine",

@@ -893,6 +893,10 @@ _ROLLOUT = {"ref": "rollout", "type_id": "rollout_engine", "role": "synced", "al
             "params": {"engine": "HF generate"}, "show": ["engine", "vllm_mode", "gpu_memory_utilization"],
             "why": "Writes the answers that get scored. After every update it receives the policy's new weights."}
 _REF_ALL = ["reference_model", "ref_precomputed", "ref_checkpoint", "ref_refreshed"]
+# GRPO, RLOO and Online DPO start with vLLM sharing the training GPUs (TRL's colocate mode): the
+# answer-writing step is most of their time, and the best-practice review recommends it anyway.
+# TRL's own default is use_vllm=False; switch the slot to HF generate to match it.
+_ROLLOUT_VLLM = {**_ROLLOUT, "params": {"engine": "vLLM", "vllm_mode": "colocate", "gpu_memory_utilization": 0.3}}
 
 
 def _ref(allowed, active_when=None):
@@ -914,17 +918,17 @@ TRAINER_BOXES = {
                                  _ROLLOUT],
                     "relations": [_REL_COPY, _REL_SYNC, {"from": "policy", "to": "critic", "kind": "init", "label": "trained alongside"}],
                     "port_slots": {"in_ref": "ref", "in_critic": "critic"}},
-    "grpo_trainer": {"children": [_POLICY, _ref(["reference_model", "ref_refreshed"], BETA_ON), _ROLLOUT,
+    "grpo_trainer": {"children": [_POLICY, _ref(["reference_model", "ref_refreshed"], BETA_ON), _ROLLOUT_VLLM,
                                   {"ref": "groupfilter", "type_id": "group_filter_off", "role": "noweights",
                                    "allowed": ["group_filter_off", "dynamic_group_filter"], "show": ["metric", "max_num_gen_batches"],
                                    "why": "What happens to a prompt whose answers all got the same reward. Off by default, as in TRL."}],
                      "relations": [_REL_COPY, _REL_SYNC, {"from": "rollout", "to": "groupfilter", "kind": "flow", "label": "scored groups"}],
                      "port_slots": {"in_ref": "ref"}},
-    "rloo_trainer": {"children": [_POLICY, _ref(["reference_model"], BETA_ON), _ROLLOUT],
+    "rloo_trainer": {"children": [_POLICY, _ref(["reference_model"], BETA_ON), _ROLLOUT_VLLM],
                      "relations": [_REL_COPY, _REL_SYNC], "port_slots": {"in_ref": "ref"}},
     "reinforce_pp_trainer": {"children": [_POLICY, _ref(["reference_model"]), _ROLLOUT],
                              "relations": [_REL_COPY, _REL_SYNC], "port_slots": {"in_ref": "ref"}},
-    "online_dpo_trainer": {"children": [_POLICY, _ref(["reference_model", "ref_checkpoint"]), _ROLLOUT],
+    "online_dpo_trainer": {"children": [_POLICY, _ref(["reference_model", "ref_checkpoint"]), _ROLLOUT_VLLM],
                            "relations": [_REL_COPY, _REL_SYNC], "port_slots": {"in_ref": "ref"}},
     "dpo_trainer": {"children": [_POLICY, _ref(_REF_ALL)], "relations": [_REL_COPY], "port_slots": {"in_ref": "ref"}},
     "ipo_trainer": {"children": [_POLICY, _ref(_REF_ALL)], "relations": [_REL_COPY], "port_slots": {"in_ref": "ref"}},
