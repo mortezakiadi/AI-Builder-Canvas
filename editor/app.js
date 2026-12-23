@@ -1395,9 +1395,11 @@
   }
   function startPan(e) {
     const start = { x: e.clientX, y: e.clientY, vx: design.viewport.x, vy: design.viewport.y };
+    let moved = false;
     svg.classList.add("panning");
-    function mv(ev) { design.viewport.x = start.vx + (ev.clientX - start.x); design.viewport.y = start.vy + (ev.clientY - start.y); applyViewport(); }
-    function up() { svg.classList.remove("panning"); window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); emitChange(); }
+    function mv(ev) { if (Math.abs(ev.clientX - start.x) + Math.abs(ev.clientY - start.y) > 3) moved = true; design.viewport.x = start.vx + (ev.clientX - start.x); design.viewport.y = start.vy + (ev.clientY - start.y); applyViewport(); }
+    // a click on empty canvas (no drag) lets go of whatever was selected
+    function up() { svg.classList.remove("panning"); window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); if (moved) emitChange(); else clearSelection(); }
     window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
   }
   function startMarquee(e, onDone) {
@@ -1536,7 +1538,7 @@
   function selectEdge(id) { selectedEdge = id; selectedNodes = new Set(); selectedGroup = null; selectedCallout = null; renderProps(); render(); post({ type: "selection", kind: "edge", id }); }
   function selectGroup(id) { selectedGroup = id; selectedNodes = new Set(); selectedEdge = null; selectedCallout = null; renderProps(); render(); post({ type: "selection", kind: "group", id }); }
   function selectCallout(id) { selectedCallout = id; selectedNodes = new Set(); selectedEdge = null; selectedGroup = null; renderProps(); render(); post({ type: "selection", kind: "callout", id }); }
-  function clearSelection() { selectedNodes = new Set(); selectedEdge = null; selectedGroup = null; selectedCallout = null; renderProps(); post({ type: "selection", kind: "none", id: null }); }
+  function clearSelection() { selectedNodes = new Set(); selectedEdge = null; selectedGroup = null; selectedCallout = null; renderProps(); render(); post({ type: "selection", kind: "none", id: null }); }
 
   function renderProps() {
     const body = $("props-body");
@@ -1612,6 +1614,8 @@
       gr.label = v; render(); emitChange(); return true;
     }));
     body.appendChild(fieldColor("Colour", gr.color || "#64748b", v => { gr.color = v; render(); emitChange(); }));
+    if (gr.info && gr.info.length) { const inf = document.createElement("div"); inf.className = "node-info"; inf.innerHTML = gr.info.map(l => `<div>${escapeHtml(l)}</div>`).join(""); body.appendChild(inf); }
+    renderCode(body, gr.code);
     const info = document.createElement("p"); info.className = "muted"; info.style = "font-size:11px;margin-top:6px";
     info.textContent = `${(gr.node_ids || []).length} component(s) wrapped. The box auto-fits as you move them.`;
     body.appendChild(info);
@@ -1668,6 +1672,7 @@
       inf.innerHTML = node.info.map(l => `<div class="${l.startsWith("  ") ? "muted" : ""}">${escapeHtml(l)}</div>`).join("");
       body.appendChild(inf);
     }
+    renderCode(body, node.code);
     if (LAYOUT) return;
     body.appendChild(fieldNumber("Multiplicity (×N)", node.multiplicity || 1, (v, errEl) => {
       if (!Number.isInteger(v) || v < 1) { errEl.textContent = "Must be a positive integer."; return false; } // Req 16.4
@@ -2540,6 +2545,22 @@
   }
 
   // ---- load / readonly ----
+  // The files that create this part, from the deployment kit (Infrastructure view).
+  function renderCode(body, code) {
+    if (!code || !code.length) return;
+    body.appendChild(sectionLabel(code.length > 1 ? "Created by these files" : "Created by this file"));
+    code.forEach(c => {
+      const head = document.createElement("div"); head.className = "code-head";
+      head.innerHTML = `<b>${escapeHtml(c.file)}</b>${c.part ? ` <span class="muted">(${escapeHtml(c.part)})</span>` : ""}`;
+      const open = document.createElement("button"); open.className = "tb"; open.textContent = "Open in Deploy"; open.onclick = () => post({ type: "open_file", file: c.file });
+      const copy = document.createElement("button"); copy.className = "tb"; copy.textContent = "Copy";
+      copy.onclick = () => navigator.clipboard.writeText(c.text).then(() => toast("Copied.", "ok"));
+      head.appendChild(open); head.appendChild(copy);
+      const pre = document.createElement("pre"); pre.className = "code hl";
+      pre.innerHTML = window.RLHighlight ? window.RLHighlight.html(c.text, c.file) : escapeHtml(c.text);
+      body.appendChild(head); body.appendChild(pre);
+    });
+  }
   function setupLayoutMode() {
     document.body.classList.add("layout-mode");
     togglePanel("palette", false); $("show-palette").hidden = true;

@@ -348,10 +348,45 @@
   const KIND_TYPE = { job: "infra_job", indexedjob: "infra_job", rayjob: "infra_rayjob", deployment: "infra_deployment", storage: "infra_s3", external: "infra_hf" };
   const PATTERN = { data: "solid", sync: "dashed", metric: "dotted", security: "dashed", config: "dotted", control: "dashed" };
   function hash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+  // Which part of the deployment kit creates each part: whole files, or one step of setup.sh.
+  function codeFor(id, files) {
+    const F = files || {};
+    const step = (marker, part) => {
+      const t = F["deploy/setup.sh"] || "", i = t.indexOf(`step "${marker}`); if (i < 0) return null;
+      const j = t.indexOf('\nstep "', i + 5);
+      return { file: "deploy/setup.sh", part, text: t.slice(i, j < 0 ? undefined : j).trim() };
+    };
+    const whole = (name, part) => F[name] ? { file: name, part, text: F[name] } : null;
+    const matching = (re, part) => Object.keys(F).filter(f => re.test(f)).sort().map(f => whole(f, part));
+    const map = {
+      s3: [step("S3 bucket", "creates the bucket")],
+      iam: [step("IAM role for the pods", "creates the role and its permissions, links it to the pods")],
+      judge: [step("IAM role for the pods", "the Bedrock permission is in this role's policy")],
+      ecr: [step("Trainer image", "creates the repository and builds the image"), whole("k8s/Dockerfile", "what is in the image"), whole("deploy/buildspec.yml", "how CodeBuild builds it")],
+      karpenter: [whole("deploy/cluster.yaml", "Auto Mode is switched on here"), step("EKS Auto Mode cluster", "creates the cluster")],
+      nvidia: [whole("deploy/cluster.yaml", "built into Auto Mode nodes; nothing to install")],
+      podid: [whole("deploy/cluster.yaml", "built into Auto Mode; nothing to install")],
+      sa: [whole("k8s/00-namespace-access.yaml")], quota: [whole("k8s/00-namespace-access.yaml")],
+      secret: [whole("k8s/01-secrets.yaml", "the shape; not applied as is"), step("Namespace", "creates the Secret only when HF_TOKEN is set")],
+      pvc: [whole("k8s/02-settings.yaml", "run.sh fills in the YOUR_ values")],
+      netpol: [whole("k8s/04-network-policies.yaml")], cm: [whole("k8s/05-training-script.yaml")],
+      sandbox: [whole("k8s/06-code-sandbox.yaml")], tracker: [whole("k8s/07-tracker.yaml")],
+      eval: matching(/^k8s\/90-evaluation/), serve: [whole("k8s/95-serving.yaml")],
+      "g-cloud": [whole("deploy/config.env", "your account, Region and names"), whole("deploy/setup.sh", "creates everything outside Kubernetes")],
+      "g-eks": [whole("deploy/cluster.yaml"), step("EKS Auto Mode cluster", "creates the cluster")],
+      "g-ns": [whole("k8s/00-namespace-access.yaml")],
+    };
+    let out = map[id];
+    if (!out && /^pool-|^g-pool-/.test(id)) out = [whole("k8s/03-node-pools.yaml"), step("GPU NodeClass", "the NodeClass the pool uses")];
+    let mm;
+    if (!out && (mm = /^w(\d+)$/.exec(id))) out = matching(new RegExp(`^k8s\\/${10 + Number(mm[1])}-stage${mm[1]}-2-`));
+    if (!out && (mm = /^vllm(\d+)$/.exec(id))) out = matching(new RegExp(`^k8s\\/${10 + Number(mm[1])}-stage${mm[1]}-1-`));
+    return (out || []).filter(Boolean);
+  }
   function toCanvas(m, layout, theme) {
     const colors = COLORS[theme === "dark" ? "dark" : "light"];
     const nodes = [], edges = [], groups = [];
-    const add = (id, type, label, x, y, info) => { nodes.push({ id, type_id: type, label, x, y, info: info || [] }); return id; };
+    const add = (id, type, label, x, y, info) => { nodes.push({ id, type_id: type, label, x, y, info: info || [], code: codeFor(id, m.files) }); return id; };
     // outside AWS, AWS services
     (m.external || []).forEach((o, i) => add(o.id, TYPE_OF[o.id] || "infra_hf", o.label, 0, 140 + i * 96, [o.sub]));
     (m.aws || []).forEach((o, i) => add(o.id, TYPE_OF[o.id] || "infra_s3", o.label, 280, 140 + i * 96, [o.sub]));
@@ -377,7 +412,11 @@
     groups.push({ id: "g-cloud", label: "AWS Cloud · Region us-west-2", node_ids: [...awsIds, ...addonIds, ...cfgIds, ...allWork], pad: 58, color: "#475569" });
     groups.push({ id: "g-eks", label: "Amazon EKS cluster (Auto Mode)", node_ids: [...addonIds, ...cfgIds, ...allWork], pad: 40, color: "#ea580c" });
     groups.push({ id: "g-ns", label: "Namespace rl-canvas", node_ids: [...cfgIds, ...allWork], pad: 22, color: "#326ce5" });
-    (m.poolList || []).forEach(p => groups.push({ id: "g-" + p.id, label: p.label, node_ids: poolMembers[p.id], pad: 10, color: p.gpu ? "#059669" : "#0284c7" }));
+    (m.poolList || []).forEach(p => groups.push({ id: "g-" + p.id, label: p.label, node_ids: poolMembers[p.id], pad: 10, color: p.gpu ? "#059669" : "#0284c7", info: [p.sub, p.taint] }));
+    const ginfo = { "g-cloud": ["Your AWS account and Region. Everything inside is created by deploy/setup.sh and deleted by deploy/teardown.sh."],
+      "g-eks": ["An EKS Auto Mode cluster: AWS runs the nodes, Karpenter, the NVIDIA device plugin and the Pod Identity agent."],
+      "g-ns": ["The Kubernetes namespace rl-canvas: the pods, their settings and their permissions live here."] };
+    groups.forEach(g => { if (ginfo[g.id]) g.info = ginfo[g.id]; g.code = codeFor(g.id, m.files); });
     // connections
     const have = new Set(nodes.map(n => n.id)), seen = new Set(), legend = [];
     [...(m.infraLinks || []), ...(m.links || [])].forEach(l => {

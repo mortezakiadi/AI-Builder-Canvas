@@ -421,6 +421,11 @@ test("the Infrastructure view is a canvas document whose arranged layout is kept
   assert.ok(doc.nodes.every(n => infraTypes.has(n.type_id)), "every part has an infra type");
   assert.ok(doc.edges.every(e => doc.nodes.some(n => n.id === e.source.node) && doc.nodes.some(n => n.id === e.target.node)));
   assert.deepEqual(doc.groups.map(g => g.id).slice(0, 3), ["g-cloud", "g-eks", "g-ns"]);
+  assert.deepEqual(doc.nodes.find(n => n.id === "w1").code.map(c => c.file), ["k8s/11-stage1-2-train-grpo.yaml"]);
+  assert.match(doc.nodes.find(n => n.id === "s3").code[0].text, /^step "S3 bucket"[\s\S]*create-bucket/);
+  assert.ok(!/step "Trainer image/.test(doc.nodes.find(n => n.id === "s3").code[0].text), "only the bucket step");
+  assert.deepEqual(doc.groups.find(g => g.id === "g-pool-g6e").code.map(c => c.file), ["k8s/03-node-pools.yaml", "deploy/setup.sh"]);
+  assert.ok(doc.nodes.every(n => n.code.length || ["hub"].includes(n.id) || n.id.startsWith("pool-") === false), "parts show the file that makes them");
   const w1 = doc.nodes.find(n => n.id === "w1"); w1.x += 300; w1.color = "#d946ef";
   doc.edges[0].style.color = "#000000"; doc.groups[1].label = "My cluster";
   const again = D.toCanvas(m, D.layoutOf(doc));
