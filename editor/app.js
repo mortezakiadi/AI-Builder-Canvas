@@ -2330,11 +2330,12 @@
       row.innerHTML = `<span class="sev-dot ${sev}"></span>`
         + `<div class="sp-text"><div class="sp-name">${sev === "error" ? "Error" : "Warning"}${nm ? ": " + escapeHtml(nm) : ""}</div>`
         + `<div class="sp-reason">${escapeHtml(iss.message || "")}</div></div>`
-        + (iss.node_id ? `<button class="sp-add" title="Show on canvas">⤢</button>` : "");
+        + (iss.node_id ? `<button class="sp-add sp-glow" title="Light it up with the parts it connects to">✨</button><button class="sp-add" title="Show on canvas">⤢</button>` : "");
       if (iss.node_id) {
         const go = () => focusNode(iss.node_id);
         row.querySelector(".sp-text").onclick = go;
-        const b = row.querySelector(".sp-add"); if (b) b.onclick = (e) => { e.stopPropagation(); go(); };
+        const b = row.querySelector(".sp-add:not(.sp-glow)"); if (b) b.onclick = (e) => { e.stopPropagation(); go(); };
+        const gl = row.querySelector(".sp-glow"); if (gl) gl.onclick = (e) => { e.stopPropagation(); showHighlight({ label: nm, chains: [[iss.node_id]], neighbors: true }); };
       }
       p.appendChild(row);
     });
@@ -2598,6 +2599,13 @@
       if (ref) { slots.add(id + "." + ref); if (n.container && n.container.rl) n.container.expanded = true; }
       if (i) { const prev = String(ch[i - 1]); pairs.push([prev.split(".")[0], id]); links.push([prev, String(k)]); }
     }));
+    // by part type (Ask answers, lessons), with their direct neighbours, or along every line between them
+    (p.types || []).forEach(t => design.nodes.filter(n => n.type_id === t).forEach(n => nodes.add(n.id)));
+    if (p.neighbors) [...nodes].forEach(id => design.edges.forEach(e => {
+      if (e.source.node === id) { nodes.add(e.target.node); pairs.push([id, e.target.node]); }
+      if (e.target.node === id) { nodes.add(e.source.node); pairs.push([e.source.node, id]); }
+    }));
+    if (p.connect) design.edges.forEach(e => { if (nodes.has(e.source.node) && nodes.has(e.target.node)) pairs.push([e.source.node, e.target.node]); });
     if (!nodes.size) { toast("Those parts are not on the canvas any more.", "warn"); return; }
     highlight = { label: p.label || "", nodes, slots, pairs: pairs.filter(([a, b]) => a !== b), links };
     render(); updateHighlightLabel();

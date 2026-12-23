@@ -214,6 +214,8 @@
   }
 
   // ------------------------------------------------------------ lessons
+  // Light up parts on the Pipeline canvas from anywhere: chat links, Ask answers, lessons.
+  function highlightOnCanvas(sh) { closeModal(); if (infraOn) setView("pipeline"); send("highlight", sh); }
   function showLesson(typeId) {
     const ct = cat.components[typeId]; if (!ct) return;
     const t = ct.teach || {}, L = lessons[typeId] || { parts: {}, order: [] };
@@ -259,7 +261,7 @@
           ${b.relation ? `<span class="dim"> · ${esc(b.relation)}</span>` : ""}<div class="dim">${esc(b.why)}${b.active_when ? ` Loaded only when ${esc(b.active_when.param)} ${esc(b.active_when.op)} ${esc(b.active_when.value)}.` : ""}</div>
           ${b.allowed.length > 1 ? `<div class="dim">Can be swapped for: ${b.allowed.filter(a => a !== b.type_id).map(a => esc(nameOf(a))).join(", ")}.</div>` : ""}</div></div>`).join("")}</div>` : ""}
       ${(L.inside_of || []).length ? `${sec(++n, "Also lives inside other parts", "#22d3ee")}<p>It is one of the parts inside: ${L.inside_of.map(id => `<b>${esc(nameOf(id))}</b>`).join(", ")}. Open that part's box (▸) on the canvas to see or swap it.</p>` : ""}
-      ${sec(++n, "Where it sits in a pipeline", "#f472b6")}${flow}${whereText}
+      ${sec(++n, "Where it sits in a pipeline", "#f472b6")}${graph.nodes.some(x => x.type_id === typeId) ? `<p><a href="#" class="ch-show" id="ls-glow">✨ Show it on my canvas, with what it connects to</a></p>` : ""}${flow}${whereText}
       ${t.when ? `<p><b>Use it when:</b> ${esc(t.when)}</p>` : ""}
       ${(L.paths || []).length ? `<p><b>Used in guided paths:</b> ${L.paths.map(esc).join(", ")}. Type one of these in “Goal” and press Guide me.</p>` : ""}
       ${usedIn.length ? `<p><b>Used in scenarios:</b> ${usedIn.map(s => `<a href="#" data-sc="${s.id}">${esc(s.title)}</a>`).join(", ")}</p>` : ""}
@@ -269,6 +271,7 @@
       ${(t.papers || []).length ? `<p class="dim"><b>Read:</b> ${t.papers.map(esc).join("; ")}</p>` : ""}
       </div>`;
     modal(ct.display_name, html, true);
+    { const g = $("ls-glow"); if (g) g.onclick = (e) => { e.preventDefault(); highlightOnCanvas({ label: ct.display_name, types: [typeId], neighbors: true }); }; }
     const body = $("modal-body");
     const focus = (pid) => {
       const p = parts[pid]; if (!p) return;
@@ -842,7 +845,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=36";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=38";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>
@@ -850,9 +853,13 @@
         ${reviewHtml(m)}
         <div class="sc-actions"><button class="primary" id="iv-deploy">Deploy: scripts and download</button></div>
         <h4 style="margin:14px 0 4px">Numbered connections</h4>
-        <div class="iv-legend">${infraDoc.legend.map(x => `<div><span class="id-k" style="border-color:${x.color};border-top-style:${x.pattern === "solid" ? "solid" : x.pattern}"></span><b>${x.n}</b> ${esc(x.fromName)} → ${esc(x.toName)}: ${esc(x.label)}</div>`).join("")}</div>`;
+        <div class="iv-legend">${infraDoc.legend.map(x => `<div class="iv-row" data-from="${esc(x.from)}" data-to="${esc(x.to)}" data-label="${esc(x.label)}" title="Click to light up this connection"><span class="id-k" style="border-color:${x.color};border-top-style:${x.pattern === "solid" ? "solid" : x.pattern}"></span><b>${x.n}</b> ${esc(x.fromName)} → ${esc(x.toName)}: ${esc(x.label)}</div>`).join("")}</div>`;
     wireReview($("iv-side"), m);
     $("iv-deploy").onclick = () => openDeploy();
+    $("iv-side").querySelectorAll(".iv-row").forEach(r => r.onclick = () => {
+      $("iv-side").querySelectorAll(".iv-row.on").forEach(x => x.classList.remove("on")); r.classList.add("on");
+      infraSend("highlight", { label: r.dataset.label, chains: [[r.dataset.from, r.dataset.to]] });
+    });
   }
 
   // Minimal zip writer (stored, no compression) so "Download all" needs no library.
@@ -908,6 +915,7 @@
       ${formula ? `${sec(++n, "The formula", "#FF9900")}<div class="ls-formula">${formula}</div><div class="piece-chips">${chips}</div><div class="piece-box" id="piece-box"></div>` : ""}
       ${c.example ? `${sec(++n, "Worked example", "#34d399")}<p>${RLLesson.renderWords(c.example, parts)}</p>` : ""}
       ${sec(++n, "Icons to drop for this", "#a78bfa")}<div class="ask-icons">${c.icons.map(i => iconRow(i.type_id, i.why)).join("")}</div>
+      ${c.icons.some(i => graph.nodes.some(x => x.type_id === i.type_id)) ? `<p><a href="#" class="ch-show" id="ask-glow">✨ Show it on my canvas</a> <span class="dim">lights up the parts of “${esc(c.title)}” that your canvas already has</span></p>` : ""}
       ${sec(++n, "Learn it on the canvas", "#f472b6")}<ol>${(c.try || []).map(t => `<li>${esc(t)}</li>`).join("")}</ol>
       ${canBuild ? `<div class="sc-actions"><button class="primary" id="ask-guide">Build it with me, step by step</button><button id="ask-demo">▶ Watch it build itself</button><button id="ask-drop">Drop it all at once</button></div>` : ""}
       ${(c.related || []).length ? `<p><b>Next to learn:</b> ${c.related.map(r => { const x = concepts.find(k => k.id === r); return x ? `<a href="#" data-q="${esc(x.title)}">${esc(x.title)}</a>` : ""; }).join(" · ")}</p>` : ""}
@@ -923,6 +931,7 @@
       startOn(() => send("guide", c.path));
     };
     if (canBuild) { $("ask-guide").onclick = () => run("guide"); $("ask-demo").onclick = () => run("demo"); $("ask-drop").onclick = () => run("drop"); }
+    { const g = $("ask-glow"); if (g) g.onclick = (e) => { e.preventDefault(); highlightOnCanvas({ label: c.title, types: c.icons.map(i => i.type_id), connect: true }); }; }
   }
   function wireAnswer(c) {
     const body = $("modal-body");
