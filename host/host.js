@@ -324,9 +324,10 @@
       modal("Export recipe", `${errs.length ? `<p class="warnline">Validate still reports ${errs.length} error${errs.length > 1 ? "s" : ""}. The export below is incomplete until they are fixed.</p>` : ""}
         ${recipe.stages.length ? "" : '<p class="warnline">No trainer on the canvas, so the script has no training stage.</p>'}
         <div class="tabs">${Object.keys(files).map(f => `<button class="${f === tab ? "on" : ""}" data-tab="${f}">${f}</button>`).join("")}</div>
-        <pre class="code">${esc(files[tab])}</pre>
+        <pre class="code hl">${RLHighlight.html(files[tab], tab)}</pre>
         <div class="sc-actions"><button class="primary" id="dl">Download ${tab}</button><button id="cp">Copy</button></div>
         <p class="dim">The script follows the TRL documentation (v1.20.0). Review dataset column names and any TODO before running.</p>`, true);
+      if (tab === "diagram") RLInfraDiagram.mount($("inf-diagram"), m);
       $("modal-body").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
       $("dl").onclick = () => download(tab, files[tab], tab.endsWith(".py") ? "text/x-python" : "application/json");
       $("cp").onclick = () => navigator.clipboard.writeText(files[tab]).then(() => banner("Copied.", 1500));
@@ -583,8 +584,9 @@
           <span class="adv-badge">${{ change: "Recommended", consider: "Consider", ok: "Fine as is" }[a.level]}</span><div class="adv-t"><b>${esc(a.title)}</b><div>${esc(a.why)}</div></div>
           ${a.action ? `<button class="primary" data-adv="${i}">${esc(a.label)}</button>` : ""}</div>`).join("")}</div>` : ""}
         <div class="tabs wrap">${tabs.map(t => `<button class="${t === tab ? "on" : ""}" data-tab="${esc(t)}">${t === "diagram" ? "Diagram" : esc(t.replace(/^k8s\//, ""))}</button>`).join("")}</div>
-        ${tab === "diagram" ? RLInfraDiagram.render(m) : `<pre class="code">${esc(m.files[tab])}</pre>`}
+        ${tab === "diagram" ? `<div id="inf-diagram"></div>` : `<pre class="code hl">${RLHighlight.html(m.files[tab], tab)}</pre>`}
         <div class="sc-actions"><button class="primary" id="inf-zip">Download all (zip)</button>${tab !== "diagram" ? `<button id="inf-one">Download ${esc(tab.replace(/^k8s\//, ""))}</button><button id="inf-copy">Copy</button>` : ""}</div>`, true);
+      if (tab === "diagram") RLInfraDiagram.mount($("inf-diagram"), m);
       $("modal-body").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
       $("modal-body").querySelectorAll("[data-adv]").forEach(b => b.onclick = () => { const x = m.advice[Number(b.dataset.adv)]; if (x && x.action) { b.disabled = true; b.textContent = "Applying…"; send("set_slot", x.action); } });
       $("inf-zip").onclick = () => {

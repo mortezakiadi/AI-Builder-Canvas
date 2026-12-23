@@ -13,7 +13,41 @@
   const ICON = "vendor/icons/";
   const KIND_ICON = { job: "k8s/job.svg", indexedjob: "k8s/job.svg", rayjob: "k8s/job.svg", deployment: "k8s/deploy.svg" };
   const KIND_NAME = { job: "Job", indexedjob: "Indexed Job", rayjob: "RayJob", deployment: "Deployment" };
-  const LINK_STYLE = { data: ["#94a3b8", ""], sync: ["#22d3ee", "6 4"], metric: ["#4ade80", "2 3"], security: ["#f87171", "5 3"], config: ["#c084fc", "3 3"], control: ["#fbbf24", "6 3"] };
+  // One colour and dash per kind of connection. The colours are the defaults; the
+  // diagram toolbar lets the reader change them, and they are kept in this browser.
+  const KINDS = { data: "data and files", sync: "weight sync", metric: "metrics", security: "identity and secrets", config: "configuration", control: "node scaling" };
+  const DASH = { data: "", sync: "7 4", metric: "2 3", security: "6 3", config: "3 3", control: "8 3 2 3" };
+  const COLORS = {
+    light: { data: "#2563eb", sync: "#0891b2", metric: "#16a34a", security: "#dc2626", config: "#9333ea", control: "#d97706" },
+    dark: { data: "#93c5fd", sync: "#22d3ee", metric: "#4ade80", security: "#f87171", config: "#c084fc", control: "#fbbf24" },
+  };
+  // Everything the diagram looks like is inside the SVG, so an exported file looks the same.
+  const THEME = {
+    light: { bg: "#ffffff", h: "#334155", frame: "#0f172a", cloud: "#475569", region: "#2563eb", eks: "#ea580c", ns: "#326ce5", gpu: "#059669", cpu: "#0284c7",
+      card: "#f8fafc", cardStroke: "#cbd5e1", work: "#ffffff", t: "#0f172a", s: "#475569", i: "#1e293b", m: "#64748b", tag: "#fef3c7", tagStroke: "#d97706", tagt: "#78350f",
+      note: "#0369a1", head: "#0f172a", num: "#0f172a", badge: "#ffffff", mono: "#ffffff", eksFill: "rgba(234,88,12,.04)", nsFill: "rgba(50,108,229,.05)", gpuFill: "rgba(5,150,105,.05)", cpuFill: "rgba(2,132,199,.05)" },
+    dark: { bg: "#0b1220", h: "#cbd5e1", frame: "#e2e8f0", cloud: "#cbd5e1", region: "#60a5fa", eks: "#FF9900", ns: "#326ce5", gpu: "#34d399", cpu: "#38bdf8",
+      card: "#1e293b", cardStroke: "#475569", work: "#1e293b", t: "#f1f5f9", s: "#cbd5e1", i: "#e2e8f0", m: "#cbd5e1", tag: "rgba(251,191,36,.16)", tagStroke: "#b45309", tagt: "#fde68a",
+      note: "#7dd3fc", head: "#f8fafc", num: "#f1f5f9", badge: "#0b1220", mono: "#ffffff", eksFill: "rgba(255,153,0,.05)", nsFill: "rgba(50,108,229,.08)", gpuFill: "rgba(52,211,153,.07)", cpuFill: "rgba(56,189,248,.07)" },
+  };
+  function styleBlock(T) {
+    return `<style>
+      text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .id-h { fill: ${T.h}; font-size: 11px; font-weight: 700; } .id-frame { fill: ${T.frame}; font-size: 12px; font-weight: 700; }
+      .id-cloud { fill: none; stroke: ${T.cloud}; stroke-width: 1.2; } .id-region { fill: none; stroke: ${T.region}; stroke-dasharray: 6 4; }
+      .id-eks { fill: ${T.eksFill}; stroke: ${T.eks}; stroke-width: 1.5; } .id-ns { fill: ${T.nsFill}; stroke: ${T.ns}; stroke-dasharray: 6 4; }
+      .id-pool { stroke-dasharray: 5 4; } .id-pool.gpu { fill: ${T.gpuFill}; stroke: ${T.gpu}; } .id-pool.cpu { fill: ${T.cpuFill}; stroke: ${T.cpu}; }
+      .id-card { fill: ${T.card}; stroke: ${T.cardStroke}; } .id-work { fill: ${T.work}; stroke: ${T.gpu}; stroke-width: 1.4; }
+      .id-work.deployment { stroke: ${T.cpu}; } .id-work.rayjob { stroke: #db2777; }
+      .id-iconbg { fill: #ffffff; }
+      .id-t { fill: ${T.t}; font-size: 11.5px; font-weight: 700; } .id-s { fill: ${T.s}; font-size: 9.5px; } .id-i { fill: ${T.i}; font-size: 10px; }
+      .id-m { fill: ${T.m}; font-size: 9.5px; font-style: italic; } .id-tag { fill: ${T.tag}; stroke: ${T.tagStroke}; } .id-tagt { fill: ${T.tagt}; font-size: 9px; }
+      .id-mono { fill: ${T.mono}; font-size: 10px; font-weight: 800; } .id-num { fill: ${T.num}; font-size: 9px; font-weight: 700; }
+      .id-note { fill: ${T.note}; font-size: 9.5px; } .id-head { fill: ${T.head}; font-size: 10px; font-weight: 700; }
+      .id-link path { stroke-width: 1.7; } .id-link.hl path { stroke-width: 3.2; } .id-link.dim { opacity: .12; } .id-link.off { display: none; }
+      .id-link { cursor: pointer; }
+    </style>`;
+  }
 
   function wrap(text, n) {
     const words = String(text).split(/\s+/), out = []; let cur = "";
@@ -21,11 +55,15 @@
     if (cur) out.push(cur); return out;
   }
 
-  function render(m) {
+  function render(m, opts) {
+    opts = opts || {};
+    const theme = opts.theme === "dark" ? "dark" : "light", T = THEME[theme];
+    const LINK_STYLE = Object.fromEntries(Object.keys(KINDS).map(k => [k, [(opts.colors || {})[k] || COLORS[theme][k], DASH[k]]]));
+    const hidden = new Set(opts.hidden || []);
     let svg = "", under = "";
     const box = {};               // id -> {x,y,w,h}
     const t = (x, y, s, cls, anchor) => `<text x="${x}" y="${y}" class="${cls}"${anchor ? ` text-anchor="${anchor}"` : ""}>${esc(s)}</text>`;
-    const iconImg = (x, y, sz, file) => `<image x="${x}" y="${y}" width="${sz}" height="${sz}" href="${ICON + file}"/>`;
+    const iconImg = (x, y, sz, file) => `<rect x="${x - 1}" y="${y - 1}" width="${sz + 2}" height="${sz + 2}" rx="4" class="id-iconbg"/><image x="${x}" y="${y}" width="${sz}" height="${sz}" href="${(opts.iconData || {})[file] || ICON + file}"/>`;
     const mono = (x, y, sz, txt, col) => `<rect x="${x}" y="${y}" width="${sz}" height="${sz}" rx="6" fill="${col}"/><text x="${x + sz / 2}" y="${y + sz / 2 + 4}" class="id-mono" text-anchor="middle">${esc(txt)}</text>`;
     // small card: icon + two text lines
     const card = (o, x, y, w, col) => {
@@ -137,27 +175,97 @@
       if (a.x + a.w < b.x - 4 || b.x + b.w < a.x - 4) {        // side by side: leave right/left side
         const L = ca.x < cb.x, x1 = L ? a.x + a.w : a.x, x2 = L ? b.x : b.x + b.w;
         const y1 = Math.min(a.y + a.h - 6, Math.max(a.y + 6, cb.y)), y2 = Math.min(b.y + b.h - 6, Math.max(b.y + 6, ca.y));
-        const mx = (x1 + x2) / 2 + ((k % 5) - 2) * 5;
+        const mx = (x1 + x2) / 2 + ((k % 9) - 4) * 6;
         d = `M${x1},${y1} H${mx} V${y2} H${x2}`; mid = { x: mx, y: (y1 + y2) / 2 };
       } else {                                                  // one above the other: leave bottom/top
         const D = ca.y < cb.y, y1 = D ? a.y + a.h : a.y, y2 = D ? b.y : b.y + b.h;
         const x1 = Math.min(a.x + a.w - 10, Math.max(a.x + 10, cb.x)), x2 = Math.min(b.x + b.w - 10, Math.max(b.x + 10, ca.x));
-        const my = (y1 + y2) / 2 + ((k % 5) - 2) * 4;
+        const my = (y1 + y2) / 2 + ((k % 9) - 4) * 5;
         d = `M${x1},${y1} V${my} H${x2} V${y2}`; mid = { x: (x1 + x2) / 2, y: my };
       }
-      lines += `<path d="${d}" fill="none" stroke="${col}" stroke-width="1.5" ${dash ? `stroke-dasharray="${dash}"` : ""} marker-end="url(#ida)"><title>${esc(l.label)}</title></path>`
-        + `<circle cx="${mid.x}" cy="${mid.y}" r="8" fill="#0b1220" stroke="${col}"/><text x="${mid.x}" y="${mid.y + 3.5}" class="id-num" text-anchor="middle">${k}</text>`;
+      const kind = LINK_STYLE[l.kind] ? l.kind : "data";
+      lines += `<g class="id-link${hidden.has(kind) ? " off" : ""}" data-n="${k}" data-kind="${kind}"><title>${k}. ${esc(l.label)}</title><path d="${d}" fill="none" stroke="${col}" ${dash ? `stroke-dasharray="${dash}"` : ""} marker-end="url(#ida-${kind})"/>`
+        + `<circle cx="${mid.x}" cy="${mid.y}" r="8" fill="${T.badge}" stroke="${col}" stroke-width="1.5"/><text x="${mid.x}" y="${mid.y + 3.5}" class="id-num" text-anchor="middle">${k}</text></g>`;
       const nm = (id) => { const all2 = [...m.aws, ...m.external, ...m.addons, ...m.config, ...m.nodes, ...m.poolList]; const o = all2.find(x => x.id === id); return id === "pools" ? "the node pools" : id === "workloads" ? "the training and serving pods" : (o ? o.label : id); };
-      legend.push(`<div><span class="id-k" style="border-color:${col};border-top-style:${dash ? "dashed" : "solid"}"></span><b>${k}</b> ${esc(nm(l.from))} → ${esc(nm(l.to))}: ${esc(l.label)}</div>`);
+      legend.push(`<div class="id-row" data-n="${k}" data-kind="${kind}"><span class="id-k" style="border-color:${col};border-top-style:${dash ? "dashed" : "solid"}"></span><b>${k}</b> ${esc(nm(l.from))} → ${esc(nm(l.to))}: ${esc(l.label)}</div>`);
     });
-    const keyHtml = Object.entries({ data: "data and files", sync: "weight sync", metric: "metrics", security: "identity and secrets", config: "configuration", control: "node scaling" })
-      .map(([k2, v]) => `<span class="id-key"><span class="id-k" style="border-color:${LINK_STYLE[k2][0]};border-top-style:${LINK_STYLE[k2][1] ? "dashed" : "solid"}"></span>${v}</span>`).join("");
-    return `<div class="id-wrap"><svg class="id-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
-      <defs><marker id="ida" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker></defs>
-      ${under}${lines}${svg}</svg></div>
+    const keyHtml = Object.entries(KINDS).map(([k2, v]) => `<label class="id-key${hidden.has(k2) ? " off" : ""}" title="Click the name to show or hide these lines; click the colour to change it">`
+      + `<input type="color" data-color="${k2}" value="${LINK_STYLE[k2][0]}"><span class="id-k" style="border-color:${LINK_STYLE[k2][0]};border-top-style:${LINK_STYLE[k2][1] ? "dashed" : "solid"}"></span><span data-toggle="${k2}">${v}</span></label>`).join("");
+    const markers = Object.keys(KINDS).map(k2 => `<marker id="ida-${k2}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${LINK_STYLE[k2][0]}"/></marker>`).join("");
+    const svgText = `<svg class="id-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">${styleBlock(T)}
+      <defs>${markers}</defs><rect x="0" y="0" width="${W}" height="${H}" fill="${T.bg}"/>
+      ${under}${lines}${svg}</svg>`;
+    if (opts.svgOnly) return svgText;
+    return `<div class="id-bar">
+        <button data-zoom="in" title="Zoom in">＋</button><button data-zoom="out" title="Zoom out">－</button><button data-zoom="fit" title="Fit the whole diagram">Fit</button><button data-zoom="100" title="Actual size">100%</button>
+        <span class="id-sep"></span><button data-theme="${theme === "light" ? "dark" : "light"}">${theme === "light" ? "Dark background" : "Light background"}</button>
+        <button data-colors="reset" title="Back to the default colours">Default colours</button>
+        <span class="id-sep"></span><button data-export="svg">Export SVG</button><button data-export="png">Export PNG</button>
+        <span class="id-hint">Scroll to zoom, drag to move. Click a line, its number or a row below to highlight it.</span></div>
+      <div class="id-wrap ${theme}" style="background:${T.bg}">${svgText}</div>
       <div class="id-keys">${keyHtml}</div>
       <div class="id-legend"><b>Numbered connections</b>${legend.join("")}</div>
       <p class="dim" style="font-size:11px">Icons: AWS Architecture Icons; Kubernetes icon set (Apache-2.0 / CC-BY-4.0).</p>`;
   }
-  return { render };
+  // ---------------------------------------------------------------- interaction
+  // Zoom and pan change the SVG viewBox (so text stays sharp); highlight dims every other line.
+  const PREF = "rlc-infra-diagram";
+  function prefs() { try { return JSON.parse(localStorage.getItem(PREF) || "{}"); } catch (e) { return {}; } }
+  function savePrefs(p) { try { localStorage.setItem(PREF, JSON.stringify(p)); } catch (e) { /* private mode */ } }
+  function mount(el, m) {
+    let p = prefs(), vb = null, picked = null;
+    const draw = () => {
+      el.innerHTML = render(m, { theme: p.theme, colors: (p.colors || {})[p.theme || "light"], hidden: p.hidden });
+      const svg = el.querySelector(".id-svg"), wrap = el.querySelector(".id-wrap");
+      const W = svg.viewBox.baseVal.width, H = svg.viewBox.baseVal.height;
+      svg.removeAttribute("width"); svg.removeAttribute("height");
+      svg.style.width = "100%"; svg.style.height = "100%";
+      const fit = () => { vb = { x: 0, y: 0, w: W, h: H }; apply(); };
+      const apply = () => svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+      const zoom = (f, cx, cy) => { const r = wrap.getBoundingClientRect(); const px = cx == null ? .5 : (cx - r.left) / r.width, py = cy == null ? .5 : (cy - r.top) / r.height;
+        const nw = Math.min(W * 4, Math.max(W / 12, vb.w / f)), nh = nw * vb.h / vb.w; vb = { x: vb.x + (vb.w - nw) * px, y: vb.y + (vb.h - nh) * py, w: nw, h: nh }; apply(); };
+      if (vb) apply(); else fit();
+      wrap.addEventListener("wheel", (e) => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); }, { passive: false });
+      let drag = null;
+      wrap.addEventListener("mousedown", (e) => { if (e.target.closest(".id-link")) return; drag = { x: e.clientX, y: e.clientY, vb: { ...vb } }; wrap.classList.add("grab"); });
+      window.addEventListener("mouseup", () => { drag = null; wrap.classList.remove("grab"); }, { once: false });
+      wrap.addEventListener("mousemove", (e) => { if (!drag) return; const r = wrap.getBoundingClientRect(); vb.x = drag.vb.x - (e.clientX - drag.x) * vb.w / r.width; vb.y = drag.vb.y - (e.clientY - drag.y) * vb.h / r.height; apply(); });
+      el.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => { const z = b.dataset.zoom; if (z === "in") zoom(1.3); else if (z === "out") zoom(1 / 1.3); else if (z === "fit") fit();
+        else { const r = wrap.getBoundingClientRect(); vb = { x: 0, y: 0, w: r.width, h: r.height }; apply(); } });
+      const highlight = (n) => { picked = picked === n ? null : n;
+        el.querySelectorAll(".id-link").forEach(g => { g.classList.toggle("hl", g.dataset.n === picked); g.classList.toggle("dim", !!picked && g.dataset.n !== picked); });
+        el.querySelectorAll(".id-row").forEach(r => r.classList.toggle("on", r.dataset.n === picked)); };
+      el.querySelectorAll(".id-link").forEach(g => g.onclick = (e) => { e.stopPropagation(); highlight(g.dataset.n); });
+      el.querySelectorAll(".id-row").forEach(r => r.onclick = () => highlight(r.dataset.n));
+      if (picked) { const n = picked; picked = null; highlight(n); }
+      el.querySelectorAll("[data-toggle]").forEach(s => s.onclick = (e) => { e.preventDefault(); const k = s.dataset.toggle; const h = new Set(p.hidden || []); h.has(k) ? h.delete(k) : h.add(k); p.hidden = [...h]; savePrefs(p); draw(); });
+      el.querySelectorAll("[data-color]").forEach(inp => inp.onchange = () => { const th = p.theme || "light"; p.colors = p.colors || {}; p.colors[th] = { ...(p.colors[th] || {}), [inp.dataset.color]: inp.value }; savePrefs(p); draw(); });
+      el.querySelector("[data-colors]").onclick = () => { if (p.colors) delete p.colors[p.theme || "light"]; savePrefs(p); draw(); };
+      el.querySelector("[data-theme]").onclick = (e) => { p.theme = e.target.dataset.theme; savePrefs(p); draw(); };
+      el.querySelectorAll("[data-export]").forEach(b => b.onclick = () => exportAs(b.dataset.export, m, p, b));
+    };
+    draw();
+  }
+  // Export: icons are embedded as data URLs so the file shows them anywhere.
+  async function exportAs(kind, m, p, btn) {
+    const old = btn.textContent; btn.textContent = "Preparing…"; btn.disabled = true;
+    try {
+      const files = new Set(); const probe = render(m, { theme: p.theme, svgOnly: true });
+      probe.replace(/href="vendor\/icons\/([^"]+)"/g, (_, f) => { files.add(f); return _; });
+      const iconData = {};
+      await Promise.all([...files].map(async f => { const r = await fetch(ICON + f); const b = await r.blob();
+        iconData[f] = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(b); }); }));
+      const svgText = render(m, { theme: p.theme, colors: (p.colors || {})[p.theme || "light"], hidden: p.hidden, iconData, svgOnly: true });
+      const name = "rl-canvas-infrastructure";
+      if (kind === "svg") return save(new Blob([svgText], { type: "image/svg+xml" }), name + ".svg");
+      const img = new Image(); const url = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml" }));
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+      const scale = 2, c = document.createElement("canvas"); c.width = img.width * scale; c.height = img.height * scale;
+      const ctx = c.getContext("2d"); ctx.scale(scale, scale); ctx.drawImage(img, 0, 0); URL.revokeObjectURL(url);
+      await new Promise(res => c.toBlob(b => { save(b, name + ".png"); res(); }, "image/png"));
+    } catch (e) { alert("Could not export the diagram: " + e.message); }
+    finally { btn.textContent = old; btn.disabled = false; }
+  }
+  function save(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1500); }
+  return { render, mount };
 });
