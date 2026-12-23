@@ -350,3 +350,4 @@ pre.code.hl { background: #1e1e1e; color: #d4d4d4; border-radius: 8px; padding: 
 .hl-ln { display: inline-block; width: 2.8em; padding-right: .8em; text-align: right; color: #6e7681; user-select: none; }
 .hl-key { color: #9cdcfe; } .hl-s { color: #ce9178; } .hl-n { color: #b5cea8; } .hl-c { color: #6a9955; font-style: italic; }
 .hl-k { color: #c586c0; } .hl-f { color: #dcdcaa; } .hl-v { color: #4fc1ff; } .hl-o { color: #9cdcfe; } .hl-p { color: #808080; }
+.code-explain { font-size: 12.5px; line-height: 1.55; margin: 2px 0 8px; }

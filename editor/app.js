@@ -2557,9 +2557,11 @@
       const copy = document.createElement("button"); copy.className = "tb"; copy.textContent = "Copy";
       copy.onclick = () => navigator.clipboard.writeText(c.text).then(() => toast("Copied.", "ok"));
       head.appendChild(open); head.appendChild(copy);
+      if (c.explain) { const ex = document.createElement("p"); ex.className = "code-explain"; ex.textContent = c.explain; body.appendChild(head); body.appendChild(ex); }
       const pre = document.createElement("pre"); pre.className = "code hl";
       pre.innerHTML = window.RLHighlight ? window.RLHighlight.html(c.text, c.file) : escapeHtml(c.text);
-      body.appendChild(head); body.appendChild(pre);
+      if (!c.explain) body.appendChild(head);
+      body.appendChild(pre);
     });
   }
   function setupLayoutMode() {

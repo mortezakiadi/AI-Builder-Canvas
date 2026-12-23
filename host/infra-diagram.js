@@ -351,40 +351,72 @@
   // Which part of the deployment kit creates each part: whole files, or one step of setup.sh.
   function codeFor(id, files) {
     const F = files || {};
-    const step = (marker, part) => {
+    // Each piece of code comes with a plain-English explanation of what it does when it runs.
+    const step = (marker, part, explain) => {
       const t = F["deploy/setup.sh"] || "", i = t.indexOf(`step "${marker}`); if (i < 0) return null;
       const j = t.indexOf('\nstep "', i + 5);
-      return { file: "deploy/setup.sh", part, text: t.slice(i, j < 0 ? undefined : j).trim() };
+      return { file: "deploy/setup.sh", part, explain, text: t.slice(i, j < 0 ? undefined : j).trim() };
     };
-    const whole = (name, part) => F[name] ? { file: name, part, text: F[name] } : null;
-    // only the lines of a file that match, e.g. the Bedrock permission inside the IAM step
-    const lines = (name, re, part) => { const t = F[name] || ""; const ls = t.split("\n").filter(l => re.test(l)); return ls.length ? { file: name, part, text: ls.join("\n") } : null; };
-    const matching = (re, part) => Object.keys(F).filter(f => re.test(f)).sort().map(f => whole(f, part));
+    const whole = (name, part, explain) => F[name] ? { file: name, part, explain, text: F[name] } : null;
+    // only the lines of a file that match, e.g. the Bedrock permission inside the IAM role step
+    const lines = (name, re, part, explain) => { const t = F[name] || ""; const ls = t.split("\n").filter(l => re.test(l)); return ls.length ? { file: name, part, explain, text: ls.join("\n") } : null; };
+    const matching = (re, part, explain) => Object.keys(F).filter(f => re.test(f)).sort().map(f => whole(f, part, explain));
+    const NS_FILE = "This file is applied by run.sh. It creates the namespace rl-canvas, a separate area of the cluster for this pipeline. It creates the ServiceAccount rl-trainer, the identity every pod runs as; setup.sh links that identity to the IAM role, so the pods get exactly the AWS permissions of that role and no others. It also sets a ResourceQuota: a ceiling on how many GPUs pods in this namespace may ask for, so a mistake cannot start dozens of GPU machines.";
+    const CLUSTER_FILE = "This is the cluster description eksctl reads. It names the cluster, its Region and Kubernetes version, and switches on EKS Auto Mode. In Auto Mode AWS runs the parts every cluster needs for you: it adds and removes machines as pods need them (Karpenter), installs the NVIDIA GPU driver and device plugin, and runs the agent that hands IAM roles to pods. The two built-in node pools carry the small system pods; GPU machines only appear when a GPU job asks for one.";
+    const JOB_FILE = "This Kubernetes Job runs one training stage on one GPU machine, then stops. When run.sh applies it, Auto Mode starts a GPU machine of the right type if none is free. The pod then: downloads your Project Code bundle from S3 and unpacks it; downloads the model of an earlier stage if this stage starts from one; runs the exported training script for this stage only; copies the trained model to s3://<bucket>/runs/<stage>/model and the log, metrics and reward log to runs/<stage>/out, even when training failed. run.sh waits for it to finish before starting the next stage. The GPU machine is removed 5 minutes after the pod ends.";
     const map = {
-      s3: [step("S3 bucket", "creates the bucket")],
-      iam: [step("IAM role for the pods", "creates the role and its permissions, links it to the pods")],
-      judge: [lines("deploy/setup.sh", /BEDROCK/, "the permission the pods get to call Bedrock (part of the IAM role step)"),
-        lines("k8s/02-settings.yaml", /JUDGE|BEDROCK/i, "which judge models your code calls, as settings every job reads")],
+      s3: [step("S3 bucket", "creates the bucket",
+        "Checks whether the bucket already exists. If not, it creates it in your Region, blocks all public access, and tags it so you can find it. S3 encrypts it by default. Every job reads your code and data from this bucket and writes its results back to it.")],
+      iam: [step("IAM role for the pods", "creates the role and links it to the pods",
+        "Creates an IAM role that only the EKS Pod Identity service can take on. It gives that role permission to list the bucket and read and write files in it, and, when a part calls Bedrock, permission to call Bedrock models. Then it links the role to the rl-trainer ServiceAccount in the rl-canvas namespace, so every training pod gets these permissions automatically and no access keys are ever stored.")],
+      judge: [lines("deploy/setup.sh", /BEDROCK/, "the Bedrock permission, inside the IAM role step",
+        "These lines add one extra permission to the pods' IAM role: they may call Amazon Bedrock models (InvokeModel). It is only added because a part of this pipeline uses a judge."),
+        lines("k8s/02-settings.yaml", /JUDGE|BEDROCK/i, "which judge models your code calls",
+        "These settings become environment variables in every job. Your code reads them to know which Bedrock model judges answers during training, which stronger model scores the final evaluation, and when to stop the run because too many judge calls failed.")],
       hub: [],
-      ecr: [step("Trainer image", "creates the repository and builds the image"), whole("k8s/Dockerfile", "what is in the image"), whole("deploy/buildspec.yml", "how CodeBuild builds it")],
-      karpenter: [whole("deploy/cluster.yaml", "Auto Mode is switched on here"), step("EKS Auto Mode cluster", "creates the cluster")],
-      nvidia: [whole("deploy/cluster.yaml", "built into Auto Mode nodes; nothing to install")],
-      podid: [whole("deploy/cluster.yaml", "built into Auto Mode; nothing to install")],
-      sa: [whole("k8s/00-namespace-access.yaml")], quota: [whole("k8s/00-namespace-access.yaml")],
-      secret: [whole("k8s/01-secrets.yaml", "the shape; not applied as is"), step("Namespace", "creates the Secret only when HF_TOKEN is set")],
-      pvc: [whole("k8s/02-settings.yaml", "run.sh fills in the YOUR_ values")],
-      netpol: [whole("k8s/04-network-policies.yaml")], cm: [whole("k8s/05-training-script.yaml")],
-      sandbox: [whole("k8s/06-code-sandbox.yaml")], tracker: [whole("k8s/07-tracker.yaml")],
-      eval: matching(/^k8s\/90-evaluation/), serve: [whole("k8s/95-serving.yaml")],
-      "g-cloud": [whole("deploy/config.env", "your account, Region and names"), whole("deploy/setup.sh", "creates everything outside Kubernetes")],
-      "g-eks": [whole("deploy/cluster.yaml"), step("EKS Auto Mode cluster", "creates the cluster")],
-      "g-ns": [whole("k8s/00-namespace-access.yaml")],
+      ecr: [step("Trainer image", "creates the repository and builds the image",
+        "Creates the image repository rl-canvas-trainer in Amazon ECR, unless it exists. If the image is not there yet, it creates a small IAM role for AWS CodeBuild, uploads the Dockerfile to S3, and asks CodeBuild to build the image in the cloud and push it to the repository (about 15 minutes). Nothing large is built on your computer."),
+        whole("k8s/Dockerfile", "what is in the image",
+        "The recipe for the trainer image: it starts from vLLM's official image, which already has CUDA, PyTorch and vLLM, and adds TRL, datasets, accelerate and the AWS command-line tool. Every training and evaluation pod runs this image."),
+        whole("deploy/buildspec.yml", "how CodeBuild builds it",
+        "The instructions CodeBuild follows: sign in to ECR, build the image from the Dockerfile, and push it.")],
+      karpenter: [whole("deploy/cluster.yaml", "Auto Mode is switched on here", CLUSTER_FILE),
+        step("EKS Auto Mode cluster", "creates the cluster",
+        "If the cluster does not exist, it fills your names into cluster.yaml and runs eksctl, which creates the cluster and its network in about 20 minutes. If it exists, it only connects kubectl to it.")],
+      nvidia: [whole("deploy/cluster.yaml", "built into Auto Mode nodes; nothing to install", CLUSTER_FILE)],
+      podid: [whole("deploy/cluster.yaml", "built into Auto Mode; nothing to install", CLUSTER_FILE)],
+      sa: [whole("k8s/00-namespace-access.yaml", "", NS_FILE)], quota: [whole("k8s/00-namespace-access.yaml", "", NS_FILE)],
+      secret: [whole("k8s/01-secrets.yaml", "the shape; not applied as is",
+        "Shows what the Secret looks like: a place for tokens such as HF_TOKEN that the pods read as environment variables. run.sh does not apply this file, because an empty or placeholder token would make even public downloads fail."),
+        step("Namespace", "creates the Secret only when a token is set",
+        "Creates the namespace, and creates the Secret only when you have a Hugging Face token (saved in the canvas or from huggingface-cli login). The token goes straight from your computer into the cluster; it is never written into a file of the kit.")],
+      pvc: [whole("k8s/02-settings.yaml", "run.sh fills in the YOUR_ values",
+        "A ConfigMap: a list of settings that every job reads as environment variables. It holds the bucket name, the Region, which upload of your Project Code to unpack, where to put model downloads, and the settings your own parts asked for (for example which judge models to use). run.sh fills in the YOUR_ values from your account and project settings before applying it.")],
+      netpol: [whole("k8s/04-network-policies.yaml", "",
+        "Network rules: pods in the rl-canvas namespace may receive traffic only from other pods in the same namespace. When there is a code sandbox, it may receive requests but send nothing out, so model-written code cannot reach the internet.")],
+      cm: [whole("k8s/05-training-script.yaml", "",
+        "Puts the exported training script into the cluster as a ConfigMap and mounts it at /app/train_trl.py in every training pod. Each job runs only its own stage of the script.")],
+      sandbox: [whole("k8s/06-code-sandbox.yaml", "", "A small server that runs model-written code against tests, inside gVisor, a sandboxed runtime, with no service account and no outgoing network.")],
+      tracker: [whole("k8s/07-tracker.yaml", "", "Runs the experiment tracker as a server in the cluster, so you can watch training curves.")],
+      eval: matching(/^k8s\/90-evaluation/, "", "This Job runs after the last training stage, on one GPU. It downloads your Project Code and the trained model from S3, runs your evaluation command (for example: write answers to the held-out prompts and score them with the final judge), and copies everything it wrote to s3://<bucket>/runs/evaluation/out."),
+      serve: [whole("k8s/95-serving.yaml", "", "Runs the trained model behind an API: it downloads the model from S3 and starts the serving engine. A Service gives the pods one address inside the cluster.")],
+      "g-cloud": [whole("deploy/config.env", "your account, Region and names",
+        "The settings every script reads: your AWS profile and Region, the cluster and bucket names, your project folder and the size of the trial run. Deploy fills them in from your Account and Project settings."),
+        whole("deploy/setup.sh", "creates everything outside Kubernetes",
+        "Run once. In order: checks your account and GPU quota, creates the bucket, builds the trainer image with CodeBuild, creates the EKS Auto Mode cluster, creates the GPU NodeClass, creates the IAM role for the pods and links it to them, and creates the namespace. Every step skips what already exists, so it is safe to run again.")],
+      "g-eks": [whole("deploy/cluster.yaml", "", CLUSTER_FILE),
+        step("EKS Auto Mode cluster", "creates the cluster", "If the cluster does not exist, it fills your names into cluster.yaml and runs eksctl (about 20 minutes). If it exists, it only connects kubectl to it.")],
+      "g-ns": [whole("k8s/00-namespace-access.yaml", "", NS_FILE)],
     };
     let out = map[id];
-    if (!out && /^pool-|^g-pool-/.test(id)) out = [whole("k8s/03-node-pools.yaml"), step("GPU NodeClass", "the NodeClass the pool uses")];
+    if (!out && /^pool-|^g-pool-/.test(id)) out = [whole("k8s/03-node-pools.yaml", "",
+        "A NodePool tells Auto Mode which machines it may start for GPU pods: here only this instance family, with exactly the number of GPUs one pod asks for, on-demand. Machines get a taint so only pods that ask for a GPU land on them, a limit on the total GPUs, and are removed 5 minutes after they are empty."),
+      step("GPU NodeClass", "the NodeClass the pool uses",
+        "Copies the cluster's default NodeClass (network, security groups, machine role) and gives the copy a 200 GiB disk, room for the large trainer image and model downloads. The NodePool uses this copy.")];
     let mm;
-    if (!out && (mm = /^w(\d+)$/.exec(id))) out = matching(new RegExp(`^k8s\\/${10 + Number(mm[1])}-stage${mm[1]}-2-`));
-    if (!out && (mm = /^vllm(\d+)$/.exec(id))) out = matching(new RegExp(`^k8s\\/${10 + Number(mm[1])}-stage${mm[1]}-1-`));
+    if (!out && (mm = /^w(\d+)$/.exec(id))) out = matching(new RegExp(`^k8s\\/${10 + Number(mm[1])}-stage${mm[1]}-2-`), "", JOB_FILE);
+    if (!out && (mm = /^vllm(\d+)$/.exec(id))) out = matching(new RegExp(`^k8s\\/${10 + Number(mm[1])}-stage${mm[1]}-1-`), "",
+      "A separate vLLM server on its own GPUs: the trainer sends it prompts and gets answers back, and after each update sends it the new weights. run.sh starts it before the stage and removes it after.");
     return (out || []).filter(Boolean);
   }
   function toCanvas(m, layout, theme) {
