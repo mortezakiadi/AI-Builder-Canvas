@@ -262,6 +262,9 @@ class Handler(SimpleHTTPRequestHandler):
             if not name or not os.path.exists(f):
                 return self._json({"error": "no such design"}, 404)
             return self._json(json.load(open(f, encoding="utf-8")))
+        if u.path == "/api/account":
+            import setup_api
+            return self._json(setup_api.get_account())
         if u.path == "/api/autosave":
             f = os.path.join(HOME, "autosave.json")
             return self._json(json.load(open(f, encoding="utf-8")) if os.path.exists(f) else {})
@@ -287,6 +290,16 @@ class Handler(SimpleHTTPRequestHandler):
             return self._chat(body)
         if u.path in ("/api/design", "/api/autosave", "/api/design/delete"):
             return self._design(u.path, body)
+        if u.path in ("/api/account", "/api/account/check", "/api/project/check", "/api/data/preview"):
+            import setup_api
+            fn = {"/api/account": setup_api.save_account, "/api/account/check": setup_api.check_account,
+                  "/api/project/check": setup_api.check_folder, "/api/data/preview": setup_api.preview}[u.path]
+            try:
+                return self._json(fn(body))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            except Exception as e:
+                return self._json({"error": f"{type(e).__name__}: {str(e)[:200]}"}, 502)
         m = re.match(r"^/api/runs/([^/]+)/stop$", u.path)
         if m and RUN_ID.match(m.group(1)):
             return self._stop(m.group(1))

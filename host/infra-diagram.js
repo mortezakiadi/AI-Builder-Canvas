@@ -175,7 +175,7 @@
     addKid("region", eF);
     const rW = CX + cW + 16 - (AX + 8), rH = Math.max(cH + 40, ay - AY - 20);
     const rF = grow("region", AX + 8, AY + 28, rW, rH, 14);
-    frame(rF.x, rF.y, rF.w, rF.h, "Region us-west-2", "id-region", "aws/Region_32.svg");
+    frame(rF.x, rF.y, rF.w, rF.h, "Region " + (m.region || "us-west-2"), "id-region", "aws/Region_32.svg");
     frame(rF.x - 8, rF.y - 28, rF.w + 16, rF.h + 38, "AWS Cloud", "id-cloud", "aws/AWS-Cloud-logo_32_Dark.svg");
     let W = Math.max(AX + rW + 40, rF.x + rF.w + 40), H = Math.max(AY + rH + 60, rF.y + rF.h + 40, ly + 20);
     Object.values(box).forEach(b => { if (b) { W = Math.max(W, b.x + b.w + 30); H = Math.max(H, b.y + b.h + 30); } });
@@ -409,7 +409,7 @@
     const allWork = Object.values(poolMembers).flat();
     // frames, outermost first so they are drawn underneath
     const awsIds = (m.aws || []).map(o => o.id);
-    groups.push({ id: "g-cloud", label: "AWS Cloud · Region us-west-2", node_ids: [...awsIds, ...addonIds, ...cfgIds, ...allWork], pad: 58, color: "#475569" });
+    groups.push({ id: "g-cloud", label: "AWS Cloud · Region " + (m.region || "us-west-2"), node_ids: [...awsIds, ...addonIds, ...cfgIds, ...allWork], pad: 58, color: "#475569" });
     groups.push({ id: "g-eks", label: "Amazon EKS cluster (Auto Mode)", node_ids: [...addonIds, ...cfgIds, ...allWork], pad: 40, color: "#ea580c" });
     groups.push({ id: "g-ns", label: "Namespace rl-canvas", node_ids: [...cfgIds, ...allWork], pad: 22, color: "#326ce5" });
     (m.poolList || []).forEach(p => groups.push({ id: "g-" + p.id, label: p.label, node_ids: poolMembers[p.id], pad: 10, color: p.gpu ? "#059669" : "#0284c7", info: [p.sub, p.taint] }));

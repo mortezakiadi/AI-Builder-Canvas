@@ -35,7 +35,10 @@
 
   const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "x";
 
-  function build(graph, cat) {
+  // settings: { account: {profile, region}, project: {cluster, bucket, k8s_version, project_dir, trial_steps, trial_rows} }
+  // from Deploy's Account and Project panels; they only fill in deploy/config.env and the Region label.
+  function build(graph, cat, settings) {
+    settings = settings || {};
     const A = (typeof RLAssistant !== "undefined") ? RLAssistant : require("./assistant.js");
     const R = (typeof RLRecipe !== "undefined") ? RLRecipe : require("./recipe.js");
     const v = A._view(graph, cat);
@@ -197,10 +200,17 @@
     files["k8s/05-training-script.yaml"] = scriptConfigMap(R.trlScript(recipe));
     const objects = diagramObjects(nodes, Object.values(pools), recipe, { usesHub, tracker: tracker && P(tracker, "backend"), ray: recipe.stages.some(s => s.framework === "veRL" || s.framework === "OpenRLHF"), sandbox: nodes.some(n => n.id === "sandbox") });
     files["k8s/Dockerfile"] = dockerfile();
-    Object.assign(files, deployKit(recipe, Object.values(pools), !!(evals.length && lastCkpt && evals.some(e => e.type_id === "custom_eval")), !!(serve && lastCkpt)));
+    Object.assign(files, deployKit(recipe, Object.values(pools), !!(evals.length && lastCkpt && evals.some(e => e.type_id === "custom_eval")), !!(serve && lastCkpt), settings));
     files["k8s/README.md"] = readme(Object.keys(files).filter(f => f.startsWith("k8s/")).sort(), warnings);
     const ordered = Object.fromEntries(Object.keys(files).sort().map(k => [k, files[k]]));
-    return { nodes, links, files: ordered, warnings, advice, pools: Object.values(pools), stages: recipe.stages.length, ...objects };
+    const minVcpu = { g6: 4, g5: 4, g6e: 8, p4de: 96, p5: 192, p5e: 192 };
+    const needVcpu = Math.max(0, ...Object.values(pools).map(p => (minVcpu[p.family] || 8) * Math.max(1, p.gpus) * Math.max(1, p.nodes)));
+    const judges = [...new Set([...v.nodes.filter(n => n.type_id === "llm_judge_reward").map(n => P(n, "judge")),
+      ...Object.values(recipe.env || {}).filter(x => /^(us|eu|apac|global)\.[a-z]|^anthropic\.|^amazon\./.test(String(x)))].filter(Boolean))];
+    const baseModels = [...new Set(v.nodes.filter(n => n.type_id === "base_model" || n.type_id === "teacher_model").map(n => P(n, "model_id")).filter(Boolean))];
+    const datasets = v.nodes.filter(n => (v.comp(n).params || []).some(p => p.key === "dataset")).map(n => ({ node_id: n.id, part: v.comp(n).display_name, path: P(n, "dataset") }));
+    return { nodes, links, files: ordered, warnings, advice, pools: Object.values(pools), stages: recipe.stages.length, region: (settings.account || {}).region || "us-west-2",
+      needs: { vcpu: needVcpu, judges, baseModels, datasets, project: recipe.project, bedrock: recipe.bedrock }, ...objects };
   }
 
   // ---------------------------------------------------------------- best-practice review
@@ -925,7 +935,8 @@ ${warnings.length ? warnings.map(w => "- " + w).join("\n") : "- Nothing flagged.
   // ---------------------------------------------------------------- deployment kit
   // Shell scripts that create, run and delete everything. They only use the AWS CLI,
   // eksctl, kubectl and python3, and every step can be run again safely.
-  function deployKit(recipe, pools, hasEval, hasServe) {
+  function deployKit(recipe, pools, hasEval, hasServe, settings) {
+    const A = (settings || {}).account || {}, Pj = (settings || {}).project || {};
     const fams = pools.map(p => p.family);
     const minVcpu = { g6: 4, g5: 4, g6e: 8, p4de: 96, p5: 192, p5e: 192 };
     const need = Math.max(0, ...pools.map(p => (minVcpu[p.family] || 8) * Math.max(1, p.gpus / 1) * Math.max(1, p.nodes)));
@@ -933,19 +944,20 @@ ${warnings.length ? warnings.map(w => "- " + w).join("\n") : "- Nothing flagged.
     const stages = recipe.stages.map((s, i) => ({ n: i + 1, file: `${10 + i + 1}-stage${i + 1}`, job: `stage${i + 1}-${slug(s.method)}` }));
     const F = {};
     F["deploy/config.env"] = `# Settings for setup.sh, run.sh and teardown.sh. Keep secrets out of this file.
-AWS_PROFILE=default
-AWS_REGION=us-west-2
-CLUSTER_NAME=rl-canvas
-K8S_VERSION=1.35
+AWS_PROFILE=${A.profile || "default"}
+AWS_REGION=${A.region || "us-west-2"}
+CLUSTER_NAME=${Pj.cluster || "rl-canvas"}
+K8S_VERSION=${Pj.k8s_version || "1.35"}
 # S3 bucket for code, data and results. Empty: rl-canvas-<account id>-<region>, created by setup.sh.
-BUCKET=
+BUCKET=${Pj.bucket || ""}
 # Your Project Code folder${project ? " (from the Project Code part on the canvas)" : " (none on the canvas)"}.
-PROJECT_DIR=${project ? project.folder : ""}
-# Optional: a Hugging Face token, only for gated models.
+PROJECT_DIR=${Pj.project_dir || (project ? project.folder : "")}
+# A Hugging Face token, only for gated models. Leave it empty: setup.sh reads the token you saved in the
+# canvas (~/.rl-canvas/secrets.json) or your huggingface-cli login, so it never sits in this file.
 HF_TOKEN=
 # A trial run (bash deploy/run.sh trial) stops each stage after this many steps and uses this many rows.
-TRIAL_MAX_STEPS=3
-TRIAL_TRAIN_ROWS=16
+TRIAL_MAX_STEPS=${Pj.trial_steps || 3}
+TRIAL_TRAIN_ROWS=${Pj.trial_rows || 16}
 `;
     F["deploy/cluster.yaml"] = `# EKS Auto Mode cluster: AWS runs Karpenter, the NVIDIA device plugin, the Pod Identity agent,
 # CoreDNS and the VPC CNI for you. The built-in general-purpose and system pools carry the
@@ -983,6 +995,10 @@ export AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION="$AWS_REGION"
 for t in aws eksctl kubectl python3; do command -v "$t" >/dev/null || { echo "Missing $t on this computer."; exit 1; }; done
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 BUCKET=\${BUCKET:-rl-canvas-$ACCOUNT-$AWS_REGION}
+# The Hugging Face token: this file, or the one saved in the canvas, or your huggingface-cli login.
+if [ -z "\${HF_TOKEN:-}" ]; then
+  HF_TOKEN=$(python3 -c "import json,os; p=os.path.expanduser('~/.rl-canvas/secrets.json'); t=os.path.expanduser('~/.cache/huggingface/token'); print((json.load(open(p)).get('HF_TOKEN','') if os.path.exists(p) else '') or (open(t).read().strip() if os.path.exists(t) else ''))" 2>/dev/null || true)
+fi
 REGISTRY="$ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
 IMAGE_TAG=v1
 POD_ROLE="rl-canvas-pods-$CLUSTER_NAME"

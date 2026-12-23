@@ -320,7 +320,7 @@
   }
   async function saveDesign() {
     const name = ($("design-name").value || "Untitled pipeline").trim();
-    const entry = { name, graph: { ...graph, name }, results, infra_layout: infraLayouts()[name] || null, saved_at: new Date().toISOString() };
+    const entry = { name, graph: { ...graph, name }, results, infra_layout: infraLayouts()[name] || null, project_settings: projectSettings(name), saved_at: new Date().toISOString() };
     const all = designs(); all[name] = entry;
     try { localStorage.setItem(STORE, JSON.stringify(all)); } catch (e) {}
     const ok = await diskSave(entry); disk = null;
@@ -342,6 +342,7 @@
     modal("Open a design", `${where}${rows || '<p class="dim">No saved designs yet.</p>'}<div class="sc-actions"><button id="imp">Import a design file…</button></div>`);
     const load = (entry) => { send("load", entry.graph); graph = entry.graph; results = entry.results || {}; saveResults(); $("design-name").value = entry.name;
       if (entry.infra_layout) saveInfraLayout(entry.name, entry.infra_layout);
+      if (entry.project_settings) saveProjectSettings(entry.name, entry.project_settings);
       updateCoverage(); closeModal(); if (infraOn) drawInfraView(); };
     $("modal-body").querySelectorAll("[data-open]").forEach(b => b.onclick = async () => {
       const x = items[Number(b.dataset.open)];
@@ -650,31 +651,163 @@
     const a = document.createElement("a"); a.href = URL.createObjectURL(makeZip(all)); a.download = (graph.name || "pipeline").replace(/[^\w.-]+/g, "-") + "-eks.zip"; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  // Deploy: the scripts and manifests for this pipeline, to read and download.
-  function openDeploy(firstTab) {
+  // ------------------------------------------------------------ Deploy: account, project, files
+  // Account settings are yours (saved once, through serve.py, in ~/.rl-canvas); project settings
+  // belong to one design (saved with it). Both only fill in deploy/config.env; tokens never leave
+  // this computer's private settings file.
+  const PROJECT_KEY = "rlc_project_settings_v1";
+  let account = null, accountCheck = null;
+  function projectSettingsAll() { try { return JSON.parse(localStorage.getItem(PROJECT_KEY) || "{}"); } catch (e) { return {}; } }
+  function projectSettings(name) { return projectSettingsAll()[name] || {}; }
+  function saveProjectSettings(name, ps) { const all = projectSettingsAll(); all[name] = ps; try { localStorage.setItem(PROJECT_KEY, JSON.stringify(all)); } catch (e) {} }
+  function localAccount() { try { return JSON.parse(localStorage.getItem("rlc_account_v1") || "{}"); } catch (e) { return {}; } }
+  async function loadAccount() {
+    try { account = await api("/api/account"); account.server = true; }
+    catch (e) { account = { ...localAccount(), profiles: [], secrets: {}, server: false }; }
+    return account;
+  }
+  function settingsFor(name) {
+    const a = account || localAccount();
+    return { account: { profile: a.profile, region: a.region }, project: projectSettings(name) };
+  }
+  const slugName = (x) => String(x || "pipeline").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 36) || "pipeline";
+  function suggestions(name, m) {
+    const a = account || {}, acct = accountCheck && accountCheck.account, region = a.region || "us-west-2";
+    // a short cluster name from the design name's first meaningful words, such as "rl-post-training-grpo"
+    const words = slugName(name).split("-").filter(w => w && !["with", "the", "a", "an", "of", "and", "for", "to", "in", "on", "rl"].includes(w));
+    let cluster = "rl"; for (const w of words) { if ((cluster + "-" + w).length > 28) break; cluster += "-" + w; }
+    return { cluster, bucket: acct ? `rl-canvas-${acct}-${region}` : "", project_dir: m.needs.project ? m.needs.project.folder : "", trial_steps: 3, trial_rows: 16, k8s_version: "1.35" };
+  }
+  async function openDeploy(firstTab) {
     graph.name = $("design-name").value;
-    let m;
-    try { m = RLInfra.build(graph, cat); } catch (e) { alert("Could not build the deployment files: " + e.message); return; }
-    const names = Object.keys(m.files);
-    let tab = firstTab && m.files[firstTab] ? firstTab : (m.files["k8s/README.md"] ? "k8s/README.md" : names[0]);
-    const order = ["k8s/README.md", ...names.filter(n => n !== "k8s/README.md")];
+    const name = graph.name || "Untitled";
+    if (!account) await loadAccount();
+    let section = firstTab && firstTab.includes("/") ? "files" : (firstTab || ((account.profile && projectSettings(name).cluster) ? "files" : "account"));
+    let fileTab = firstTab && firstTab.includes("/") ? firstTab : null;
+    let projectCheck = null;
     const render = () => {
-      modal("Deploy on Amazon EKS", `
-        <p class="lead">Everything needed to run this pipeline on an EKS Auto Mode cluster. Download all, edit deploy/config.env, then run setup, a trial, the full run and teardown (README.md says how). Each training stage is one GPU job that copies its code and inputs from S3 and copies its results back.</p>
-        ${m.warnings.length ? `<p class="warnline">${m.warnings.map(esc).join("<br>")}</p>` : ""}
-        ${reviewHtml(m)}
-        <div class="tabs wrap">${order.map(t => `<button class="${t === tab ? "on" : ""}" data-tab="${esc(t)}">${esc(t.replace(/^k8s\//, ""))}</button>`).join("")}</div>
-        <pre class="code hl">${RLHighlight.html(m.files[tab], tab)}</pre>
-        <div class="sc-actions"><button class="primary" id="inf-zip">Download all (zip)</button><button id="inf-one">Download ${esc(tab.replace(/^k8s\//, ""))}</button><button id="inf-copy">Copy</button>
-          <button id="inf-view">See the architecture</button></div>`, true);
-      $("modal-body").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
-      wireReview($("modal-body"), m);
-      $("inf-zip").onclick = () => downloadKit(m);
-      $("inf-one").onclick = () => download(tab.split("/").pop(), m.files[tab], "text/plain");
-      $("inf-copy").onclick = () => navigator.clipboard.writeText(m.files[tab]).then(() => banner("Copied.", 1500));
-      $("inf-view").onclick = () => { closeModal(); setView("infra"); };
+      let m;
+      try { m = RLInfra.build(graph, cat, settingsFor(name)); } catch (e) { alert("Could not build the deployment files: " + e.message); return; }
+      const names = Object.keys(m.files), order = ["k8s/README.md", ...names.filter(n => n !== "k8s/README.md")];
+      if (!fileTab || !m.files[fileTab]) fileTab = order[0];
+      const sug = suggestions(name, m), ps = { ...sug, ...projectSettings(name) };
+      const sec = (id, label) => `<button class="${section === id ? "on" : ""}" data-sec="${id}">${label}</button>`;
+      let body = "";
+      if (section === "account") {
+        const a = account, profs = a.profiles || [];
+        const checks = (accountCheck && accountCheck.profile === a.profile && accountCheck.region === a.region) ? accountCheck.checks : null;
+        body = `<p class="lead">Your AWS account and tokens. Saved once for you${a.server ? ` in ${esc(a.folder)} (outside every project, never pushed)` : " in this browser (start the canvas with python3 serve.py to read your AWS profiles and check them)"}, and used by every design.</p>
+          <div class="form-grid">
+            <label>AWS profile</label><div>${profs.length ? `<select id="acc-profile">${profs.map(p => `<option value="${esc(p.name)}" ${p.name === a.profile ? "selected" : ""}>${esc(p.name)}${p.region ? " · " + esc(p.region) : ""} · ${esc(p.kind)}</option>`).join("")}</select>`
+              : `<input id="acc-profile" value="${esc(a.profile || "default")}">`}<div class="dim">From your ~/.aws/config and ~/.aws/credentials. Only the names are read.</div></div>
+            <label>Region</label><div><input id="acc-region" value="${esc(a.region || (profs.find(p => p.name === a.profile) || {}).region || "us-west-2")}"><div class="dim">Where the cluster, bucket and judges run.</div></div>
+            <label>Hugging Face token</label><div><input id="acc-hf" type="password" placeholder="${a.secrets && a.secrets.HF_TOKEN ? "set: " + esc(a.secrets.HF_TOKEN) : "not set (only gated models need one)"}" autocomplete="off"><div class="dim">Stored only in a private file on this computer; never shown again, never in a download.</div></div>
+          </div>
+          <div class="sc-actions"><button class="primary" id="acc-save">Save and check</button></div>
+          ${checks ? `<div class="checks">${checks.map(c => `<div class="chk ${c.ok ? "ok" : "bad"}">${c.ok ? "✓" : "!"} ${esc(c.text)}</div>`).join("")}</div>` : (a.server ? `<p class="dim">Press Save and check: the canvas signs in with the profile (read-only) and checks the GPU quota, the judge models and the base model.</p>` : "")}`;
+      } else if (section === "project") {
+        const exists = accountCheck && (accountCheck.clusters || []).includes(ps.cluster);
+        const bExists = accountCheck && (accountCheck.buckets || []).includes(ps.bucket);
+        body = `<p class="lead">Settings for “${esc(name)}”, saved with this design. Suggestions come from the design and your account; change anything.</p>
+          <div class="form-grid">
+            <label>Cluster name</label><div><input id="pj-cluster" value="${esc(ps.cluster)}"><div class="dim">${exists ? "A cluster with this name already exists in your account: setup.sh will reuse it." : "A new EKS Auto Mode cluster with this name."}</div></div>
+            <label>S3 bucket</label><div><input id="pj-bucket" value="${esc(ps.bucket)}" placeholder="rl-canvas-<account>-<region>"><div class="dim">${!ps.bucket ? "Empty: setup.sh names it after your account and Region." : (bExists ? "This bucket exists: results are added to it." : "setup.sh creates it, private and encrypted.")}</div></div>
+            <label>Project folder</label><div><input id="pj-dir" value="${esc(ps.project_dir)}" placeholder="${m.needs.project ? "" : "no Project Code part on the canvas"}"><div class="dim">Packed and uploaded to S3 for every job.</div></div>
+            <label>Trial run</label><div><input id="pj-steps" type="number" min="1" value="${esc(ps.trial_steps)}" style="width:80px"> steps, <input id="pj-rows" type="number" min="1" value="${esc(ps.trial_rows)}" style="width:80px"> rows<div class="dim">How small the first, wiring-check run is.</div></div>
+            <label>Kubernetes</label><div><input id="pj-k8s" value="${esc(ps.k8s_version)}" style="width:80px"></div>
+          </div>
+          <div class="sc-actions"><button class="primary" id="pj-save">Save</button><button id="pj-check">Check the project folder</button></div>
+          ${projectCheck ? `<div class="checks">${!projectCheck.exists ? `<div class="chk bad">! ${esc(projectCheck.folder)} does not exist.</div>` :
+            `<div class="chk ok">✓ ${esc(projectCheck.folder)}${projectCheck.git ? `: git commit ${esc(projectCheck.git.head)}${projectCheck.git.uncommitted ? `, ${projectCheck.git.uncommitted} uncommitted change(s): only committed files are uploaded` : ", nothing uncommitted"}` : " (not a git repository: the whole folder is packed)"}</div>
+             <div class="chk">${projectCheck.data_files.length} data file(s): ${projectCheck.data_files.slice(0, 12).map(f => esc(f.path)).join(", ")}${projectCheck.data_files.length > 12 ? "…" : ""}</div>`}</div>` : ""}
+          <h3>Training data in this design</h3>
+          ${m.needs.datasets.length ? m.needs.datasets.map((d, k) => `<div class="row"><span><b>${esc(d.part)}</b> <span class="dim">${esc(d.path)}</span></span><button data-preview="${k}">View the data</button></div>`).join("") : '<p class="dim">No dataset part on the canvas.</p>'}`;
+      } else {
+        body = `<p class="lead">Everything needed to run this pipeline on an EKS Auto Mode cluster, filled in from your account and project settings. Download all, then run setup, a trial, the full run and teardown (README.md says how).</p>
+          ${m.warnings.length ? `<p class="warnline">${m.warnings.map(esc).join("<br>")}</p>` : ""}
+          ${reviewHtml(m)}
+          <div class="tabs wrap">${order.map(t => `<button class="${t === fileTab ? "on" : ""}" data-tab="${esc(t)}">${esc(t.replace(/^k8s\//, ""))}</button>`).join("")}</div>
+          <pre class="code hl">${RLHighlight.html(m.files[fileTab], fileTab)}</pre>
+          <div class="sc-actions"><button class="primary" id="inf-zip">Download all (zip)</button><button id="inf-one">Download ${esc(fileTab.replace(/^k8s\//, ""))}</button><button id="inf-copy">Copy</button>
+            <button id="inf-view">See the architecture</button></div>`;
+      }
+      modal("Deploy on Amazon EKS", `<div class="tabs dep-secs">${sec("account", "1 · Account setup")}${sec("project", "2 · Project settings")}${sec("files", "3 · Files and download")}</div>${body}`, true);
+      const B = $("modal-body");
+      B.querySelectorAll("[data-sec]").forEach(b => b.onclick = () => { section = b.dataset.sec; render(); });
+      if (section === "account") {
+        const prof = $("acc-profile");
+        if (prof.tagName === "SELECT") prof.onchange = () => { const p = account.profiles.find(x => x.name === prof.value); if (p && p.region) $("acc-region").value = p.region; };
+        $("acc-save").onclick = async () => {
+          const body = { profile: prof.value.trim(), region: $("acc-region").value.trim() };
+          const hf = $("acc-hf").value.trim(); if (hf) body.secrets = { HF_TOKEN: hf };
+          $("acc-save").disabled = true; $("acc-save").textContent = "Checking…";
+          if (account.server) {
+            try { account = { ...(await api("/api/account", { method: "POST", body: JSON.stringify(body) })), server: true }; } catch (e) { alert(e.message); }
+            try { accountCheck = await api("/api/account/check", { method: "POST", body: JSON.stringify({ ...body, need_vcpu: m.needs.vcpu, judges: m.needs.bedrock ? m.needs.judges : [], base_models: m.needs.baseModels }) }); }
+            catch (e) { accountCheck = { profile: body.profile, region: body.region, checks: [{ ok: false, text: e.message }] }; }
+          } else { localStorage.setItem("rlc_account_v1", JSON.stringify(body)); Object.assign(account, body); }
+          render();
+        };
+      } else if (section === "project") {
+        const read = () => ({ cluster: $("pj-cluster").value.trim(), bucket: $("pj-bucket").value.trim(), project_dir: $("pj-dir").value.trim(),
+          trial_steps: Number($("pj-steps").value) || 3, trial_rows: Number($("pj-rows").value) || 16, k8s_version: $("pj-k8s").value.trim() || "1.35" });
+        $("pj-save").onclick = () => { saveProjectSettings(name, read()); banner("Project settings saved with this design.", 2500); render(); };
+        $("pj-check").onclick = async () => { saveProjectSettings(name, read()); try { projectCheck = await api("/api/project/check", { method: "POST", body: JSON.stringify({ folder: read().project_dir }) }); } catch (e) { projectCheck = { exists: false, folder: e.message }; } render(); };
+        B.querySelectorAll("[data-preview]").forEach(b => b.onclick = () => openDataViewer(m.needs.datasets[Number(b.dataset.preview)], read().project_dir));
+      } else {
+        B.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { fileTab = b.dataset.tab; render(); });
+        wireReview(B, m);
+        $("inf-zip").onclick = () => downloadKit(m);
+        $("inf-one").onclick = () => download(fileTab.split("/").pop(), m.files[fileTab], "text/plain");
+        $("inf-copy").onclick = () => navigator.clipboard.writeText(m.files[fileTab]).then(() => banner("Copied.", 1500));
+        $("inf-view").onclick = () => { closeModal(); setView("infra"); };
+      }
     };
     render();
+  }
+  // ------------------------------------------------------------ data viewer (a large window over everything)
+  async function openDataViewer(ds, folder) {
+    let page = 0, q = "", hidden = new Set(), data = null, picked = null;
+    const PER = 25;
+    let el = $("data-viewer");
+    if (!el) { el = document.createElement("div"); el.id = "data-viewer"; el.className = "dv"; document.body.appendChild(el); }
+    el.hidden = false;
+    const close = () => { el.hidden = true; };
+    const cell = (v) => { const t = typeof v === "string" ? v : JSON.stringify(v); return esc(t.length > 140 ? t.slice(0, 138) + "…" : t); };
+    const isChat = (v) => Array.isArray(v) && v.length && v.every(x => x && typeof x === "object" && "role" in x && "content" in x);
+    const full = (v) => isChat(v) ? `<div class="dv-chat">${v.map(x => `<div class="dv-msg ${esc(x.role)}"><div class="dv-role">${esc(x.role)}</div><div class="dv-text">${esc(String(x.content))}</div></div>`).join("")}</div>`
+      : Array.isArray(v) ? `<ol class="dv-list">${v.map(x => `<li>${esc(typeof x === "string" ? x : JSON.stringify(x, null, 1))}</li>`).join("")}</ol>`
+      : typeof v === "object" && v ? `<pre class="dv-pre">${esc(JSON.stringify(v, null, 2))}</pre>` : `<div class="dv-text">${esc(String(v))}</div>`;
+    const load = async () => {
+      el.innerHTML = `<div class="dv-card"><div class="dv-head"><b>${esc(ds.part)}</b> <span class="dim">${esc(ds.path)}</span><button class="x" id="dv-x">×</button></div><p class="dim" style="padding:16px">Loading…</p></div>`;
+      $("dv-x").onclick = close;
+      try { data = await api("/api/data/preview", { method: "POST", body: JSON.stringify({ folder, path: ds.path, offset: page * PER, limit: PER, q }) }); }
+      catch (e) { data = { error: e.message }; }
+      draw();
+    };
+    const draw = () => {
+      if (data.error) { el.querySelector(".dv-card").innerHTML += `<p class="warnline" style="margin:16px">${esc(data.error)}</p>`; return; }
+      const cols = [...new Set(data.rows.flatMap(r => Object.keys(r)))];
+      const shown = cols.filter(c => !hidden.has(c));
+      const total = q ? data.matched : data.total;
+      el.innerHTML = `<div class="dv-card">
+        <div class="dv-head"><b>${esc(ds.part)}</b> <span class="dim">${esc(data.source === "hub" ? "Hugging Face Hub: " + ds.path : data.path)} · ${total} rows${q ? " match" : ""}</span>
+          <input id="dv-q" placeholder="Search the rows" value="${esc(q)}"><button class="x" id="dv-x" title="Close">×</button></div>
+        <div class="dv-cols">Columns: ${cols.map(c => `<label><input type="checkbox" data-col="${esc(c)}" ${hidden.has(c) ? "" : "checked"}> ${esc(c)}</label>`).join("")}</div>
+        <div class="dv-body"><div class="dv-table"><table><thead><tr><th>#</th>${shown.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead>
+          <tbody>${data.rows.map((r, k) => `<tr data-row="${k}" class="${picked === k ? "on" : ""}"><td>${data.offset + k + 1}</td>${shown.map(c => `<td><div class="clip">${r[c] === undefined ? "" : cell(r[c])}</div></td>`).join("")}</tr>`).join("")}</tbody></table></div>
+          <div class="dv-detail">${picked == null ? '<p class="dim">Click a row to read it in full. Chat messages are shown as a conversation.</p>'
+            : Object.entries(data.rows[picked]).map(([k, v]) => `<div class="dv-field"><div class="dv-key">${esc(k)}</div>${full(v)}</div>`).join("")}</div></div>
+        <div class="dv-foot"><button id="dv-prev" ${page ? "" : "disabled"}>‹ Previous</button><span>Rows ${data.offset + 1}–${data.offset + data.rows.length} of ${total}</span><button id="dv-next" ${data.offset + data.rows.length < total ? "" : "disabled"}>Next ›</button></div></div>`;
+      $("dv-x").onclick = close;
+      $("dv-q").onkeydown = (e) => { if (e.key === "Enter") { q = e.target.value.trim(); page = 0; picked = null; load(); } };
+      el.querySelectorAll("[data-col]").forEach(c => c.onchange = () => { c.checked ? hidden.delete(c.dataset.col) : hidden.add(c.dataset.col); draw(); });
+      el.querySelectorAll("[data-row]").forEach(r => r.onclick = () => { picked = Number(r.dataset.row); draw(); });
+      $("dv-prev").onclick = () => { page--; picked = null; load(); };
+      $("dv-next").onclick = () => { page++; picked = null; load(); };
+    };
+    el.onmousedown = (e) => { if (e.target === el) close(); };
+    load();
   }
   // The Infrastructure view: the architecture of this pipeline drawn full size in the canvas area.
   let infraOn = false;
@@ -707,9 +840,9 @@
     graph.name = $("design-name").value;
     infraKey = graph.name || "Untitled";
     let m;
-    try { m = RLInfra.build(graph, cat); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
+    try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=32";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=33";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>

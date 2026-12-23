@@ -3,3 +3,7 @@ __pycache__/
 .DS_Store
 node_modules/
 runs/
+
+# your own settings never belong in the repository
+.rl-canvas/
+*.local.env
