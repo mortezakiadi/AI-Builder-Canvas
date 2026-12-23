@@ -38,7 +38,7 @@
         chain.push(n);
         const ct = v.comp(n);
         const ds = (ct.params || []).find(p => p.key === "dataset");
-        if (ds) return { dataset: P(n, "dataset"), via: chain.map(x => v.comp(x).display_name) };
+        if (ds) return { dataset: P(n, "dataset"), prompt_builder: (ct.params || []).some(p => p.key === "prompt_builder") ? (P(n, "prompt_builder") || "") : "", via: chain.map(x => v.comp(x).display_name) };
         const inPort = (ct.ports || []).find(p => p.direction === "in" && ["prompts", "demos", "pref_pairs", "labels", "rollouts"].includes(p.port_type));
         if (!inPort) return { dataset: null, generated: ct.display_name, via: chain.map(x => v.comp(x).display_name) };
         n = up(n.id, inPort.name);
@@ -57,11 +57,13 @@
       }
       return { id: "MODEL_ID", lora, qlora };
     }
+    function defaults(n) { const o = {}; (v.comp(n).params || []).forEach(p => { o[p.key] = p.default; }); return o; }
+    function evalModel(n) { const m = up(n.id, "in_model"); return m && outDir[m.id] ? outDir[m.id] : (m ? P(m, "model_id") || null : null); }
     function rewardsOf(t, port) {
       const r = up(t.id, port); if (!r) return [];
-      if (r.type_id === "reward_combiner" || r.type_id === "reward_normalizer") return v.inEdges(r.id).map(e => v.byId[e.source.node]).filter(Boolean).flatMap(x => x.type_id === "reward_combiner" ? rewardsOf({ id: x.id }, "in_rewards") : [x]);
+      if (r.type_id === "reward_combiner" || r.type_id === "reward_normalizer") return v.inEdges(r.id).map(e => v.byId[e.source.node]).filter(Boolean).flatMap(x => x.type_id === "reward_combiner" ? rewardsOf({ id: x.id }, "in_rewards") : [{ ...x, params: { ...defaults(x), ...(x.params || {}) } }]);
       if (r.type_id === "reward_trainer" && outDir[r.id]) return [{ type_id: "__stage_rm", dir: outDir[r.id] }];
-      return [r];
+      return [{ ...r, params: { ...defaults(r), ...(r.params || {}) } }];
     }
     const stages = trainers.map(t => {
       const ct = v.comp(t), m = ct.method;
@@ -111,11 +113,20 @@
         ...(spin ? { spin } : {}),
       };
     });
-    const evals = v.nodes.filter(n => ["benchmark_eval", "win_rate_eval", "safety_eval", "human_eval", "final_checker"].includes(n.type_id)).map(n => ({ name: v.comp(n).display_name, params: n.params || {} }));
+    const evals = v.nodes.filter(n => ["benchmark_eval", "win_rate_eval", "safety_eval", "human_eval", "final_checker", "custom_eval"].includes(n.type_id)).map(n => ({ name: v.comp(n).display_name, type_id: n.type_id, node_id: n.id, params: { ...defaults(n), ...(n.params || {}) }, model: evalModel(n) }));
+    // Project Code: your own folder, packed into S3 and unpacked in every job
+    const code = v.nodes.find(n => n.type_id === "project_code");
+    const project = code ? { folder: P(code, "folder"), python_path: P(code, "python_path") || "." } : null;
+    // Settings and permissions the jobs need, collected from the parts that ask for them
+    const env = {};
+    const parseEnv = (txt) => String(txt || "").trim().split(/\s+/).filter(Boolean).forEach(kv => { const i = kv.indexOf("="); if (i > 0) env[kv.slice(0, i)] = kv.slice(i + 1); });
+    v.nodes.forEach(n => { if (["custom_scorer", "custom_eval"].includes(n.type_id)) parseEnv(P(n, "env")); });
+    const bedrock = v.nodes.some(n => (["custom_scorer", "custom_eval"].includes(n.type_id) && P(n, "calls_bedrock")) || n.type_id === "llm_judge_reward");
     const ablations = v.nodes.filter(n => ["ablation_sweep", "seed_replicates"].includes(n.type_id)).map(n => ({ name: v.comp(n).display_name, params: n.params || {} }));
-    return { name: graph.name || "Untitled", stages, evals, ablations };
+    return { name: graph.name || "Untitled", stages, evals, ablations, project, env, bedrock };
   }
 
+  const slugPy = (id) => String(id).replace(/[^A-Za-z0-9_]/g, "_");
   const py = (x) => {
     if (typeof x === "boolean") return x ? "True" : "False";
     if (typeof x === "number") return (x !== 0 && Math.abs(x) < 1e-3) ? x.toExponential() : String(x);
@@ -162,10 +173,13 @@
     (timeout ${(r.params || {}).timeout_s ?? 10}s). Never execute model-written code on the training host."""
     raise NotImplementedError("connect your sandbox runner here")`); names.push("unit_test_reward"); weights.push(1.0);
       } else if (r.type_id === "llm_judge_reward") {
-        defs.push(`def judge_reward(prompts, completions, **kwargs):
-    """Score each completion ${((r.params || {}).scale) || "1-10"} with your judge model against the rubric:
-    ${((r.params || {}).rubric) || ""}. TODO: call your judge and parse the number."""
-    raise NotImplementedError("call your judge model here")`); names.push("judge_reward"); weights.push(w);
+        const p = r.params || {}, fn = `judge_reward_${slugPy(r.id)}`;
+        defs.push(`${fn} = rlc_judge(${py(p.judge || "us.anthropic.claude-haiku-5-5")}, ${py(p.rubric || "")}, ${py(p.scale || "1-10")}, max_fail_share=${py(Number(p.max_fail_share ?? 0.1))}, name=${py(fn)})  # ${p.role === "final scoring" ? "final-scoring judge: use it for evaluation, not as the training reward" : "training judge"}`);
+        names.push(fn); weights.push(w);
+      } else if (r.type_id === "custom_scorer") {
+        const p = r.params || {}, fn = `scorer_${slugPy(r.id)}`;
+        defs.push(`${fn} = rlc_scorer(${py(p.function || "my_task.reward:score")}, ${py(p.result_key || "")}, name=${py(fn)}${(p.extra || "").trim() ? ", " + p.extra.trim() : ""})`);
+        names.push(fn); weights.push(w);
       } else if (r.type_id === "reward_model_pretrained") { names.push(py((r.params || {}).model_id || "REWARD_MODEL_ID")); weights.push(1.0); }
       else if (r.type_id === "__stage_rm") { names.push(py(r.dir)); weights.push(1.0); }
       else if (r.type_id === "tool_environment") { defs.push("# Agent environment: pass environment_factory=... to GRPOTrainer; see the TRL GRPO docs."); }
@@ -197,6 +211,106 @@ RLC_METRICS = os.environ.get("RLC_METRICS_FILE", "metrics.jsonl")
 
 RLC_STAGE = os.environ.get("RLC_STAGE", "")
 RLC_VLLM_SERVER = os.environ.get("RLC_VLLM_SERVER", "")
+
+
+def rlc_import(spec):
+    """'package.module:function' -> the function, imported from your Project Code."""
+    import importlib
+    mod, _, name = spec.partition(":")
+    return getattr(importlib.import_module(mod), name)
+
+
+def rlc_load(path, prompt_builder=""):
+    """A Hugging Face dataset id, a file (.json, .jsonl, .parquet, .csv) or an s3:// file.
+    With a prompt builder, each row also gets a 'prompt' made by your function."""
+    from datasets import load_dataset
+    if path.startswith("s3://"):
+        import boto3
+        bucket, key = path[5:].split("/", 1)
+        local = os.path.join("/tmp/rlc-data", os.path.basename(key))
+        os.makedirs(os.path.dirname(local), exist_ok=True)
+        boto3.client("s3").download_file(bucket, key, local)
+        path = local
+    kind = {".json": "json", ".jsonl": "json", ".parquet": "parquet", ".csv": "csv"}.get(os.path.splitext(path)[1].lower())
+    ds = load_dataset(kind, data_files=path, split="train") if kind else load_dataset(path, split="train")
+    if prompt_builder:
+        build = rlc_import(prompt_builder)
+        ds = ds.map(lambda row: {"prompt": build(row)})
+    return ds
+
+
+_SKIP_KW = {"trainer_state", "log_extra", "log_metric", "environments", "completion_ids", "prompts"}
+
+
+def rlc_scorer(spec, result_key="", name="scorer", **extra):
+    """Wraps your scorer, called as fn(texts, rows, **extra), as a TRL reward function.
+    TRL passes every dataset column as a list; this rebuilds one row per answer."""
+    import inspect
+    fn = rlc_import(spec)
+    takes_step = "step" in inspect.signature(fn).parameters
+
+    def reward(completions, **kw):
+        texts = [c[0]["content"] if isinstance(c, list) else c for c in completions]
+        cols = [k for k, v in kw.items() if k not in _SKIP_KW and isinstance(v, list) and len(v) == len(texts)]
+        rows = [{k: kw[k][i] for k in cols} for i in range(len(texts))]
+        state = kw.get("trainer_state")
+        more = dict(extra, **({"step": state.global_step} if takes_step and state is not None else {}))
+        out = fn(texts, rows, **more)
+        return [float(o[result_key]) if result_key else float(o) for o in out]
+    reward.__name__ = name
+    return reward
+
+
+def rlc_judge(model_id, rubric, scale="1-10", max_fail_share=0.1, name="judge_reward", workers=16):
+    """An LLM judge on Amazon Bedrock (Converse API). Scores are scaled to 0-1.
+    The run stops when more than max_fail_share of the calls fail (counted after 64 calls),
+    because a judge that fails quietly turns its reward into a constant."""
+    import re
+    import threading
+    import boto3
+    from concurrent.futures import ThreadPoolExecutor
+    lo, hi = {"0-1": (0, 1), "1-5": (1, 5), "1-10": (1, 10)}[scale]
+    client = boto3.client("bedrock-runtime")
+    pool = ThreadPoolExecutor(workers)
+    lock, calls = threading.Lock(), {"n": 0, "failed": 0}
+    # Newer models reject temperature; some need thinking switched off to answer directly.
+    variants = [{"thinking": {"type": "disabled"}}, {"thinking": {"type": "between_tools"}}, None]
+
+    def ask(text):
+        for extra in list(variants):
+            try:
+                kw = {"additionalModelRequestFields": extra} if extra else {}
+                r = client.converse(modelId=model_id, messages=[{"role": "user", "content": [{"text": text}]}],
+                                    inferenceConfig={"maxTokens": 64}, **kw)
+                if variants[0] is not extra:
+                    variants.remove(extra)
+                    variants.insert(0, extra)
+                return "".join(c.get("text", "") for c in r["output"]["message"]["content"])
+            except client.exceptions.ValidationException:
+                continue
+        raise RuntimeError("the judge model accepted none of the request shapes")
+
+    def one(prompt, answer):
+        p = prompt[-1]["content"] if isinstance(prompt, list) else prompt
+        q = (f"Score the ANSWER to the PROMPT from {lo} to {hi} for: {rubric}.\\n"
+             f"Reply with the number only.\\n\\nPROMPT:\\n{p}\\n\\nANSWER:\\n{answer}")
+        try:
+            m = re.search(r"\\d+(?:\\.\\d+)?", ask(q))
+            return (min(hi, max(lo, float(m.group()))) - lo) / (hi - lo) if m else None
+        except Exception:
+            return None
+
+    def reward(prompts, completions, **kw):
+        texts = [c[0]["content"] if isinstance(c, list) else c for c in completions]
+        scores = list(pool.map(lambda pa: one(*pa), zip(prompts, texts)))
+        with lock:
+            calls["n"] += len(scores)
+            calls["failed"] += sum(s is None for s in scores)
+            if calls["n"] >= 64 and calls["failed"] > max_fail_share * calls["n"]:
+                raise RuntimeError(f"judge {model_id} failed on {calls['failed']} of {calls['n']} answers")
+        return [0.0 if s is None else s for s in scores]
+    reward.__name__ = name
+    return reward
 
 
 def rlc_stage(n):
@@ -334,7 +448,7 @@ def spin_pairs(model_id, demos, max_new_tokens):
       if (s.verl_filter_groups) lines.push(`# Dynamic sampling (drop same-reward groups) is set on the canvas, but TRL's GRPO has no such option, so it is left out here.`,
         `# In veRL it is algorithm.filter_groups: enable=True, metric=${s.verl_filter_groups.metric}, max_num_gen_batches=${s.verl_filter_groups.max_num_gen_batches} (see recipe.json).`);
       if (s.method === "spin") { spinStage(lines, s, i, ds); const body = lines.splice(stageStart).map(l => l ? "    " + l : l); lines.push(`if rlc_stage(${i + 1}):`, ...body, ""); return; }
-      lines.push(`train_dataset_${i + 1} = rlc_data(load_dataset(${ds}, split="train"))`);
+      lines.push(`train_dataset_${i + 1} = rlc_data(rlc_load(${ds}${s.data.prompt_builder ? ", " + py(s.data.prompt_builder) : ""}))`);
       const args = Object.entries(s.args).filter(([k]) => k !== "temperature" || ["grpo", "rloo", "online_dpo", "ppo"].includes(s.method));
       lines.push(`args_${i + 1} = rlc_args(${Cfg},`);
       lines.push(`    output_dir=${py(s.output_dir)},`);
@@ -390,7 +504,7 @@ def spin_pairs(model_id, demos, max_new_tokens):
     const start = s.model.fromStage ? py(s.model.id) : `rlc_model(${py(s.model.id)})`;
     lines.push(`# SPIN: ${sp.rounds} round(s). Round k trains on pairs written by round k-1's model, which is also its frozen reference`);
     lines.push(`# (DPOTrainer copies the model it is given as the reference). A trial run does one round with short answers.`);
-    lines.push(`demos_${n} = rlc_data(load_dataset(${ds}, split="train"))`);
+    lines.push(`demos_${n} = rlc_data(rlc_load(${ds}))`);
     lines.push(`model_${n} = ${start}`);
     lines.push(`previous_pairs_${n} = None`);
     lines.push(`for round_${n} in range(1 if RLC_SMOKE else ${sp.rounds}):`);

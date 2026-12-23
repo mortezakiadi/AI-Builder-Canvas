@@ -359,3 +359,11 @@ L["vllm_colocate"] = {"plain": "Where vLLM generates rollouts: on the training G
                       "role": "Plugs into an online trainer's add-ons port."}
 L["model_registry_rl"] = {"plain": "Stores the trained checkpoint with its config, data versions and evaluation results.", "role": "After training, before serving."}
 L["serve_policy"] = {"plain": "Deploys the trained policy behind an API with vLLM or SGLang.", "role": "The end of a pipeline."}
+L["custom_scorer"] = {"tex": [r"[[r]]([[x]],[[y]]) = f\big([[y]],\ \text{row}([[x]])\big)"],
+                      "plain": "Your own function f reads {{y:the answer}} and the whole dataset row of {{x:the prompt}} (every column, not just the prompt) and returns {{r:the reward}}. It can run many checks, weigh them, ask a judge, and cap the score when a rule is broken.",
+                      "example": "A quiz-writing task: 17 code checks with a weight per step give 0.80, the judge's 4 yes/no checks give 0.75, the mix is 0.78; the marked answer is wrong, so the score is halved to 0.39.",
+                      "role": "Plugs into a trainer's reward input, alone or through a Reward Combiner. Its code comes from Project Code."}
+L["custom_eval"] = {"plain": "Runs your own evaluation command on the trained model, in a GPU job that has your Project Code. Whatever it writes to /out is copied to S3 next to the model.",
+                    "role": "After the last trainer, on prompts the model never trained on."}
+L["project_code"] = {"plain": "Your own folder of code and data. The setup script packs it and uploads it to S3; every job downloads and unpacks it, then runs inside it, so your scorer, prompt builder and data files are all there.",
+                     "role": "Plugs into a trainer's add-ons port. Parts that name module:function look for it here."}

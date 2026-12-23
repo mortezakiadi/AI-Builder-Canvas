@@ -1,0 +1,208 @@
+{
+ "name": "Post-Training-with-RL: GRPO with the quiz-item reward",
+ "nodes": [
+  {
+   "id": "n1",
+   "type_id": "base_model",
+   "x": 40,
+   "y": 60,
+   "params": {
+    "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+    "size_b": 1.5,
+    "dtype": "bfloat16"
+   }
+  },
+  {
+   "id": "n2",
+   "type_id": "prompt_dataset",
+   "x": 40,
+   "y": 220,
+   "params": {
+    "dataset": "data/prompts_train.jsonl",
+    "size": 200,
+    "format": "conversational",
+    "reference": "your own columns (for your scorer)",
+    "prompt_builder": "task.prompt:build_messages"
+   }
+  },
+  {
+   "id": "n3",
+   "type_id": "custom_scorer",
+   "x": 40,
+   "y": 380,
+   "params": {
+    "function": "task.reward:batch_rewards",
+    "extra": "mode=\"hybrid\"",
+    "result_key": "outcome",
+    "calls_bedrock": true,
+    "env": "JUDGE_PROVIDER=bedrock TRAIN_JUDGE=us.anthropic.claude-haiku-5-5 FINAL_JUDGE=us.anthropic.claude-sonnet-5-5 MAX_JUDGE_FAIL=0.1 JUDGE_WORKERS=16 REWARD_LOG=/work/out/reward_log.jsonl BASE_MODEL=Qwen/Qwen2.5-1.5B-Instruct",
+    "weight": 1
+   }
+  },
+  {
+   "id": "n4",
+   "type_id": "grpo_trainer",
+   "x": 380,
+   "y": 220,
+   "params": {
+    "learning_rate": 0.000002,
+    "num_generations": 8,
+    "beta": 0,
+    "epsilon": 0.2,
+    "loss_type": "dapo",
+    "scale_rewards": "group",
+    "temperature": 1,
+    "max_completion_length": 700,
+    "per_device_train_batch_size": 4,
+    "gradient_accumulation_steps": 16,
+    "epochs": 2,
+    "gradient_checkpointing": true
+   },
+   "container": {
+    "rl": true,
+    "expanded": false,
+    "slots": {
+     "policy": "policy_slot",
+     "ref": "reference_model",
+     "rollout": "rollout_engine",
+     "groupfilter": "group_filter_off"
+    },
+    "params": {
+     "policy": {},
+     "ref": {
+      "share_weights_lora": true
+     },
+     "rollout": {
+      "engine": "vLLM",
+      "vllm_mode": "colocate",
+      "gpu_memory_utilization": 0.25,
+      "n": 4,
+      "temperature": 1,
+      "top_p": 1,
+      "max_new_tokens": 512
+     },
+     "groupfilter": {}
+    }
+   }
+  },
+  {
+   "id": "n5",
+   "type_id": "fw_trl",
+   "x": 380,
+   "y": 460,
+   "params": {
+    "version": "1.20"
+   }
+  },
+  {
+   "id": "n6",
+   "type_id": "gpu_pool",
+   "x": 540,
+   "y": 460,
+   "params": {
+    "gpu": "L40S 48GB",
+    "count": 1
+   }
+  },
+  {
+   "id": "n7",
+   "type_id": "project_code",
+   "x": 700,
+   "y": 460,
+   "params": {
+    "folder": "~/Documents/Post-Training-with-RL",
+    "python_path": "."
+   }
+  },
+  {
+   "id": "n8",
+   "type_id": "custom_eval",
+   "x": 720,
+   "y": 220,
+   "params": {
+    "command": "python3 -m jobs.generate --model {model} --prompts data/prompts_test.jsonl --n 4 --seed 3 --label canvas-grpo-hybrid --out /work/out/test_gen.jsonl && python3 -m jobs.score --prompts data/prompts_test.jsonl --gen /work/out/test_gen.jsonl --out /work/out/test_gen.final.jsonl --judge final | tee /work/out/score_summary.json",
+    "calls_bedrock": true,
+    "env": "JUDGE_PROVIDER=bedrock TRAIN_JUDGE=us.anthropic.claude-haiku-5-5 FINAL_JUDGE=us.anthropic.claude-sonnet-5-5 MAX_JUDGE_FAIL=0.1 JUDGE_WORKERS=16 REWARD_LOG=/work/out/reward_log.jsonl BASE_MODEL=Qwen/Qwen2.5-1.5B-Instruct"
+   }
+  }
+ ],
+ "edges": [
+  {
+   "id": "e9",
+   "source": {
+    "node": "n1",
+    "port": "out_model"
+   },
+   "target": {
+    "node": "n4",
+    "port": "in_model"
+   }
+  },
+  {
+   "id": "e10",
+   "source": {
+    "node": "n2",
+    "port": "out_prompts"
+   },
+   "target": {
+    "node": "n4",
+    "port": "in_prompts"
+   }
+  },
+  {
+   "id": "e11",
+   "source": {
+    "node": "n3",
+    "port": "out_reward"
+   },
+   "target": {
+    "node": "n4",
+    "port": "in_reward"
+   }
+  },
+  {
+   "id": "e12",
+   "source": {
+    "node": "n5",
+    "port": "out_fw"
+   },
+   "target": {
+    "node": "n4",
+    "port": "in_addons"
+   }
+  },
+  {
+   "id": "e13",
+   "source": {
+    "node": "n6",
+    "port": "out_compute"
+   },
+   "target": {
+    "node": "n4",
+    "port": "in_addons"
+   }
+  },
+  {
+   "id": "e14",
+   "source": {
+    "node": "n7",
+    "port": "out_code"
+   },
+   "target": {
+    "node": "n4",
+    "port": "in_addons"
+   }
+  },
+  {
+   "id": "e15",
+   "source": {
+    "node": "n4",
+    "port": "out_model"
+   },
+   "target": {
+    "node": "n8",
+    "port": "in_model"
+   }
+  }
+ ]
+}

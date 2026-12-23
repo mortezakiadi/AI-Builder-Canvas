@@ -529,7 +529,7 @@
       const top = cy; cy += 28;
       ws.forEach(n => { cy += box(n, cx + 20, cy) + 16; });
       svg = `<rect x="${cx}" y="${top}" width="${BW + 40}" height="${cy - top}" rx="12" fill="rgba(52,211,153,.05)" stroke="#34d399" stroke-dasharray="5 4"/>
-        <text x="${cx + 14}" y="${top + 18}" class="ib-h">GPU node pool “gpu-${esc(f)}” (Karpenter)</text>` + svg;
+        <text x="${cx + 14}" y="${top + 18}" class="ib-h">GPU node pool “gpu-${esc(f)}” (EKS Auto Mode)</text>` + svg;
       cy += 22;
     });
     if (cpu.length) {
@@ -577,7 +577,7 @@
     const render = () => {
       const tabs = ["diagram", ...names];
       modal("Infrastructure: Kubernetes on Amazon EKS", `
-        <p class="lead">How this pipeline would run on an EKS cluster. Each training stage is one GPU workload that reads and writes S3; GPU nodes come and go with Karpenter. The manifests are a starting point: review them before applying.</p>
+        <p class="lead">How this pipeline runs on an EKS Auto Mode cluster. Each training stage is one GPU job: it copies its code and inputs from S3, trains on the node's own disk, and copies the results back. GPU nodes appear only while a job needs one. "Download all" gives the manifests and the scripts that create the cluster, run the pipeline and delete everything again (see its README).</p>
         ${m.warnings.length ? `<p class="warnline">${m.warnings.map(esc).join("<br>")}</p>` : ""}
         ${(m.advice || []).length ? `<div class="adv"><div class="adv-h">Best-practice review: how to split each stage across pods</div>${m.advice.map((a, i) => `<div class="adv-row ${a.level}">
           <span class="adv-badge">${{ change: "Recommended", consider: "Consider", ok: "Fine as is" }[a.level]}</span><div class="adv-t"><b>${esc(a.title)}</b><div>${esc(a.why)}</div></div>
@@ -805,7 +805,7 @@
       <li><b>Learn:</b> the Learn button on a palette item opens its lesson: how it works, the math, pitfalls, papers.</li>
       <li><b>Saving:</b> the design autosaves in this browser. Save names it; Open lists saved designs and imports files.</li>
       <li><b>Ask:</b> type a question in the box at the top, such as “what is the advantage function?” or “how did chain-of-thought emerge in DeepSeek-R1?”. The answer explains it, shows the formula with clickable pieces, lists the icons to drop, and can build the example on the canvas with you step by step.</li>
-      <li><b>Infrastructure:</b> shows how the pipeline would run on Kubernetes (Amazon EKS): one GPU workload per training stage, S3 storage, Karpenter node pools, a vLLM server when the trainer box uses server mode, and the evaluation and serving workloads. Download the starter manifests as a zip.</li>
+      <li><b>Infrastructure:</b> shows how the pipeline runs on Kubernetes (Amazon EKS Auto Mode): one GPU job per training stage, an S3 bucket for code, data and results, GPU node pools, a vLLM server when the trainer box uses server mode, and the evaluation and serving workloads. Download all gives the manifests plus setup, run and teardown scripts.</li>
       <li><b>Export recipe:</b> a TRL starting script, a framework-neutral recipe, and the design file.</li>
       <li><b>Delete:</b> click a part or a line to select it, then press Delete or Backspace, or use the red Delete button at the top of the Properties panel. Shift + drag selects several parts. To delete a whole pipeline box, click its title tab (or "Select its box" on any part inside) and press Delete: the box goes with all its parts and lines. Undo brings it back.</li>
       <li><b>Move and zoom:</b> drag empty space or scroll to move around; pinch, or hold Ctrl/⌘ and scroll, to zoom; Fit shows everything.</li>

@@ -423,7 +423,7 @@
         out.push({ rule_id: "same_judge", severity: "warning", node_id: n.id, message: `${name(v, n)} uses the same judge that produced the training reward. The policy has learned to please that judge, so the win rate is inflated. Use a different judge.` });
     });
     // no evaluation at all for a training design
-    if (tr.length && !v.nodes.some(n => ["benchmark_eval", "win_rate_eval", "human_eval", "safety_eval", "final_checker"].includes(n.type_id)))
+    if (tr.length && !v.nodes.some(n => ["benchmark_eval", "win_rate_eval", "human_eval", "safety_eval", "final_checker", "custom_eval"].includes(n.type_id)))
       out.push({ rule_id: "no_eval", severity: "warning", node_id: "", add: "benchmark_eval", message: "Nothing measures the trained model on held-out prompts, so there is no evidence it improved." });
     // online RL without monitoring
     if (tr.some(t => ONLINE.has(v.comp(t).method)) && !v.present.has("reward_hacking_monitor") && !v.present.has("experiment_tracker"))

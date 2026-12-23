@@ -4336,6 +4336,69 @@
    "scenarios": []
   }
  },
+ "custom_scorer": {
+  "tex": [
+   "[[r]]([[x]],[[y]]) = f\\big([[y]],\\ \\text{row}([[x]])\\big)"
+  ],
+  "plain": "Your own function f reads {{y:the answer}} and the whole dataset row of {{x:the prompt}} (every column, not just the prompt) and returns {{r:the reward}}. It can run many checks, weigh them, ask a judge, and cap the score when a rule is broken.",
+  "example": "A quiz-writing task: 17 code checks with a weight per step give 0.80, the judge's 4 yes/no checks give 0.75, the mix is 0.78; the marked answer is wrong, so the score is halved to 0.39.",
+  "role": "Plugs into a trainer's reward input, alone or through a Reward Combiner. Its code comes from Project Code.",
+  "parts": {
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "y": {
+    "tex": "y",
+    "color": "#cbd5e1",
+    "name": "An answer",
+    "what": "One completion the model wrote (or that is in the dataset) for prompt x."
+   }
+  },
+  "order": [
+   "r",
+   "x",
+   "y"
+  ],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "custom_eval": {
+  "plain": "Runs your own evaluation command on the trained model, in a GPU job that has your Project Code. Whatever it writes to /out is copied to S3 next to the model.",
+  "role": "After the last trainer, on prompts the model never trained on.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Evaluation & Ablation",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "project_code": {
+  "plain": "Your own folder of code and data. The setup script packs it and uploads it to S3; every job downloads and unpacks it, then runs inside it, so your scorer, prompt builder and data files are all there.",
+  "role": "Plugs into a trainer's add-ons port. Parts that name module:function look for it here.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Frameworks & Infra",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
  "dataset_corpus": {
   "plain": "The raw text the model learns from. Its size, cleanliness and mix of topics decide much of what the model can do.",
   "role": "The very start of a training pipeline; feeds the data loader or a cleaning step.",

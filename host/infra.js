@@ -1,14 +1,20 @@
 /* RL Post-Training Canvas — Kubernetes (Amazon EKS) infrastructure view.
  * Turns a pipeline design into (1) an architecture model the host draws and
- * (2) starter manifests: namespace, S3 storage, Karpenter node pools, one
- * training workload per stage, vLLM servers, sandboxes, evaluation and serving.
+ * (2) a deployment kit: scripts that create an EKS Auto Mode cluster, an S3 bucket,
+ * an ECR image built by CodeBuild and the pods' IAM role; then the manifests for
+ * one training job per stage, vLLM servers, sandboxes, evaluation and serving.
  *
- * Names checked against each project's docs on 2026-12-21:
- *   KubeRay RayJob (ray.io/v1), Karpenter NodePool (karpenter.sh/v1),
- *   Mountpoint for Amazon S3 CSI driver (s3.csi.aws.com),
+ * Jobs copy what they need from S3 to node-local disk at the start and copy their
+ * results back at the end (no S3 file-system mount: model caches and checkpoint
+ * writers rename files, which S3 mounts do not support).
+ *
+ * Names checked against each project's docs on 2026-12-22:
+ *   EKS Auto Mode NodePool (karpenter.sh/v1) and NodeClass (eks.amazonaws.com/v1),
+ *   labels eks.amazonaws.com/instance-family and instance-gpu-count; Auto Mode
+ *   ships the NVIDIA device plugin and the Pod Identity agent.
+ *   KubeRay RayJob (ray.io/v1),
  *   TRL vLLM server mode: `VLLM_SERVER_DEV_MODE=1 vllm serve ... --weight-transfer-config '{"backend": "nccl"}'`
  *   and GRPOConfig(vllm_mode="server", vllm_server_base_url=...).
- * Everything here is a starting point to review, not a tested deployment.
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -23,8 +29,9 @@
     "H100 80GB": { family: "p5", max: 8, mem: 80 }, "H200 141GB": { family: "p5e", max: 8, mem: 141 },
   };
   const NS = "rl-canvas";
-  const TRAIN_IMAGE = "YOUR_REGISTRY/rl-canvas-trainer:latest";
-  const VLLM_IMAGE = "vllm/vllm-openai:latest";
+  const TRAIN_IMAGE = "YOUR_REGISTRY/rl-canvas-trainer:v1";
+  // TRL 1.20 accepts vLLM >= 0.23 and < 0.36; pin the base image so a rebuild gets the same stack.
+  const VLLM_IMAGE = "vllm/vllm-openai:v0.35.0";
 
   const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "x";
 
@@ -86,10 +93,10 @@
         sub: `${isRay ? "RayJob (KubeRay)" : nodeCount > 1 ? `Indexed Job, ${nodeCount} pods` : "Job, 1 pod"} · ${gpuCount} × ${gpuType.split(" ")[0]} (${g.family})`,
         inside, group: "gpu", stage, family: g.family,
         placement: [`nodeSelector: instance-family=${g.family}`, "tolerates taint nvidia.com/gpu", ...(nodeCount > 1 ? [`podAntiAffinity: 1 pod per node (${nodeCount} nodes)`] : [])],
-        mounts: ["S3 at /checkpoints", "script at /app", "HF_TOKEN from Secret"] });
+        mounts: ["code + inputs copied from S3 to /work", "script at /app", "results copied to S3 at the end"] });
       links.push({ from: lastCkpt || (s.model.fromStage ? "s3" : (usesHub ? "hub" : "s3")), to: wid, label: lastCkpt ? `checkpoint of stage ${stage - 1}` : "base model", kind: "data" });
       if (s.data.dataset) links.push({ from: /^s3:|^\//.test(s.data.dataset) || !usesHub ? "s3" : "hub", to: wid, label: "training data", kind: "data" });
-      links.push({ from: wid, to: "s3", label: `checkpoint → /checkpoints/${s.output_dir}`, kind: "data" });
+      links.push({ from: wid, to: "s3", label: `model → runs/${s.output_dir}/model`, kind: "data" });
       lastCkpt = wid;
 
       // vLLM server mode: its own Deployment on its own GPUs
@@ -111,12 +118,12 @@
         }
         links.push({ from: wid, to: "sandbox", label: "run tests", kind: "data" });
       }
-      if (rw.includes("llm_judge_reward")) {
-        if (!nodes.some(n => n.id === "judge")) nodes.push({ id: "judge", kind: "external", label: "Judge model endpoint", sub: "Amazon Bedrock or a vLLM Deployment", group: "external" });
+      if (rw.includes("llm_judge_reward") || (s.rewards || []).some(r => r.type_id === "custom_scorer" && (r.params || {}).calls_bedrock)) {
+        if (!nodes.some(n => n.id === "judge")) nodes.push({ id: "judge", kind: "external", label: "Judge model", sub: "Amazon Bedrock", group: "external" });
         links.push({ from: wid, to: "judge", label: "score answers", kind: "data" });
       }
       files[`k8s/${10 + stage}-stage${stage}-2-train-${slug(s.method)}.yaml`] = isRay ? rayJobYaml(stage, s, name, perNode, nodeCount, g.family)
-        : jobYaml(stage, s, name, perNode, nodeCount, g.family, vllmServer);
+        : jobYaml(stage, s, name, perNode, nodeCount, g.family, vllmServer, recipe);
       if (isRay && s.framework === "OpenRLHF") warnings.push(`${s.name}: the RayJob runs a placeholder entrypoint. Replace it with your OpenRLHF launch command (see recipe.json).`);
       if (isRay && s.framework === "veRL") warnings.push(`${s.name}: the RayJob runs a placeholder entrypoint. Replace it with your veRL launch command and the settings in recipe.json.`);
     });
@@ -130,19 +137,20 @@
       else { nodes.push({ id: "tracker", kind: "deployment", label: b, sub: "Deployment + Service · CPU", group: "cpu" }); files["k8s/07-tracker.yaml"] = trackerYaml(b); }
       recipe.stages.forEach((s, i) => links.push({ from: `w${i + 1}`, to: "tracker", label: "metrics", kind: "metric" }));
     }
-    const evals = v.nodes.filter(n => ["benchmark_eval", "win_rate_eval", "safety_eval", "final_checker"].includes(n.type_id));
+    const evals = v.nodes.filter(n => ["benchmark_eval", "win_rate_eval", "safety_eval", "final_checker", "custom_eval"].includes(n.type_id));
     if (evals.length && lastCkpt) {
       nodes.push({ id: "eval", kind: "job", label: "Evaluation", sub: `Job · 1 GPU · ${evals.map(e => v.comp(e).display_name.split(" (")[0]).join(", ")}`, group: "gpu",
-        family: (Object.values(pools)[0] || { family: "g6e" }).family, mounts: ["S3 at /checkpoints"] });
+        family: (Object.values(pools)[0] || { family: "g6e" }).family, mounts: ["model + code copied from S3"] });
+      if (!evals.some(e => e.type_id === "custom_eval")) warnings.push("Evaluation: only Your Evaluation (command) runs for real. The other evaluation parts export a job that prints what to run and stops.");
       links.push({ from: "s3", to: "eval", label: "final checkpoint + held-out prompts", kind: "data" });
       links.push({ from: "eval", to: "s3", label: "scores", kind: "data" });
-      files["k8s/90-evaluation.yaml"] = evalYaml(recipe, Object.values(pools)[0] || { family: "g6e" });
+      files["k8s/90-evaluation.yaml"] = evalYaml(recipe, Object.values(pools)[0] || { family: "g6e" }, v, P);
     }
     const serve = v.nodes.find(n => n.type_id === "serve_policy");
     if (serve && lastCkpt) {
       const replicas = Number(P(serve, "replicas")) || 1;
       nodes.push({ id: "serve", kind: "deployment", label: `Serving (${P(serve, "engine")})`, sub: `Deployment + Service · ${replicas} replica${replicas > 1 ? "s" : ""} · 1 GPU each`, group: "gpu",
-        family: (Object.values(pools)[0] || { family: "g6e" }).family, placement: ["topologySpread: across zones"], mounts: ["S3 at /checkpoints"] });
+        family: (Object.values(pools)[0] || { family: "g6e" }).family, placement: ["topologySpread: across zones"], mounts: ["model copied from S3 at start"] });
       links.push({ from: "s3", to: "serve", label: "final weights", kind: "data" });
       files["k8s/95-serving.yaml"] = serveYaml(recipe, P(serve, "engine"), replicas, Object.values(pools)[0] || { family: "g6e" });
     }
@@ -151,13 +159,14 @@
     const totalGpus = Object.values(pools).reduce((a, p) => a + p.gpus * Math.max(1, p.nodes), 0) + (evals.length ? 1 : 0) + (serve ? Number(P(serve, "replicas")) || 1 : 0);
     files["k8s/00-namespace-access.yaml"] = namespaceYaml(totalGpus);
     files["k8s/01-secrets.yaml"] = secretsYaml(!!tracker && P(tracker, "backend") === "Weights & Biases");
-    files["k8s/02-storage-s3.yaml"] = storageYaml();
+    files["k8s/02-settings.yaml"] = settingsYaml(recipe);
     files["k8s/03-node-pools.yaml"] = nodepoolsYaml(Object.values(pools));
     files["k8s/04-network-policies.yaml"] = netpolYaml(nodes.some(n => n.id === "sandbox"));
     files["k8s/05-training-script.yaml"] = scriptConfigMap(R.trlScript(recipe));
     const objects = diagramObjects(nodes, Object.values(pools), recipe, { usesHub, tracker: tracker && P(tracker, "backend"), ray: recipe.stages.some(s => s.framework === "veRL" || s.framework === "OpenRLHF"), sandbox: nodes.some(n => n.id === "sandbox") });
     files["k8s/Dockerfile"] = dockerfile();
-    files["k8s/README.md"] = readme(Object.keys(files).sort(), warnings);
+    Object.assign(files, deployKit(recipe, Object.values(pools), !!(evals.length && lastCkpt && evals.some(e => e.type_id === "custom_eval")), !!(serve && lastCkpt)));
+    files["k8s/README.md"] = readme(Object.keys(files).filter(f => f.startsWith("k8s/")).sort(), warnings);
     const ordered = Object.fromEntries(Object.keys(files).sort().map(k => [k, files[k]]));
     return { nodes, links, files: ordered, warnings, advice, pools: Object.values(pools), stages: recipe.stages.length, ...objects };
   }
@@ -204,23 +213,21 @@
   // cluster add-ons, the namespace's configuration objects, node pools, and how they connect.
   function diagramObjects(nodes, pools, recipe, o) {
     const aws = [{ id: "s3", icon: "aws/Arch_Amazon-Simple-Storage-Service_48.svg", label: "Amazon S3", sub: "YOUR_BUCKET: data, checkpoints" },
-      { id: "iam", icon: "aws/Res_AWS-Identity-Access-Management_Role_48.svg", label: "IAM role", sub: "S3 read/write for the pods" },
-      { id: "ecr", icon: "aws/Arch_Amazon-Elastic-Container-Registry_48.svg", label: "Amazon ECR", sub: "trainer image" }];
+      { id: "iam", icon: "aws/Res_AWS-Identity-Access-Management_Role_48.svg", label: "IAM role", sub: recipe.bedrock ? "S3 bucket + Bedrock invoke, for the pods" : "S3 bucket read/write, for the pods" },
+      { id: "ecr", icon: "aws/Arch_Amazon-Elastic-Container-Registry_48.svg", label: "Amazon ECR", sub: "trainer image, built by CodeBuild" }];
     const external = [];
     if (o.usesHub) external.push({ id: "hub", label: "Hugging Face Hub", sub: "base models, datasets", mono: "HF" });
     if (o.tracker === "Weights & Biases") external.push({ id: "tracker", label: "Weights & Biases", sub: "run metrics", mono: "W&B" });
-    if (nodes.some(n => n.id === "judge")) aws.push({ id: "judge", icon: "aws/Arch_Amazon-Bedrock_48.svg", label: "Judge model", sub: "Amazon Bedrock or a vLLM Deployment" });
-    const addons = [{ id: "karpenter", label: "Karpenter", sub: "launches and removes nodes", mono: "K" },
-      { id: "nvidia", label: "NVIDIA device plugin", sub: "exposes nvidia.com/gpu", mono: "NV" },
-      { id: "s3csi", label: "Mountpoint S3 CSI driver", sub: "mounts S3 as a volume", mono: "CSI" },
-      { id: "podid", label: "Pod Identity agent", sub: "gives pods the IAM role", mono: "ID" }];
+    if (nodes.some(n => n.id === "judge")) aws.push({ id: "judge", icon: "aws/Arch_Amazon-Bedrock_48.svg", label: "Judge model", sub: "Amazon Bedrock (Converse API)" });
+    const addons = [{ id: "karpenter", label: "EKS Auto Mode", sub: "launches and removes nodes (managed Karpenter)", mono: "K" },
+      { id: "nvidia", label: "NVIDIA device plugin", sub: "built into Auto Mode nodes", mono: "NV" },
+      { id: "podid", label: "Pod Identity agent", sub: "built into Auto Mode; gives pods the IAM role", mono: "ID" }];
     if (o.ray) addons.push({ id: "kuberay", label: "KubeRay operator", sub: "runs RayJobs", mono: "Ray" });
     if (o.sandbox) addons.push({ id: "gvisor", label: "gVisor (runsc)", sub: "sandboxed container runtime", mono: "gV" });
     const config = [{ id: "sa", icon: "k8s/sa.svg", label: "rl-trainer", sub: "ServiceAccount" },
       { id: "secret", icon: "k8s/secret.svg", label: "rl-canvas-tokens", sub: "Secret: HF_TOKEN" },
       { id: "cm", icon: "k8s/cm.svg", label: "rl-canvas-script", sub: "ConfigMap: train_trl.py" },
-      { id: "pvc", icon: "k8s/pvc.svg", label: "rl-canvas-s3", sub: "PersistentVolumeClaim" },
-      { id: "pv", icon: "k8s/pv.svg", label: "rl-canvas-s3", sub: "PersistentVolume (S3)" },
+      { id: "pvc", icon: "k8s/cm.svg", label: "rl-canvas-settings", sub: "ConfigMap: bucket, region, code version, your settings" },
       { id: "netpol", icon: "k8s/netpol.svg", label: "network rules", sub: o.sandbox ? "same-namespace only; sandbox no egress" : "same-namespace only" },
       { id: "quota", icon: "k8s/quota.svg", label: "rl-canvas-quota", sub: "ResourceQuota: GPU ceiling" }];
     const poolList = pools.map(p => ({ id: "pool-" + p.family, family: p.family, label: `NodePool gpu-${p.family}`, gpu: true,
@@ -229,13 +236,12 @@
     const infraLinks = [
       { from: "sa", to: "iam", label: "Pod Identity: pods act as this role", kind: "security" },
       { from: "iam", to: "s3", label: "allows read/write", kind: "security" },
-      { from: "pvc", to: "pv", label: "bound to", kind: "config" },
-      { from: "pv", to: "s3", label: "mounted by the S3 CSI driver", kind: "data" },
       { from: "karpenter", to: "pools", label: "launches nodes for waiting pods", kind: "control" },
       { from: "ecr", to: "pools", label: "image pull", kind: "data" },
       { from: "cm", to: "workloads", label: "mounted at /app", kind: "config" },
       { from: "secret", to: "workloads", label: "env HF_TOKEN", kind: "security" },
-      { from: "pvc", to: "workloads", label: "mounted at /checkpoints", kind: "data" },
+      { from: "pvc", to: "workloads", label: "environment variables", kind: "config" },
+      { from: "s3", to: "workloads", label: "code, data, models in; results out", kind: "data" },
     ];
     return { aws, external, addons, config, poolList, infraLinks };
   }
@@ -247,9 +253,8 @@ kind: Namespace
 metadata:
   name: ${NS}
 ---
-# Give this service account S3 access with EKS Pod Identity (or IRSA):
-#   aws eks create-pod-identity-association --cluster-name YOUR_CLUSTER \\
-#     --namespace ${NS} --service-account rl-trainer --role-arn YOUR_ROLE_ARN
+# deploy/setup.sh links this service account to an IAM role with EKS Pod Identity,
+# so the pods can read and write the bucket (and call Bedrock when a part needs it).
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -309,62 +314,27 @@ spec:
 `;
     return y;
   }
-  function storageYaml() {
-    return header("S3 bucket mounted into pods with the Mountpoint for Amazon S3 CSI driver (EKS add-on aws-mountpoint-s3-csi-driver)") + `apiVersion: v1
-kind: PersistentVolume
+  function settingsYaml(recipe) {
+    const own = Object.entries(recipe.env || {}).map(([k, val]) => `  ${k}: ${JSON.stringify(String(val))}`).join("\n");
+    const pp = recipe.project ? `/work/${String(recipe.project.python_path || ".").replace(/^\.\/?/, "").replace(/\/$/, "")}`.replace(/\/$/, "") : "/work";
+    return header("Settings every job reads as environment variables. deploy/run.sh fills in the YOUR_ values.") + `apiVersion: v1
+kind: ConfigMap
 metadata:
-  name: rl-canvas-s3
-spec:
-  capacity:
-    storage: 1200Gi          # ignored by the driver, required by Kubernetes
-  accessModes: [ReadWriteMany]
-  storageClassName: ""
-  claimRef:
-    namespace: ${NS}
-    name: rl-canvas-s3
-  mountOptions:
-    - allow-delete
-    - region us-west-2       # your bucket's region
-  csi:
-    driver: s3.csi.aws.com
-    volumeHandle: rl-canvas-s3
-    volumeAttributes:
-      bucketName: YOUR_BUCKET
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: rl-canvas-s3
+  name: rl-canvas-settings
   namespace: ${NS}
-spec:
-  accessModes: [ReadWriteMany]
-  storageClassName: ""
-  resources:
-    requests:
-      storage: 1200Gi
-  volumeName: rl-canvas-s3
+data:
+  BUCKET: "YOUR_BUCKET"
+  AWS_REGION: "YOUR_REGION"
+  AWS_DEFAULT_REGION: "YOUR_REGION"
+  CODE_TAG: "YOUR_CODE_TAG"          # which upload of your Project Code the jobs unpack ("" = none)
+  HF_HOME: /work/.hf                 # model downloads go to the node's own disk
+  PYTHONPATH: "${pp}"
+  PYTHONUNBUFFERED: "1"
+  RLC_METRICS_FILE: /work/out/metrics.jsonl${own ? "\n  # from your parts on the canvas\n" + own : ""}
 `;
   }
   function nodepoolsYaml(pools) {
-    let y = header("Karpenter: how nodes are launched (EC2NodeClass) and which nodes may be launched (NodePools).\n# GPU nodes appear when a GPU pod is waiting and are removed 5 minutes after they are empty.") + `apiVersion: karpenter.k8s.aws/v1
-kind: EC2NodeClass
-metadata:
-  name: rl-canvas
-spec:
-  role: "KarpenterNodeRole-YOUR_CLUSTER"
-  amiSelectorTerms:
-    - alias: al2023@latest        # with an alias Karpenter picks the matching variant, including the NVIDIA one for GPU types
-  subnetSelectorTerms:
-    - tags:
-        karpenter.sh/discovery: "YOUR_CLUSTER"
-  securityGroupSelectorTerms:
-    - tags:
-        karpenter.sh/discovery: "YOUR_CLUSTER"
-  blockDeviceMappings:
-    - deviceName: /dev/xvda
-      ebs: { volumeSize: 200Gi, volumeType: gp3, encrypted: true }   # room for large container images
----
-`;
+    let y = header("EKS Auto Mode node pools. Auto Mode is managed Karpenter: a GPU node appears when a GPU pod is waiting\n# and is removed 5 minutes after it is empty. deploy/setup.sh creates the rl-canvas-gpu NodeClass\n# (the cluster's default NodeClass with a 200 GiB disk, room for the trainer image and model downloads).");
     pools.forEach(p => {
       y += `apiVersion: karpenter.sh/v1
 kind: NodePool
@@ -374,19 +344,24 @@ spec:
   template:
     spec:
       nodeClassRef:
-        group: karpenter.k8s.aws
-        kind: EC2NodeClass
-        name: rl-canvas
+        group: eks.amazonaws.com
+        kind: NodeClass
+        name: rl-canvas-gpu
       requirements:
-        - key: karpenter.k8s.aws/instance-family
+        - key: eks.amazonaws.com/instance-family
           operator: In
           values: ["${p.family}"]
+        - key: eks.amazonaws.com/instance-gpu-count
+          operator: In
+          values: ["${p.gpus}"]         # exactly the GPUs one pod asks for; Auto Mode picks the size that has room
         - key: karpenter.sh/capacity-type
           operator: In
           values: ["on-demand"]
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64"]
       taints:
         - key: nvidia.com/gpu
-          value: "true"
           effect: NoSchedule
   limits:
     nvidia.com/gpu: ${p.gpus * Math.max(1, p.nodes)}
@@ -396,93 +371,107 @@ spec:
 ---
 `;
     });
-    return y + `apiVersion: karpenter.sh/v1
-kind: NodePool
-metadata:
-  name: cpu
-spec:
-  template:
-    spec:
-      nodeClassRef:
-        group: karpenter.k8s.aws
-        kind: EC2NodeClass
-        name: rl-canvas
-      requirements:
-        - key: karpenter.k8s.aws/instance-category
-          operator: In
-          values: ["m", "c"]
-  limits:
-    cpu: "64"
-`;
+    return y.replace(/---\n$/, "");
   }
   function podCommon(perNode, family) {
     return `      serviceAccountName: rl-trainer
+      enableServiceLinks: false   # otherwise a Service named "vllm" injects VLLM_PORT and breaks vLLM
       nodeSelector:
-        karpenter.k8s.aws/instance-family: ${family}
+        eks.amazonaws.com/compute-type: auto
+        eks.amazonaws.com/instance-family: ${family}
       tolerations:
         - key: nvidia.com/gpu
           operator: Exists
           effect: NoSchedule
       volumes:
-        - name: s3
-          persistentVolumeClaim:
-            claimName: rl-canvas-s3
+        - name: work
+          emptyDir: { sizeLimit: 150Gi }   # code, data, model downloads and outputs, on the node's disk
         - name: script
           configMap:
             name: rl-canvas-script
         - name: shm
           emptyDir:
             medium: Memory
-            sizeLimit: 32Gi`;
+            sizeLimit: 16Gi`;
   }
-  function trainContainer(stage, s, perNode, extraEnv, cmd) {
-    return `        - name: trainer
-          image: ${TRAIN_IMAGE}
-          workingDir: /checkpoints
+  // The job's shell program: unpack the code, fetch earlier stages' models, run,
+  // then copy the results to S3 even when the run failed, and exit with its code.
+  function wrapRun(run, cmd, needs, saves) {
+    const L = [
+      "set -eo pipefail",
+      "mkdir -p /work/out && cd /work",
+      'if [ -n "$CODE_TAG" ]; then aws s3 cp "s3://$BUCKET/code/$CODE_TAG.tgz" - --quiet | tar xz; fi',
+      ...needs.map(d => `aws s3 cp "s3://$BUCKET/runs/${d}/model" "/work/${d}" --recursive --quiet`),
+      `echo "run ${run} code \${CODE_TAG:-none}" > /work/out/run_info.txt`,
+      "nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv >> /work/out/run_info.txt 2>/dev/null || true",
+      "set +e",
+      `( ${cmd} ) 2>&1 | tee /work/out/log.txt`,
+      "rc=${PIPESTATUS[0]}",
+      'echo "exit $rc" >> /work/out/run_info.txt',
+      ...saves.map(d => `[ -d "/work/${d}" ] && aws s3 cp "/work/${d}" "s3://$BUCKET/runs/${d}/model" --recursive --quiet --exclude "checkpoint-*"`),
+      `aws s3 cp /work/out "s3://$BUCKET/runs/${run}/out" --recursive --quiet`,
+      "exit $rc",
+    ];
+    return L.map(l => "              " + l).join("\n");
+  }
+  function container(name, image, gpus, cpu, mem, script, extraEnv) {
+    return `        - name: ${name}
+          image: ${image}
+          workingDir: /work
           command: ["bash", "-c"]
           args:
-            - ${cmd}
+            - |
+${script}
           securityContext:
             allowPrivilegeEscalation: false
-            capabilities: { drop: [ALL] }
-          env:
-            - name: HF_TOKEN
-              valueFrom: { secretKeyRef: { name: rl-canvas-tokens, key: HF_TOKEN, optional: true } }
-            - name: WANDB_API_KEY
-              valueFrom: { secretKeyRef: { name: rl-canvas-tokens, key: WANDB_API_KEY, optional: true } }
-            - name: RLC_STAGE
-              value: "${stage}"           # train_trl.py runs only this stage
-            - name: HF_HOME
-              value: /checkpoints/.hf-cache${extraEnv}
+          envFrom:
+            - configMapRef: { name: rl-canvas-settings }
+            - secretRef: { name: rl-canvas-tokens, optional: true }
+          env:${extraEnv || ""}
+            - name: RLC_RUN
+              value: "${name}"
           resources:
+            requests: { cpu: "${cpu}", memory: ${mem} }
             limits:
-              nvidia.com/gpu: ${perNode}
+              nvidia.com/gpu: ${gpus}
           volumeMounts:
-            - { name: s3, mountPath: /checkpoints }
+            - { name: work, mountPath: /work }
             - { name: script, mountPath: /app }
             - { name: shm, mountPath: /dev/shm }`;
   }
-  function jobYaml(stage, s, name, perNode, nodeCount, family, vllmServer) {
+  function stageNeeds(recipe, s) {
+    return s.model.fromStage ? [s.model.id] : [];
+  }
+  function trainContainer(stage, s, perNode, extraEnv, cmd, recipe) {
+    const env = `
+            - name: RLC_STAGE
+              value: "${stage}"           # train_trl.py runs only this stage${extraEnv}`;
+    return container("trainer", TRAIN_IMAGE, perNode, 6 * perNode, `${48 * perNode}Gi`, wrapRun(`stage${stage}`, cmd, stageNeeds(recipe, s), [s.output_dir]), env);
+  }
+  function jobYaml(stage, s, name, perNode, nodeCount, family, vllmServer, recipe) {
     const extra = vllmServer ? `
             - name: RLC_VLLM_SERVER
               value: http://vllm-${stage}:8000    # the trainer sets vllm_server_base_url to this` : "";
     if (nodeCount <= 1) {
-      return header(`Stage ${stage}: ${s.name} — a Kubernetes Job on ${perNode} GPU(s)`) + `apiVersion: batch/v1
+      return header(`Stage ${stage}: ${s.name}, a Kubernetes Job on ${perNode} GPU(s)`) + `apiVersion: batch/v1
 kind: Job
 metadata:
   name: ${name}
   namespace: ${NS}
 spec:
   backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
   template:
+    metadata:
+      labels: { app: rl-canvas, stage: "${stage}" }
     spec:
       restartPolicy: Never
 ${podCommon(perNode, family)}
       containers:
-${trainContainer(stage, s, perNode, extra, `accelerate launch --num_processes ${perNode} /app/train_trl.py`)}
+${trainContainer(stage, s, perNode, extra, `accelerate launch --num_processes ${perNode} /app/train_trl.py`, recipe)}
 `;
     }
-    return header(`Stage ${stage}: ${s.name} — ${nodeCount} pods × ${perNode} GPUs with torchrun (Indexed Job + headless Service)`) + `apiVersion: v1
+    return header(`Stage ${stage}: ${s.name}, ${nodeCount} pods × ${perNode} GPUs with torchrun (Indexed Job + headless Service)`) + `apiVersion: v1
 kind: Service
 metadata:
   name: ${name}
@@ -502,6 +491,7 @@ spec:
   completions: ${nodeCount}
   parallelism: ${nodeCount}
   backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
   template:
     spec:
       subdomain: ${name}
@@ -514,11 +504,11 @@ spec:
               topologyKey: kubernetes.io/hostname
 ${podCommon(perNode, family)}
       containers:
-${trainContainer(stage, s, perNode, extra, `torchrun --nnodes ${nodeCount} --nproc_per_node ${perNode} --node_rank $JOB_COMPLETION_INDEX --master_addr ${name}-0.${name} --master_port 29500 /app/train_trl.py`)}
+${trainContainer(stage, s, perNode, extra, `torchrun --nnodes ${nodeCount} --nproc_per_node ${perNode} --node_rank $JOB_COMPLETION_INDEX --master_addr ${name}-0.${name} --master_port 29500 /app/train_trl.py`, recipe)}
 `;
   }
   function rayJobYaml(stage, s, name, perNode, nodeCount, family) {
-    return header(`Stage ${stage}: ${s.name} on ${s.framework} — a KubeRay RayJob (needs the KubeRay operator)`) + `apiVersion: ray.io/v1
+    return header(`Stage ${stage}: ${s.name} on ${s.framework}, a KubeRay RayJob (needs the KubeRay operator)`) + `apiVersion: ray.io/v1
 kind: RayJob
 metadata:
   name: ${name}
@@ -534,17 +524,18 @@ spec:
       template:
         spec:
           serviceAccountName: rl-trainer
+          enableServiceLinks: false
           containers:
             - name: ray-head
               image: ${TRAIN_IMAGE}
+              envFrom: [{ configMapRef: { name: rl-canvas-settings } }]
               resources:
                 limits: { cpu: "8", memory: 32Gi }
               volumeMounts:
-                - { name: s3, mountPath: /checkpoints }
+                - { name: work, mountPath: /work }
           volumes:
-            - name: s3
-              persistentVolumeClaim:
-                claimName: rl-canvas-s3
+            - name: work
+              emptyDir: { sizeLimit: 100Gi }
     workerGroupSpecs:
       - groupName: gpu
         replicas: ${nodeCount}
@@ -554,8 +545,10 @@ spec:
         template:
           spec:
             serviceAccountName: rl-trainer
+            enableServiceLinks: false
             nodeSelector:
-              karpenter.k8s.aws/instance-family: ${family}
+              eks.amazonaws.com/compute-type: auto
+              eks.amazonaws.com/instance-family: ${family}
             tolerations:
               - key: nvidia.com/gpu
                 operator: Exists
@@ -563,19 +556,20 @@ spec:
             containers:
               - name: ray-worker
                 image: ${TRAIN_IMAGE}
+                envFrom: [{ configMapRef: { name: rl-canvas-settings } }]
                 resources:
                   limits:
                     nvidia.com/gpu: ${perNode}
                 volumeMounts:
-                  - { name: s3, mountPath: /checkpoints }
+                  - { name: work, mountPath: /work }
             volumes:
-              - name: s3
-                persistentVolumeClaim:
-                  claimName: rl-canvas-s3
+              - name: work
+                emptyDir: { sizeLimit: 150Gi }
 `;
   }
   function vllmYaml(stage, s, perNode, family, trainJob) {
-    const model = s.model.fromStage ? `/checkpoints/${s.model.id}` : s.model.id;
+    const local = s.model.fromStage ? `/work/${s.model.id}` : s.model.id;
+    const fetch = s.model.fromStage ? `aws s3 cp "s3://$BUCKET/runs/${s.model.id}/model" "/work/${s.model.id}" --recursive --quiet && ` : "";
     return header(`vLLM server for stage ${stage} (TRL vllm_mode="server"). Start it before the stage ${stage} Job.`) + `apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -600,20 +594,19 @@ spec:
 ${podCommon(perNode, family)}
       containers:
         - name: vllm
-          image: ${VLLM_IMAGE}
-          command: ["vllm", "serve", "${model}", "--gpu-memory-utilization", "0.9",
-                    "--tensor-parallel-size", "${perNode}",
-                    "--weight-transfer-config", '{"backend": "nccl"}',
-                    "--logprobs-mode", "processed_logprobs", "--port", "8000"]
+          image: ${TRAIN_IMAGE}
+          command: ["bash", "-c"]
+          args:
+            - ${fetch}exec vllm serve "${local}" --gpu-memory-utilization 0.9 --tensor-parallel-size ${perNode} --weight-transfer-config '{"backend": "nccl"}' --logprobs-mode processed_logprobs --port 8000
+          envFrom: [{ configMapRef: { name: rl-canvas-settings } }]
           env:
             - { name: VLLM_SERVER_DEV_MODE, value: "1" }
-            - { name: HF_HOME, value: /checkpoints/.hf-cache }
           ports: [{ containerPort: 8000 }]
           resources:
             limits:
               nvidia.com/gpu: ${perNode}
           volumeMounts:
-            - { name: s3, mountPath: /checkpoints }
+            - { name: work, mountPath: /work }
             - { name: shm, mountPath: /dev/shm }
 ---
 apiVersion: v1
@@ -671,9 +664,9 @@ spec:
   }
   function trackerYaml(b) {
     const img = b === "MLflow" ? "ghcr.io/mlflow/mlflow:latest" : "tensorflow/tensorflow:latest";
-    const cmd = b === "MLflow" ? `["mlflow", "server", "--host", "0.0.0.0", "--port", "5000", "--backend-store-uri", "/checkpoints/mlruns"]`
-      : `["tensorboard", "--logdir", "/checkpoints", "--host", "0.0.0.0", "--port", "5000"]`;
-    return header(`${b} for run metrics`) + `apiVersion: apps/v1
+    const cmd = b === "MLflow" ? `["mlflow", "server", "--host", "0.0.0.0", "--port", "5000", "--backend-store-uri", "/data/mlruns"]`
+      : `["tensorboard", "--logdir", "/data", "--host", "0.0.0.0", "--port", "5000"]`;
+    return header(`${b} for run metrics. Its store is on the pod's disk; every job also copies its metrics to S3 (runs/<stage>/out/metrics.jsonl).`) + `apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: tracker
@@ -693,11 +686,10 @@ spec:
           command: ${cmd}
           ports: [{ containerPort: 5000 }]
           volumeMounts:
-            - { name: s3, mountPath: /checkpoints }
+            - { name: data, mountPath: /data }
       volumes:
-        - name: s3
-          persistentVolumeClaim:
-            claimName: rl-canvas-s3
+        - name: data
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
@@ -709,36 +701,42 @@ spec:
   ports: [{ port: 5000 }]
 `;
   }
-  function evalYaml(recipe, pool) {
+  function evalYaml(recipe, pool, v, P) {
     const last = recipe.stages[recipe.stages.length - 1];
-    return header("Evaluation of the final checkpoint on held-out prompts") + `apiVersion: batch/v1
+    const custom = recipe.evals.filter(e => e.type_id === "custom_eval");
+    const model = (e) => e.model || (last ? last.output_dir : "MODEL");
+    const needs = [...new Set(custom.map(model).filter(m => recipe.stages.some(s => s.output_dir === m)))];
+    const cmd = custom.length
+      ? custom.map(e => String(e.params.command || "").replace(/\{model\}/g, recipe.stages.some(s => s.output_dir === model(e)) ? `/work/${model(e)}` : model(e))).join(" && ")
+      : `echo 'Run your evaluation of the model in s3://$BUCKET/runs/${last ? last.output_dir : "MODEL"}/model here, or use Your Evaluation (command) on the canvas' && exit 1`;
+    const env = Object.entries(Object.assign({}, ...custom.map(e => { const o = {}; String(e.params.env || "").trim().split(/\s+/).filter(Boolean).forEach(kv => { const i = kv.indexOf("="); if (i > 0) o[kv.slice(0, i)] = kv.slice(i + 1); }); return o; })))
+      .map(([k, val]) => `\n            - name: ${k}\n              value: ${JSON.stringify(val)}`).join("");
+    return header(`Evaluation of the trained model${custom.length ? ": " + custom.map(e => e.name).join(", ") : ""}`) + `apiVersion: batch/v1
 kind: Job
 metadata:
   name: evaluation
   namespace: ${NS}
 spec:
   backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
   template:
+    metadata:
+      labels: { app: rl-canvas, stage: eval }
     spec:
       restartPolicy: Never
 ${podCommon(1, pool.family)}
       containers:
-        - name: eval
-          image: ${TRAIN_IMAGE}
-          command: ["bash", "-c", "echo 'Run your evaluation of /checkpoints/${last ? last.output_dir : "MODEL"} here' && exit 1"]
-          resources:
-            limits:
-              nvidia.com/gpu: 1
-          volumeMounts:
-            - { name: s3, mountPath: /checkpoints }
+${container("eval", TRAIN_IMAGE, 1, 6, "48Gi", wrapRun("evaluation", cmd, needs, []), env)}
 `;
   }
   function serveYaml(recipe, engine, replicas, pool) {
     const last = recipe.stages[recipe.stages.length - 1];
-    const model = `/checkpoints/${last ? last.output_dir : "MODEL"}`;
-    const cmd = engine === "SGLang" ? `["python3", "-m", "sglang.launch_server", "--model-path", "${model}", "--host", "0.0.0.0", "--port", "8000"]`
-      : `["vllm", "serve", "${model}", "--port", "8000"]`;
-    const img = engine === "SGLang" ? "lmsysorg/sglang:latest" : VLLM_IMAGE;
+    const dir = last ? last.output_dir : "MODEL";
+    const fetch = `aws s3 cp "s3://$BUCKET/runs/${dir}/model" /work/model --recursive --quiet`;
+    const run = engine === "SGLang"
+      ? `${fetch} && exec python3 -m sglang.launch_server --model-path /work/model --host 0.0.0.0 --port 8000`
+      : `${fetch} && exec vllm serve /work/model --port 8000`;
+    const img = engine === "SGLang" ? "lmsysorg/sglang:v0.5.6   # pin a release; it needs the AWS CLI added for the model copy" : TRAIN_IMAGE;
     return header(`Serve the trained policy with ${engine}`) + `apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -762,13 +760,19 @@ ${podCommon(1, pool.family)}
       containers:
         - name: server
           image: ${img}
-          command: ${cmd}
+          command: ["bash", "-c"]
+          args:
+            - ${run}
+          envFrom: [{ configMapRef: { name: rl-canvas-settings } }]
           ports: [{ containerPort: 8000 }]
+          readinessProbe:
+            httpGet: { path: /health, port: 8000 }
+            periodSeconds: 10
           resources:
             limits:
               nvidia.com/gpu: 1
           volumeMounts:
-            - { name: s3, mountPath: /checkpoints }
+            - { name: work, mountPath: /work }
             - { name: shm, mountPath: /dev/shm }
 ---
 apiVersion: v1
@@ -794,43 +798,325 @@ ${body}
 `;
   }
   function dockerfile() {
-    return `# Trainer image. vLLM's image already has CUDA, PyTorch and vLLM; add TRL on top.
+    return `# Trainer image: vLLM's image already has CUDA, PyTorch and vLLM; TRL goes on top.
+# deploy/setup.sh builds it with AWS CodeBuild and pushes it to Amazon ECR, so nothing large is built on your computer.
 FROM ${VLLM_IMAGE}
-RUN pip install --no-cache-dir "trl[vllm]==1.20.*" peft accelerate datasets math-verify
-WORKDIR /app
+RUN pip install --no-cache-dir "trl[peft]==1.20.0" "datasets>=3" accelerate boto3 awscli math-verify
+WORKDIR /work
 ENTRYPOINT []
 `;
   }
   function readme(names, warnings) {
-    return `# Kubernetes (Amazon EKS) starter manifests
+    return `# Deploy this pipeline on Amazon EKS
 
-Generated by RL Post-Training Canvas from the pipeline on the canvas. Review every file before applying.
+Generated by RL Post-Training Canvas from the pipeline on the canvas.
 
-## Before you start
-- An EKS cluster with Karpenter, an EC2NodeClass named "default", and the NVIDIA device plugin.
-- The Mountpoint for Amazon S3 CSI driver add-on, a bucket, and an IAM role for the rl-trainer service account (EKS Pod Identity agent add-on).
-- A CNI that enforces NetworkPolicy (the Amazon VPC CNI with network policy enabled, or Calico).
-- gVisor (runsc) installed on the CPU nodes, only if the code sandbox is used.
-- The KubeRay operator, only if a stage runs on veRL or OpenRLHF.
-- Build and push the trainer image from the Dockerfile, then replace YOUR_REGISTRY, YOUR_BUCKET and YOUR_CLUSTER.
+## What you need on your computer
+The AWS CLI v2, eksctl, kubectl and python3, and an AWS profile that may create an EKS cluster,
+EC2 instances, IAM roles, an ECR repository, a CodeBuild project and an S3 bucket.
+
+## The four commands
+1. Edit deploy/config.env: your AWS profile, Region, cluster name and, if you use Project Code, its folder.
+2. bash deploy/setup.sh     creates the bucket, builds the trainer image, creates the cluster (about 20 minutes).
+3. bash deploy/run.sh trial  a short trial: every stage runs a few steps, to check the wiring.
+   bash deploy/run.sh        the full run: stages one after another, then the evaluation.
+   bash deploy/run.sh status what is running, and which GPU nodes exist.
+4. bash deploy/teardown.sh  deletes the cluster and everything setup.sh created, then checks that nothing is left.
+
+GPU nodes only exist while a GPU job is waiting or running; Auto Mode removes a node 5 minutes after it is empty.
+Results are copied to s3://<bucket>/runs/<stage>/ and, at the end of run.sh, to the results folder next to deploy/.
 
 ## What the numbers mean
-The number at the front of each file is its place in the apply order; files sort by name in that order.
-- 00–09: shared things every workload needs: namespace and access, secrets, S3 storage, node pools, network rules, the training script, then shared services (code sandbox, tracker).
-- 1N: training stage N. 1N-stageN-1 is its vLLM server (only when the trainer uses vLLM server mode), 1N-stageN-2 is the training job itself. Stage 1 is 11, stage 2 is 12, and so on.
-- 90: evaluation of the final checkpoint. 95: serving.
+The number at the front of each file is its place in the apply order.
+- 00–09: shared things every workload needs: namespace and access, secrets, settings, node pools, network rules, the training script, then shared services (code sandbox, tracker).
+- 1N: training stage N. 1N-stageN-1 is its vLLM server (only when the trainer uses vLLM server mode), 1N-stageN-2 is the training job itself.
+- 90: evaluation of the final model. 95: serving.
 
-## Apply in this order
-${names.filter(n => n.endsWith(".yaml")).map(n => "kubectl apply -f " + n).join("\n")}
+## Files run.sh applies
+${names.filter(n => n.endsWith(".yaml") && !n.includes("01-secrets")).join("\n")}
 
-Training stages run one after another: wait for each stage's Job to finish before applying the next
-(kubectl -n ${NS} wait --for=condition=complete job/<name> --timeout=24h).
-The exported script holds every stage; each Job sets RLC_STAGE so its pod runs only its own stage.
+01-secrets.yaml is not applied: setup.sh creates that Secret only when you set HF_TOKEN in config.env,
+because an empty or placeholder token makes even public model downloads fail.
 
 ## Things to check
 ${warnings.length ? warnings.map(w => "- " + w).join("\n") : "- Nothing flagged."}
-- Delete the namespace when you are done so GPU nodes are released: kubectl delete namespace ${NS}
 `;
+  }
+  // ---------------------------------------------------------------- deployment kit
+  // Shell scripts that create, run and delete everything. They only use the AWS CLI,
+  // eksctl, kubectl and python3, and every step can be run again safely.
+  function deployKit(recipe, pools, hasEval, hasServe) {
+    const fams = pools.map(p => p.family);
+    const minVcpu = { g6: 4, g5: 4, g6e: 8, p4de: 96, p5: 192, p5e: 192 };
+    const need = Math.max(0, ...pools.map(p => (minVcpu[p.family] || 8) * Math.max(1, p.gpus / 1) * Math.max(1, p.nodes)));
+    const project = recipe.project;
+    const stages = recipe.stages.map((s, i) => ({ n: i + 1, file: `${10 + i + 1}-stage${i + 1}`, job: `stage${i + 1}-${slug(s.method)}` }));
+    const F = {};
+    F["deploy/config.env"] = `# Settings for setup.sh, run.sh and teardown.sh. Keep secrets out of this file.
+AWS_PROFILE=default
+AWS_REGION=us-west-2
+CLUSTER_NAME=rl-canvas
+K8S_VERSION=1.35
+# S3 bucket for code, data and results. Empty: rl-canvas-<account id>-<region>, created by setup.sh.
+BUCKET=
+# Your Project Code folder${project ? " (from the Project Code part on the canvas)" : " (none on the canvas)"}.
+PROJECT_DIR=${project ? project.folder : ""}
+# Optional: a Hugging Face token, only for gated models.
+HF_TOKEN=
+# A trial run (bash deploy/run.sh trial) stops each stage after this many steps and uses this many rows.
+TRIAL_MAX_STEPS=3
+TRIAL_TRAIN_ROWS=16
+`;
+    F["deploy/cluster.yaml"] = `# EKS Auto Mode cluster: AWS runs Karpenter, the NVIDIA device plugin, the Pod Identity agent,
+# CoreDNS and the VPC CNI for you. The built-in general-purpose and system pools carry the
+# small pods; the GPU NodePool in k8s/03-node-pools.yaml adds GPU nodes only when a job needs one.
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata:
+  name: CLUSTER_NAME
+  region: AWS_REGION
+  version: "K8S_VERSION"
+  tags: { created-by: rl-post-training-canvas }
+autoModeConfig:
+  enabled: true
+  nodePools: [general-purpose, system]
+`;
+    F["deploy/buildspec.yml"] = `# AWS CodeBuild: build the trainer image from k8s/Dockerfile and push it to Amazon ECR.
+version: 0.2
+phases:
+  pre_build:
+    commands:
+      - aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $REGISTRY
+  build:
+    commands:
+      - docker build -t $REGISTRY/rl-canvas-trainer:$IMAGE_TAG -f Dockerfile .
+  post_build:
+    commands:
+      - docker push $REGISTRY/rl-canvas-trainer:$IMAGE_TAG
+`;
+    F["deploy/common.sh"] = `# Shared by the deploy scripts: reads config.env and works out names.
+set -euo pipefail
+HERE="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(dirname "$HERE")"
+set -a; source "$HERE/config.env"; set +a
+export AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION="$AWS_REGION"
+for t in aws eksctl kubectl python3; do command -v "$t" >/dev/null || { echo "Missing $t on this computer."; exit 1; }; done
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+BUCKET=\${BUCKET:-rl-canvas-$ACCOUNT-$AWS_REGION}
+REGISTRY="$ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
+IMAGE_TAG=v1
+POD_ROLE="rl-canvas-pods-$CLUSTER_NAME"
+BUILD_ROLE="rl-canvas-codebuild-$CLUSTER_NAME"
+BUILD_PROJECT="rl-canvas-image-$CLUSTER_NAME"
+STATE="$HERE/.state"; mkdir -p "$STATE"
+NEEDS_BEDROCK=${recipe.bedrock ? 1 : 0}
+step() { printf '\\n== %s\\n' "$*"; }
+`;
+    F["deploy/setup.sh"] = `#!/usr/bin/env bash
+# Creates everything this pipeline needs. Safe to run again: each step skips what exists.
+source "$(dirname "$0")/common.sh"
+
+step "Account and quota"
+echo "Account: $ACCOUNT  Region: $AWS_REGION  Cluster: $CLUSTER_NAME  Bucket: $BUCKET"
+Q=$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-DB2E81BA --query Quota.Value --output text 2>/dev/null || echo 0)
+echo "Running On-Demand G and VT instances quota: $Q vCPUs (this pipeline needs at least ${need}${fams.some(f => f.startsWith("p")) ? "; P instances use a different quota, L-417A185B" : ""})"
+python3 -c "import sys; sys.exit(0 if float('$Q') >= ${need} else 1)" || echo "WARNING: the quota looks too small; request an increase in Service Quotas."
+
+step "S3 bucket"
+if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then echo "exists"; else
+  if [ "$AWS_REGION" = us-east-1 ]; then aws s3api create-bucket --bucket "$BUCKET" >/dev/null
+  else aws s3api create-bucket --bucket "$BUCKET" --create-bucket-configuration LocationConstraint="$AWS_REGION" >/dev/null; fi
+  aws s3api put-public-access-block --bucket "$BUCKET" --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+  aws s3api put-bucket-tagging --bucket "$BUCKET" --tagging 'TagSet=[{Key=created-by,Value=rl-post-training-canvas}]'
+  echo "created (private, encrypted by default)"
+fi
+
+step "Trainer image (ECR + CodeBuild)"
+aws ecr describe-repositories --repository-names rl-canvas-trainer >/dev/null 2>&1 || \\
+  aws ecr create-repository --repository-name rl-canvas-trainer --image-scanning-configuration scanOnPush=true --tags Key=created-by,Value=rl-post-training-canvas >/dev/null
+if aws ecr describe-images --repository-name rl-canvas-trainer --image-ids imageTag=$IMAGE_TAG >/dev/null 2>&1; then echo "image $IMAGE_TAG exists"; else
+  if ! aws iam get-role --role-name "$BUILD_ROLE" >/dev/null 2>&1; then
+    aws iam create-role --role-name "$BUILD_ROLE" --tags Key=created-by,Value=rl-post-training-canvas --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"codebuild.amazonaws.com"},"Action":"sts:AssumeRole"}]}' >/dev/null
+    sleep 10
+  fi
+  aws iam put-role-policy --role-name "$BUILD_ROLE" --policy-name build --policy-document "{\\"Version\\":\\"2012-10-17\\",\\"Statement\\":[
+    {\\"Effect\\":\\"Allow\\",\\"Action\\":[\\"logs:CreateLogGroup\\",\\"logs:CreateLogStream\\",\\"logs:PutLogEvents\\"],\\"Resource\\":\\"*\\"},
+    {\\"Effect\\":\\"Allow\\",\\"Action\\":[\\"s3:GetObject\\",\\"s3:GetObjectVersion\\"],\\"Resource\\":\\"arn:aws:s3:::$BUCKET/build/*\\"},
+    {\\"Effect\\":\\"Allow\\",\\"Action\\":\\"ecr:GetAuthorizationToken\\",\\"Resource\\":\\"*\\"},
+    {\\"Effect\\":\\"Allow\\",\\"Action\\":[\\"ecr:BatchCheckLayerAvailability\\",\\"ecr:InitiateLayerUpload\\",\\"ecr:UploadLayerPart\\",\\"ecr:CompleteLayerUpload\\",\\"ecr:PutImage\\",\\"ecr:BatchGetImage\\"],\\"Resource\\":\\"arn:aws:ecr:$AWS_REGION:$ACCOUNT:repository/rl-canvas-trainer\\"}]}"
+  TMP=$(mktemp -d); cp "$ROOT/k8s/Dockerfile" "$TMP/"; cp "$HERE/buildspec.yml" "$TMP/"
+  (cd "$TMP" && python3 -c "import zipfile; z=zipfile.ZipFile('context.zip','w'); [z.write(f) for f in ('Dockerfile','buildspec.yml')]")
+  aws s3 cp "$TMP/context.zip" "s3://$BUCKET/build/context.zip" --quiet
+  if ! aws codebuild batch-get-projects --names "$BUILD_PROJECT" --query 'projects[0].name' --output text 2>/dev/null | grep -q "$BUILD_PROJECT"; then
+    aws codebuild create-project --name "$BUILD_PROJECT" --service-role "arn:aws:iam::$ACCOUNT:role/$BUILD_ROLE" \\
+      --source "type=S3,location=$BUCKET/build/context.zip" --artifacts type=NO_ARTIFACTS \\
+      --environment "type=LINUX_CONTAINER,image=aws/codebuild/standard:7.0,computeType=BUILD_GENERAL1_LARGE,privilegedMode=true,environmentVariables=[{name=REGISTRY,value=$REGISTRY},{name=IMAGE_TAG,value=$IMAGE_TAG}]" \\
+      --tags key=created-by,value=rl-post-training-canvas >/dev/null
+  fi
+  B=$(aws codebuild start-build --project-name "$BUILD_PROJECT" --query build.id --output text)
+  echo "building $B (about 15 minutes)"
+  while true; do S=$(aws codebuild batch-get-builds --ids "$B" --query 'builds[0].buildStatus' --output text); [ "$S" != IN_PROGRESS ] && break; sleep 30; done
+  echo "build: $S"; [ "$S" = SUCCEEDED ] || { echo "See the build log in the CodeBuild console: $BUILD_PROJECT"; exit 1; }
+fi
+
+step "EKS Auto Mode cluster"
+if aws eks describe-cluster --name "$CLUSTER_NAME" >/dev/null 2>&1; then echo "exists"; aws eks update-kubeconfig --name "$CLUSTER_NAME" >/dev/null; else
+  sed -e "s/CLUSTER_NAME/$CLUSTER_NAME/" -e "s/AWS_REGION/$AWS_REGION/" -e "s/K8S_VERSION/$K8S_VERSION/" "$HERE/cluster.yaml" > "$STATE/cluster.yaml"
+  eksctl create cluster -f "$STATE/cluster.yaml"
+fi
+kubectl get nodepools
+
+step "GPU NodeClass (the default NodeClass with a 200 GiB disk)"
+for i in $(seq 1 30); do kubectl get nodeclass default >/dev/null 2>&1 && break; sleep 10; done
+kubectl get nodeclass default -o json | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+spec = dict(d['spec'])
+spec['ephemeralStorage'] = dict(spec.get('ephemeralStorage', {}), size='200Gi')
+print(json.dumps({'apiVersion': 'eks.amazonaws.com/v1', 'kind': 'NodeClass', 'metadata': {'name': 'rl-canvas-gpu'}, 'spec': spec}))
+" | kubectl apply -f -
+
+step "IAM role for the pods (EKS Pod Identity)"
+if ! aws iam get-role --role-name "$POD_ROLE" >/dev/null 2>&1; then
+  aws iam create-role --role-name "$POD_ROLE" --tags Key=created-by,Value=rl-post-training-canvas --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"pods.eks.amazonaws.com"},"Action":["sts:AssumeRole","sts:TagSession"]}]}' >/dev/null
+fi
+BEDROCK=""
+[ "$NEEDS_BEDROCK" = 1 ] && BEDROCK=",{\\"Effect\\":\\"Allow\\",\\"Action\\":[\\"bedrock:InvokeModel\\",\\"bedrock:InvokeModelWithResponseStream\\"],\\"Resource\\":[\\"arn:aws:bedrock:*::foundation-model/*\\",\\"arn:aws:bedrock:*:$ACCOUNT:inference-profile/*\\"]}"
+aws iam put-role-policy --role-name "$POD_ROLE" --policy-name pods --policy-document "{\\"Version\\":\\"2012-10-17\\",\\"Statement\\":[
+  {\\"Effect\\":\\"Allow\\",\\"Action\\":\\"s3:ListBucket\\",\\"Resource\\":\\"arn:aws:s3:::$BUCKET\\"},
+  {\\"Effect\\":\\"Allow\\",\\"Action\\":[\\"s3:GetObject\\",\\"s3:PutObject\\"],\\"Resource\\":\\"arn:aws:s3:::$BUCKET/*\\"}$BEDROCK]}"
+aws eks list-pod-identity-associations --cluster-name "$CLUSTER_NAME" --namespace ${NS} --service-account rl-trainer --query 'associations[0].associationId' --output text | grep -q '^a-' || \\
+  aws eks create-pod-identity-association --cluster-name "$CLUSTER_NAME" --namespace ${NS} --service-account rl-trainer --role-arn "arn:aws:iam::$ACCOUNT:role/$POD_ROLE" >/dev/null
+echo "pods act as $POD_ROLE$([ "$NEEDS_BEDROCK" = 1 ] && echo ' (S3 + Bedrock)' || echo ' (S3)')"
+
+step "Namespace"
+kubectl apply -f "$ROOT/k8s/00-namespace-access.yaml"
+if [ -n "\${HF_TOKEN:-}" ]; then kubectl -n ${NS} create secret generic rl-canvas-tokens --from-literal=HF_TOKEN="$HF_TOKEN" --dry-run=client -o yaml | kubectl apply -f -; fi
+
+step "Done. Next: bash deploy/run.sh trial"
+`;
+    F["deploy/push_code.sh"] = `#!/usr/bin/env bash
+# Packs PROJECT_DIR and uploads it to s3://<bucket>/code/<tag>.tgz. Prints the tag.
+source "$(dirname "$0")/common.sh"
+[ -n "\${PROJECT_DIR:-}" ] || { echo ""; exit 0; }
+DIR="\${PROJECT_DIR/#\\~/$HOME}"
+[ -d "$DIR" ] || { echo "PROJECT_DIR $DIR does not exist" >&2; exit 1; }
+TMP=$(mktemp -d)
+if git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1; then
+  [ -z "$(git -C "$DIR" status --porcelain --untracked-files=no)" ] || echo "Note: $DIR has uncommitted changes; only committed files are uploaded." >&2
+  TAG="code-$(git -C "$DIR" rev-parse --short=12 HEAD)"
+  git -C "$DIR" archive --format=tar.gz -o "$TMP/code.tgz" HEAD
+else
+  tar czf "$TMP/code.tgz" -C "$DIR" --exclude .git --exclude __pycache__ --exclude results .
+  TAG="code-$(python3 -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest()[:12])" "$TMP/code.tgz")"
+fi
+aws s3 cp "$TMP/code.tgz" "s3://$BUCKET/code/$TAG.tgz" --quiet
+echo "$TAG"
+`;
+    const stageRuns = stages.map(st => `run_stage ${st.n} "${st.file}" "${st.job}"`).join("\n");
+    F["deploy/run.sh"] = `#!/usr/bin/env bash
+# Runs the pipeline on the cluster made by setup.sh.
+#   bash deploy/run.sh trial    every stage for a few steps (TRIAL_MAX_STEPS, TRIAL_TRAIN_ROWS)
+#   bash deploy/run.sh          the full run
+#   bash deploy/run.sh status   jobs, pods and GPU nodes right now
+source "$(dirname "$0")/common.sh"
+MODE=\${1:-full}
+aws eks update-kubeconfig --name "$CLUSTER_NAME" >/dev/null
+if [ "$MODE" = status ]; then kubectl -n ${NS} get jobs,pods -o wide; kubectl get nodeclaims; exit 0; fi
+MAXS=0; ROWS=0; [ "$MODE" = trial ] && { MAXS=$TRIAL_MAX_STEPS; ROWS=$TRIAL_TRAIN_ROWS; }
+
+step "Project Code"
+TAG=$(bash "$HERE/push_code.sh"); echo "\${TAG:-no Project Code}"
+
+step "Shared settings"
+OUT="$STATE/rendered"; rm -rf "$OUT"; mkdir -p "$OUT"
+for f in "$ROOT"/k8s/*.yaml; do
+  sed -e "s|YOUR_BUCKET|$BUCKET|g" -e "s|YOUR_REGISTRY|$REGISTRY|g" -e "s|YOUR_REGION|$AWS_REGION|g" -e "s|YOUR_CODE_TAG|$TAG|g" "$f" > "$OUT/$(basename "$f")"
+done
+python3 - "$OUT/02-settings.yaml" "$MAXS" "$ROWS" <<'PY'
+import sys
+p, steps, rows = sys.argv[1:]
+open(p, "a").write(f'  RLC_MAX_STEPS: "{steps}"\\n  RLC_TRAIN_ROWS: "{rows}"\\n')
+PY
+for f in "$OUT"/0[0-9]-*.yaml; do case "$f" in *01-secrets*) ;; *) kubectl apply -f "$f";; esac; done
+
+wait_job() {  # prints progress every 30 seconds; returns 0 when the job succeeded
+  local job=$1 t0=$(date +%s)
+  while true; do
+    s=$(kubectl -n ${NS} get job "$job" -o jsonpath='{.status.succeeded}/{.status.failed}' 2>/dev/null || echo "/")
+    [ "\${s%/*}" = 1 ] && { echo "  $job: done after $(( ($(date +%s)-t0)/60 )) min"; return 0; }
+    [ -n "\${s#*/}" ] && [ "\${s#*/}" != 0 ] && { echo "  $job: FAILED"; kubectl -n ${NS} logs "job/$job" --tail=40 || true; return 1; }
+    p=$(kubectl -n ${NS} get pods -l job-name="$job" -o jsonpath='{.items[0].status.phase}' 2>/dev/null || true)
+    n=$(kubectl get nodeclaims --no-headers 2>/dev/null | wc -l | tr -d ' ')
+    echo "  $job: pod \${p:-waiting}, node claims $n, $(( ($(date +%s)-t0)/60 )) min"
+    sleep 30
+  done
+}
+run_stage() {  # number, file prefix, job name
+  local n=$1 pre=$2 job=$3
+  step "Stage $n ($job)"
+  for f in "$OUT"/$pre-1-*.yaml; do [ -e "$f" ] || continue; kubectl apply -f "$f"; kubectl -n ${NS} rollout status deploy/vllm-$n --timeout=40m; done
+  kubectl -n ${NS} delete job "$job" --ignore-not-found >/dev/null
+  kubectl apply -f "$OUT"/$pre-2-*.yaml
+  wait_job "$job" || exit 1
+  for f in "$OUT"/$pre-1-*.yaml; do [ -e "$f" ] && kubectl delete -f "$f" --ignore-not-found; done
+}
+${stageRuns}
+${hasEval ? `step "Evaluation"
+kubectl -n ${NS} delete job evaluation --ignore-not-found >/dev/null
+kubectl apply -f "$OUT/90-evaluation.yaml"
+wait_job evaluation || exit 1
+` : ""}${hasServe ? `step "Serving"
+kubectl apply -f "$OUT/95-serving.yaml"
+echo "  kubectl -n ${NS} port-forward svc/serve-policy 8000:8000   then call http://localhost:8000/v1/chat/completions"
+` : ""}
+step "Results"
+mkdir -p "$ROOT/results"
+aws s3 cp "s3://$BUCKET/runs/" "$ROOT/results/" --recursive --quiet --exclude "*/model/*"
+echo "logs, metrics and scores are in $ROOT/results; models stay in s3://$BUCKET/runs/<stage>/model"
+`;
+    F["deploy/teardown.sh"] = `#!/usr/bin/env bash
+# Deletes everything setup.sh created, then checks each service directly.
+#   bash deploy/teardown.sh                 keeps the S3 bucket (your results)
+#   bash deploy/teardown.sh --delete-bucket also empties and deletes the bucket
+source "$(dirname "$0")/common.sh"
+step "Workloads and GPU nodes"
+if aws eks describe-cluster --name "$CLUSTER_NAME" >/dev/null 2>&1; then
+  aws eks update-kubeconfig --name "$CLUSTER_NAME" >/dev/null
+  kubectl delete namespace ${NS} --ignore-not-found --wait=true --timeout=10m || true
+  kubectl delete nodepool ${fams.map(f => "gpu-" + f).join(" ")} --ignore-not-found || true
+  for i in $(seq 1 30); do [ "$(kubectl get nodeclaims --no-headers 2>/dev/null | grep -c gpu-)" = 0 ] && break; sleep 10; done
+  kubectl delete nodeclass rl-canvas-gpu --ignore-not-found || true
+  step "Cluster (about 10 minutes)"
+  eksctl delete cluster --name "$CLUSTER_NAME" --region "$AWS_REGION" --wait
+else echo "no cluster $CLUSTER_NAME"; fi
+step "IAM roles, image build, image repository"
+for r in "$POD_ROLE" "$BUILD_ROLE"; do
+  if aws iam get-role --role-name "$r" >/dev/null 2>&1; then
+    for p in $(aws iam list-role-policies --role-name "$r" --query PolicyNames --output text); do aws iam delete-role-policy --role-name "$r" --policy-name "$p"; done
+    aws iam delete-role --role-name "$r" && echo "deleted role $r"
+  fi
+done
+aws codebuild delete-project --name "$BUILD_PROJECT" >/dev/null 2>&1 && echo "deleted CodeBuild project" || true
+aws ecr delete-repository --repository-name rl-canvas-trainer --force >/dev/null 2>&1 && echo "deleted ECR repository" || true
+if [ "\${1:-}" = --delete-bucket ]; then
+  step "Bucket"
+  aws s3 rm "s3://$BUCKET" --recursive --quiet || true
+  aws s3api delete-bucket --bucket "$BUCKET" && echo "deleted $BUCKET" || true
+fi
+step "Check: what is left"
+left=0
+aws eks describe-cluster --name "$CLUSTER_NAME" >/dev/null 2>&1 && { echo "cluster still exists"; left=1; }
+n=$(aws ec2 describe-instances --filters "Name=tag:eks:eks-cluster-name,Values=$CLUSTER_NAME" "Name=instance-state-name,Values=pending,running,stopping,stopped" --query 'length(Reservations[].Instances[])' --output text)
+[ "$n" != 0 ] && { echo "$n EC2 instances still exist"; left=1; }
+for r in "$POD_ROLE" "$BUILD_ROLE"; do aws iam get-role --role-name "$r" >/dev/null 2>&1 && { echo "role $r still exists"; left=1; }; done
+aws ecr describe-repositories --repository-names rl-canvas-trainer >/dev/null 2>&1 && { echo "ECR repository still exists"; left=1; }
+aws codebuild batch-get-projects --names "$BUILD_PROJECT" --query 'projects[0].name' --output text 2>/dev/null | grep -q "$BUILD_PROJECT" && { echo "CodeBuild project still exists"; left=1; }
+aws cloudformation describe-stacks --stack-name "eksctl-$CLUSTER_NAME-cluster" >/dev/null 2>&1 && { echo "eksctl CloudFormation stack still exists"; left=1; }
+aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null && echo "bucket $BUCKET kept (results); delete with --delete-bucket"
+[ $left = 0 ] && echo "Nothing else is left." || exit 1
+`;
+    return F;
   }
 
   return { build, GPU };

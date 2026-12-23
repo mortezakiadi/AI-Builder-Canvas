@@ -15,7 +15,8 @@
   "related": [
    "curriculum_filter",
    "grpo_trainer",
-   "ppo_trainer"
+   "ppo_trainer",
+   "project_code"
   ],
   "is_container": false,
   "stage": "data",
@@ -58,9 +59,18 @@
     "options": [
      "none",
      "answer column (for a verifier)",
-     "tests column (for code)"
+     "tests column (for code)",
+     "your own columns (for your scorer)"
     ],
     "hint": "The trainer passes extra columns to the reward function; the model only sees the prompt.",
+    "src": "typical"
+   },
+   {
+    "key": "prompt_builder",
+    "label": "Build each prompt with (module:function, optional)",
+    "type": "text",
+    "default": "",
+    "hint": "For rows that have no prompt column: your function turns one row into chat messages. It is imported from your Project Code.",
     "src": "typical"
    }
   ],
@@ -1279,10 +1289,22 @@
   "params": [
    {
     "key": "judge",
-    "label": "Judge model",
+    "label": "Judge model (Amazon Bedrock model or inference profile id)",
     "type": "text",
-    "default": "a strong instruction-tuned model",
+    "default": "us.anthropic.claude-haiku-5-5",
     "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "role",
+    "label": "Used for",
+    "type": "select",
+    "default": "training",
+    "options": [
+     "training",
+     "final scoring"
+    ],
+    "hint": "Train against a fast, cheap judge and score the final models with a different, stronger one, so a model cannot simply learn one judge's taste.",
     "src": "typical"
    },
    {
@@ -1315,6 +1337,20 @@
     "src": "typical",
     "min": 0,
     "max": 10
+   },
+   {
+    "key": "max_fail_share",
+    "label": "Stop the run when this share of judge calls fail",
+    "type": "number",
+    "default": 0.1,
+    "hint": "A judge that fails quietly gives every answer the same score, so the run would really train on the other rewards only. Counted after the first 64 calls.",
+    "src": "typical",
+    "min": 0,
+    "max": 1,
+    "rec": [
+     0.05,
+     0.2
+    ]
    }
   ],
   "glyph": "judge",
@@ -1325,6 +1361,90 @@
    "pitfalls": [
     "Judges reward length and confident tone. Add a length penalty and keep a separate final checker for evaluation.",
     "Training against the same judge you evaluate with hides reward hacking."
+   ],
+   "papers": []
+  }
+ },
+ {
+  "id": "custom_scorer",
+  "display_name": "Your Scorer (Python)",
+  "category": "RL · Reward Signals",
+  "description": "Your own scoring code, imported from your Project Code. It gets the answer texts and the full dataset rows, so it can use any column, call a judge, and combine many checks into one score.",
+  "icon": "icons/custom_scorer.svg",
+  "ports": [
+   {
+    "name": "out_reward",
+    "direction": "out",
+    "port_type": "reward_fn"
+   }
+  ],
+  "related": [
+   "project_code",
+   "reward_combiner",
+   "grpo_trainer"
+  ],
+  "is_container": false,
+  "stage": "reward",
+  "params": [
+   {
+    "key": "function",
+    "label": "Function (module:function)",
+    "type": "text",
+    "default": "my_task.reward:score",
+    "hint": "Called as function(texts, rows, **extra) and returns one number per answer, or one dict per answer (then name the key below). If it has a step argument, the training step is passed too.",
+    "src": "typical"
+   },
+   {
+    "key": "extra",
+    "label": "Extra arguments (Python keywords)",
+    "type": "text",
+    "default": "",
+    "hint": "For example: mode=\"hybrid\"",
+    "src": "typical"
+   },
+   {
+    "key": "result_key",
+    "label": "Score key, when it returns dicts",
+    "type": "text",
+    "default": "",
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "calls_bedrock",
+    "label": "Calls Amazon Bedrock",
+    "type": "bool",
+    "default": false,
+    "hint": "Gives the training pods permission to invoke Bedrock models.",
+    "src": "typical"
+   },
+   {
+    "key": "env",
+    "label": "Settings your code reads (NAME=value, space separated)",
+    "type": "text",
+    "default": "",
+    "hint": "Set as environment variables in every job, for example TRAIN_JUDGE=... MAX_JUDGE_FAIL=0.1",
+    "src": "typical"
+   },
+   {
+    "key": "weight",
+    "label": "Weight",
+    "type": "number",
+    "default": 1.0,
+    "hint": "",
+    "src": "typical",
+    "min": 0,
+    "max": 10
+   }
+  ],
+  "glyph": "check",
+  "teach": {
+   "what": "Point at a function in your own code. The export wraps it in the shape TRL expects, rebuilding each answer's dataset row from the columns TRL passes in.",
+   "when": "Your task has its own definition of a good answer: many checks, weights per step, a judge, or rules that cap the score.",
+   "math": "",
+   "pitfalls": [
+    "Your code must be deterministic for the same answer, or the scores become noise.",
+    "Log every score's breakdown, so you can later see why an answer got its reward."
    ],
    "papers": []
   }
@@ -2368,6 +2488,52 @@
     "min": 16,
     "max": 131072,
     "trl": "max_completion_length"
+   },
+   {
+    "key": "per_device_train_batch_size",
+    "label": "Answers per GPU per micro-batch",
+    "type": "int",
+    "default": 8,
+    "hint": "Times the GPUs and the accumulation steps, this must be a multiple of the samples per prompt G.",
+    "src": "trl",
+    "min": 1,
+    "max": 4096,
+    "trl": "per_device_train_batch_size"
+   },
+   {
+    "key": "gradient_accumulation_steps",
+    "label": "Gradient accumulation steps",
+    "type": "int",
+    "default": 1,
+    "hint": "",
+    "src": "trl",
+    "min": 1,
+    "max": 1024,
+    "trl": "gradient_accumulation_steps"
+   },
+   {
+    "key": "epochs",
+    "label": "Epochs",
+    "type": "number",
+    "default": 3.0,
+    "hint": "",
+    "src": "trl",
+    "min": 0.01,
+    "max": 100,
+    "rec": [
+     1,
+     3
+    ],
+    "trl": "num_train_epochs"
+   },
+   {
+    "key": "gradient_checkpointing",
+    "label": "Gradient checkpointing",
+    "type": "bool",
+    "default": true,
+    "hint": "Recomputes activations in the backward pass: slower, but a full fine-tune fits next to vLLM on one GPU.",
+    "src": "typical",
+    "trl": "gradient_checkpointing"
    }
   ],
   "glyph": "loop",
@@ -3612,6 +3778,69 @@
   "glyph": "db"
  },
  {
+  "id": "custom_eval",
+  "display_name": "Your Evaluation (command)",
+  "category": "RL · Evaluation & Ablation",
+  "description": "Runs your own evaluation command on the final model, in a GPU job with your Project Code. {model} in the command is replaced by the folder of the trained model.",
+  "icon": "icons/custom_eval.svg",
+  "ports": [
+   {
+    "name": "in_model",
+    "direction": "in",
+    "port_type": "model",
+    "required": true
+   },
+   {
+    "name": "out_metrics",
+    "direction": "out",
+    "port_type": "metric"
+   }
+  ],
+  "related": [
+   "project_code",
+   "benchmark_eval"
+  ],
+  "is_container": false,
+  "stage": "eval",
+  "params": [
+   {
+    "key": "command",
+    "label": "Command",
+    "type": "text",
+    "default": "python -m my_task.evaluate --model {model} --out /out",
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "calls_bedrock",
+    "label": "Calls Amazon Bedrock",
+    "type": "bool",
+    "default": false,
+    "hint": "Gives the evaluation pod permission to invoke Bedrock models, for example a final judge.",
+    "src": "typical"
+   },
+   {
+    "key": "env",
+    "label": "Settings your code reads (NAME=value, space separated)",
+    "type": "text",
+    "default": "",
+    "hint": "",
+    "src": "typical"
+   }
+  ],
+  "glyph": "chart",
+  "teach": {
+   "what": "A shell command run inside the evaluation job. Everything it writes to /out is copied to S3 next to the model.",
+   "when": "Your project already has its own evaluation, with its own prompts and scoring.",
+   "math": "",
+   "pitfalls": [
+    "Evaluate on prompts the model never trained on.",
+    "Score with a different judge than the one in the training reward."
+   ],
+   "papers": []
+  }
+ },
+ {
   "id": "benchmark_eval",
   "display_name": "Benchmark (accuracy / pass@k)",
   "category": "RL · Evaluation & Ablation",
@@ -4109,6 +4338,55 @@
    }
   ],
   "glyph": "box"
+ },
+ {
+  "id": "project_code",
+  "display_name": "Project Code (your repository)",
+  "category": "RL · Frameworks & Infra",
+  "description": "Your own code: the scorer, the prompt builder, data files and the evaluation. The setup script packs the folder and uploads it to S3; every job downloads it and runs inside it.",
+  "icon": "icons/project_code.svg",
+  "ports": [
+   {
+    "name": "out_code",
+    "direction": "out",
+    "port_type": "control"
+   }
+  ],
+  "related": [
+   "custom_scorer",
+   "custom_eval",
+   "prompt_dataset"
+  ],
+  "is_container": false,
+  "stage": "infra",
+  "params": [
+   {
+    "key": "folder",
+    "label": "Folder on your computer",
+    "type": "text",
+    "default": "~/my-project",
+    "hint": "Packed with git archive when it is a git repository (so ignored files stay out), otherwise with tar.",
+    "src": "typical"
+   },
+   {
+    "key": "python_path",
+    "label": "Import root inside the folder",
+    "type": "text",
+    "default": ".",
+    "hint": "Added to PYTHONPATH, so module:function names resolve from here.",
+    "src": "typical"
+   }
+  ],
+  "glyph": "box",
+  "teach": {
+   "what": "A folder that becomes a code bundle in S3. Jobs start by downloading and unpacking it, so they always run the code you packed, not whatever is on a node.",
+   "when": "Whenever a part on the canvas points at your own functions or files.",
+   "math": "",
+   "pitfalls": [
+    "Keep secrets out of the folder; jobs read settings from environment variables instead."
+   ],
+   "papers": []
+  }
  },
  {
   "id": "gpu_pool",

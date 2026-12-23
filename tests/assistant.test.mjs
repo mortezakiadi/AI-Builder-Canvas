@@ -219,7 +219,7 @@ test("exported scripts carry the trial-run switches and the metrics callback", (
     const stages = (script.match(/trainer_\d+\.train\(\)/g) || []).length;
     const cbs = (script.match(/callbacks=\[CanvasMetrics\(\d+, "n\d+"\)\]/g) || []).length;
     assert.equal(cbs, stages, `${s.id}: every trainer reports metrics`);
-    assert.equal((script.match(/rlc_data\(load_dataset/g) || []).length, stages, `${s.id}: every dataset can be trimmed`);
+    assert.equal((script.match(/rlc_data\(rlc_load/g) || []).length, stages, `${s.id}: every dataset can be trimmed`);
   }
   // a later stage starts from the earlier stage's folder, not from the trial model override
   const dpo = R.trlScript(R.build(fromPattern("pattern_sft_then_dpo"), cat));
@@ -346,4 +346,32 @@ test("SPIN exports rounds of DPO on real-versus-own answers, and warns without S
   const base = nodeOf("base_model"), demos = nodeOf("sft_dataset"), spin = nodeOf("spin_trainer");
   const bare = g([base, demos, spin], [edge(base, "out_model", spin, "in_model"), edge(demos, "out_demos", spin, "in_demos")]);
   assert.ok(A.validate(bare, cat).issues.some(i => i.rule_id === "spin_no_sft"));
+});
+test("every exported script is valid Python, and the deploy scripts are valid bash", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const I = require("../host/infra.js");
+  const designs = scenarios.map(s => [s.id, fromPattern(s.pattern)]);
+  designs.push(["example", JSON.parse(readFileSync(new URL("../examples/post-training-with-rl-grpo-hybrid.json", import.meta.url)))]);
+  for (const [id, graph] of designs) {
+    const py = spawnSync("python3", ["-c", "import sys; compile(sys.stdin.read(), 'train_trl.py', 'exec')"], { input: R.trlScript(R.build(graph, cat)) });
+    assert.equal(py.status, 0, `${id}: ${py.stderr}`);
+    const files = I.build(graph, cat).files;
+    for (const [name, text] of Object.entries(files).filter(([n]) => n.endsWith(".sh"))) {
+      const sh = spawnSync("bash", ["-n"], { input: text });
+      assert.equal(sh.status, 0, `${id} ${name}: ${sh.stderr}`);
+    }
+  }
+});
+test("the Post-Training-with-RL example exports a real reward, Bedrock access and its own evaluation", () => {
+  const I = require("../host/infra.js");
+  const graph = JSON.parse(readFileSync(new URL("../examples/post-training-with-rl-grpo-hybrid.json", import.meta.url)));
+  assert.ok(A.validate(graph, cat).valid);
+  const script = R.trlScript(R.build(graph, cat));
+  assert.match(script, /rlc_scorer\("task\.reward:batch_rewards", "outcome", name="scorer_n\d+", mode="hybrid"\)/);
+  assert.match(script, /rlc_load\("data\/prompts_train\.jsonl", "task\.prompt:build_messages"\)/);
+  const f = I.build(graph, cat).files;
+  assert.match(f["deploy/common.sh"], /NEEDS_BEDROCK=1/);
+  assert.match(f["k8s/90-evaluation.yaml"], /jobs\.generate --model \/work\/stage1-grpo/);
+  assert.match(f["k8s/02-settings.yaml"], /TRAIN_JUDGE: "us\.anthropic\.claude-haiku-5-5"/);
+  assert.match(f["k8s/03-node-pools.yaml"], /name: rl-canvas-gpu/);
 });
