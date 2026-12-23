@@ -655,7 +655,17 @@
     {
      "id": "base_model",
      "port": "in_model",
-     "n": 1
+     "n": 2
+    },
+    {
+     "id": "fw_trl",
+     "port": "in_addons",
+     "n": 2
+    },
+    {
+     "id": "gpu_pool",
+     "port": "in_addons",
+     "n": 2
     },
     {
      "id": "curriculum_filter",
@@ -668,17 +678,22 @@
      "n": 1
     },
     {
-     "id": "fw_trl",
-     "port": "in_addons",
-     "n": 1
-    },
-    {
      "id": "seed_replicates",
      "port": "in_addons",
      "n": 1
     },
     {
-     "id": "gpu_pool",
+     "id": "prompt_dataset",
+     "port": "in_prompts",
+     "n": 1
+    },
+    {
+     "id": "custom_scorer",
+     "port": "in_reward",
+     "n": 1
+    },
+    {
+     "id": "project_code",
      "port": "in_addons",
      "n": 1
     }
@@ -693,10 +708,16 @@
      "id": "experiment_tracker",
      "port": "in_metrics",
      "n": 1
+    },
+    {
+     "id": "custom_eval",
+     "port": "in_model",
+     "n": 1
     }
    ],
    "scenarios": [
-    "grpo_rlvr"
+    "grpo_rlvr",
+    "ptrl_grpo_quiz"
    ]
   }
  },
@@ -3673,6 +3694,11 @@
      "id": "rloo_trainer",
      "port": "in_prompts",
      "n": 1
+    },
+    {
+     "id": "grpo_trainer",
+     "port": "in_prompts",
+     "n": 1
     }
    ],
    "scenarios": [
@@ -3680,6 +3706,7 @@
     "grpo_rlvr",
     "iterative_dpo",
     "online_dpo_judge",
+    "ptrl_grpo_quiz",
     "rejection_sampling_ft",
     "rlaif_constitutional",
     "rloo_code"
@@ -3791,6 +3818,11 @@
      "n": 4
     },
     {
+     "id": "grpo_trainer",
+     "port": "in_model",
+     "n": 2
+    },
+    {
      "id": "dpo_trainer",
      "port": "in_model",
      "n": 2
@@ -3802,11 +3834,6 @@
     },
     {
      "id": "curriculum_filter",
-     "port": "in_model",
-     "n": 1
-    },
-    {
-     "id": "grpo_trainer",
      "port": "in_model",
      "n": 1
     },
@@ -3839,6 +3866,7 @@
     "kto_thumbs",
     "online_dpo_judge",
     "orpo_single_stage",
+    "ptrl_grpo_quiz",
     "rejection_sampling_ft",
     "rlaif_constitutional",
     "rloo_code",
@@ -4222,11 +4250,12 @@
     {
      "id": "grpo_trainer",
      "port": "in_addons",
-     "n": 1
+     "n": 2
     }
    ],
    "scenarios": [
-    "grpo_rlvr"
+    "grpo_rlvr",
+    "ptrl_grpo_quiz"
    ]
   }
  },
@@ -4266,11 +4295,12 @@
     {
      "id": "grpo_trainer",
      "port": "in_addons",
-     "n": 1
+     "n": 2
     }
    ],
    "scenarios": [
-    "grpo_rlvr"
+    "grpo_rlvr",
+    "ptrl_grpo_quiz"
    ]
   }
  },
@@ -4371,8 +4401,16 @@
   "where": {
    "group": "RL · Reward Signals",
    "after": [],
-   "before": [],
-   "scenarios": []
+   "before": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_reward",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "ptrl_grpo_quiz"
+   ]
   }
  },
  "custom_eval": {
@@ -4382,9 +4420,17 @@
   "order": [],
   "where": {
    "group": "RL · Evaluation & Ablation",
-   "after": [],
+   "after": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
    "before": [],
-   "scenarios": []
+   "scenarios": [
+    "ptrl_grpo_quiz"
+   ]
   }
  },
  "project_code": {
@@ -4395,8 +4441,16 @@
   "where": {
    "group": "RL · Frameworks & Infra",
    "after": [],
-   "before": [],
-   "scenarios": []
+   "before": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "ptrl_grpo_quiz"
+   ]
   }
  },
  "dataset_corpus": {

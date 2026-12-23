@@ -1548,6 +1548,157 @@
    }
   ]
  },
+ "pattern_ptrl_grpo_quiz": {
+  "display_name": "Post-Training-with-RL: GRPO with the quiz-item reward",
+  "scenario": "ptrl_grpo_quiz",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {
+     "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+     "size_b": 1.5
+    }
+   },
+   {
+    "ref": "code",
+    "type_id": "project_code",
+    "dx": 0,
+    "dy": 92,
+    "params": {
+     "folder": "~/Documents/Post-Training-with-RL",
+     "python_path": "."
+    }
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 184,
+    "params": {
+     "dataset": "data/prompts_train.jsonl",
+     "size": 200,
+     "reference": "your own columns (for your scorer)",
+     "prompt_builder": "task.prompt:build_messages"
+    }
+   },
+   {
+    "ref": "scorer",
+    "type_id": "custom_scorer",
+    "dx": 0,
+    "dy": 276,
+    "params": {
+     "function": "task.reward:batch_rewards",
+     "extra": "mode=\"hybrid\"",
+     "result_key": "outcome",
+     "calls_bedrock": true,
+     "env": "JUDGE_PROVIDER=bedrock TRAIN_JUDGE=us.anthropic.claude-haiku-5-5 FINAL_JUDGE=us.anthropic.claude-sonnet-5-5 MAX_JUDGE_FAIL=0.1 JUDGE_WORKERS=16 REWARD_LOG=/work/out/reward_log.jsonl BASE_MODEL=Qwen/Qwen2.5-1.5B-Instruct"
+    }
+   },
+   {
+    "ref": "grpo",
+    "type_id": "grpo_trainer",
+    "dx": 230,
+    "dy": 0,
+    "params": {
+     "learning_rate": 2e-06,
+     "num_generations": 8,
+     "beta": 0.0,
+     "loss_type": "dapo",
+     "temperature": 1.0,
+     "max_completion_length": 700,
+     "per_device_train_batch_size": 4,
+     "gradient_accumulation_steps": 16,
+     "epochs": 2,
+     "gradient_checkpointing": true
+    },
+    "slots": {
+     "rollout": {
+      "type_id": "rollout_engine",
+      "params": {
+       "engine": "vLLM",
+       "vllm_mode": "colocate",
+       "gpu_memory_utilization": 0.25
+      }
+     }
+    }
+   },
+   {
+    "ref": "trl",
+    "type_id": "fw_trl",
+    "dx": 0,
+    "dy": 368,
+    "params": {}
+   },
+   {
+    "ref": "gpu",
+    "type_id": "gpu_pool",
+    "dx": 0,
+    "dy": 460,
+    "params": {
+     "gpu": "L40S 48GB",
+     "count": 1
+    }
+   },
+   {
+    "ref": "eval",
+    "type_id": "custom_eval",
+    "dx": 460,
+    "dy": 0,
+    "params": {
+     "command": "python3 -m jobs.generate --model {model} --prompts data/prompts_test.jsonl --n 4 --seed 3 --label canvas-grpo-hybrid --out /work/out/test_gen.jsonl && python3 -m jobs.score --prompts data/prompts_test.jsonl --gen /work/out/test_gen.jsonl --out /work/out/test_gen.final.jsonl --judge final | tee /work/out/score_summary.json",
+     "calls_bedrock": true,
+     "env": "JUDGE_PROVIDER=bedrock FINAL_JUDGE=us.anthropic.claude-sonnet-5-5"
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "grpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "grpo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "scorer",
+    "from_port": "out_reward",
+    "to": "grpo",
+    "to_port": "in_reward"
+   },
+   {
+    "from": "grpo",
+    "from_port": "out_model",
+    "to": "eval",
+    "to_port": "in_model"
+   },
+   {
+    "from": "trl",
+    "from_port": "out_fw",
+    "to": "grpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "code",
+    "from_port": "out_code",
+    "to": "grpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "gpu",
+    "from_port": "out_compute",
+    "to": "grpo",
+    "to_port": "in_addons"
+   }
+  ]
+ },
  "pattern_spin_self_play": {
   "display_name": "SPIN: self-play from demonstrations",
   "scenario": "spin_self_play",

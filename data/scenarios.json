@@ -254,6 +254,29 @@
   "size": 7
  },
  {
+  "id": "ptrl_grpo_quiz",
+  "title": "Post-Training-with-RL: GRPO with the quiz-item reward",
+  "family": "grpo",
+  "policy": "online",
+  "signal": "your own scorer + judge",
+  "cost": 3,
+  "when": "You have your own repository with a scorer, a prompt builder and an evaluation, and want to train with them on EKS. This is the GRPO run of the Post-Training-with-RL project: Qwen2.5-1.5B-Instruct writes AWS quiz items.",
+  "watch": "Mean reward and reward spread per step, judge failures (the run stops above 10%), and the final-judge score on the 40 test prompts against the untrained model's 0.36.",
+  "ablate": "Code-only reward vs code + judge; beta 0 vs 0.04; 3 seeds.",
+  "keywords": [
+   "post-training-with-rl",
+   "quiz",
+   "knowledge check",
+   "your own reward",
+   "custom scorer",
+   "project code",
+   "hybrid reward",
+   "aws quiz"
+  ],
+  "pattern": "pattern_ptrl_grpo_quiz",
+  "size": 8
+ },
+ {
   "id": "spin_self_play",
   "title": "SPIN: self-play from demonstrations",
   "family": "dpo",

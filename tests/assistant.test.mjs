@@ -375,3 +375,9 @@ test("the Post-Training-with-RL example exports a real reward, Bedrock access an
   assert.match(f["k8s/02-settings.yaml"], /TRAIN_JUDGE: "us\.anthropic\.claude-haiku-5-5"/);
   assert.match(f["k8s/03-node-pools.yaml"], /name: rl-canvas-gpu/);
 });
+test("the Post-Training-with-RL pattern in the palette exports the same run as the example design", () => {
+  const script = R.trlScript(R.build(fromPattern("pattern_ptrl_grpo_quiz"), cat));
+  assert.match(script, /rlc_scorer\("task\.reward:batch_rewards", "outcome", name="scorer_n\d+", mode="hybrid"\)/);
+  assert.match(script, /use_vllm=True,\n\s+vllm_mode="colocate",\n\s+vllm_gpu_memory_utilization=0.25/);
+  assert.match(script, /per_device_train_batch_size=4,\n\s+gradient_accumulation_steps=16,\n\s+num_train_epochs=2/);
+});

@@ -251,6 +251,36 @@ SCENARIOS = [
         ],
     },
     {
+        "id": "ptrl_grpo_quiz",
+        "title": "Post-Training-with-RL: GRPO with the quiz-item reward",
+        "family": "grpo", "policy": "online", "signal": "your own scorer + judge", "cost": 3,
+        "no_extras": True,  # a real project run: no auto-added tracker, monitor or seeds
+        "keywords": ["post-training-with-rl", "quiz", "knowledge check", "your own reward", "custom scorer", "project code", "hybrid reward", "aws quiz"],
+        "when": "You have your own repository with a scorer, a prompt builder and an evaluation, and want to train with them on EKS. This is the GRPO run of the Post-Training-with-RL project: Qwen2.5-1.5B-Instruct writes AWS quiz items.",
+        "watch": "Mean reward and reward spread per step, judge failures (the run stops above 10%), and the final-judge score on the 40 test prompts against the untrained model's 0.36.",
+        "ablate": "Code-only reward vs code + judge; beta 0 vs 0.04; 3 seeds.",
+        "steps": [
+            step("base", "base_model", {"model_id": "Qwen/Qwen2.5-1.5B-Instruct", "size_b": 1.5}, "Add the starting model.", "The model the project trains: small enough for one GPU, and it writes quiz items badly enough to improve."),
+            step("code", "project_code", {"folder": "~/Documents/Post-Training-with-RL", "python_path": "."}, "Add your Project Code.",
+                 "The setup packs this folder into S3, and every job unpacks it, so the scorer, the prompt builder and the data files are all there."),
+            step("prompts", "prompt_dataset", {"dataset": "data/prompts_train.jsonl", "size": 200, "reference": "your own columns (for your scorer)", "prompt_builder": "task.prompt:build_messages"},
+                 "Add the 200 training prompts.", "Each row holds a service, a learning objective and facts. The project's own function turns a row into the chat prompt."),
+            step("scorer", "custom_scorer", {"function": "task.reward:batch_rewards", "extra": 'mode="hybrid"', "result_key": "outcome", "calls_bedrock": True,
+                 "env": "JUDGE_PROVIDER=bedrock TRAIN_JUDGE=us.anthropic.claude-haiku-5-5 FINAL_JUDGE=us.anthropic.claude-sonnet-5-5 MAX_JUDGE_FAIL=0.1 JUDGE_WORKERS=16 REWARD_LOG=/work/out/reward_log.jsonl BASE_MODEL=Qwen/Qwen2.5-1.5B-Instruct"},
+                 "Add the project's scorer as the reward.", "17 code checks with a weight per step, 4 yes/no questions to the Haiku judge, and a rule that halves the score when the marked answer is wrong."),
+            step("grpo", "grpo_trainer", ["base", "prompts", "scorer"], {"learning_rate": 2e-6, "num_generations": 8, "beta": 0.0, "loss_type": "dapo", "temperature": 1.0,
+                 "max_completion_length": 700, "per_device_train_batch_size": 4, "gradient_accumulation_steps": 16, "epochs": 2, "gradient_checkpointing": True},
+                 "Add the GRPO Trainer with the project's settings.", "8 answers per prompt, 64 answers per step, 2 passes over the 200 prompts."),
+            step("trl", "fw_trl", instruction="Run it with TRL.", why=""),
+            step("gpu", "gpu_pool", {"gpu": "L40S 48GB", "count": 1}, "Add one L40S GPU.", ""),
+            step("vllm", "vllm_colocate", ["gpu"], {"mode": "colocate", "gpu_memory_utilization": 0.25}, "Generate with vLLM on the training GPU.", "vLLM takes a quarter of the GPU memory; training uses the rest."),
+            step("eval", "custom_eval", ["grpo"], {"command": "python3 -m jobs.generate --model {model} --prompts data/prompts_test.jsonl --n 4 --seed 3 --label canvas-grpo-hybrid --out /work/out/test_gen.jsonl && python3 -m jobs.score --prompts data/prompts_test.jsonl --gen /work/out/test_gen.jsonl --out /work/out/test_gen.final.jsonl --judge final | tee /work/out/score_summary.json",
+                 "calls_bedrock": True, "env": "JUDGE_PROVIDER=bedrock FINAL_JUDGE=us.anthropic.claude-sonnet-5-5"},
+                 "Add the project's evaluation.", "4 answers for each of the 40 test prompts, scored by the stronger Sonnet judge, which played no part in training."),
+        ],
+        "extra_edges": [("trl", "grpo"), ("vllm", "grpo"), ("code", "grpo")],
+    },
+    {
         "id": "spin_self_play",
         "title": "SPIN: self-play from demonstrations",
         "family": "dpo", "policy": "semi-online", "signal": "demonstrations", "cost": 2,
@@ -320,6 +350,8 @@ _TRAINERS = {"sft_trainer", "reward_trainer", "ppo_trainer", "grpo_trainer", "rl
              "ipo_trainer", "simpo_trainer", "orpo_trainer", "kto_trainer", "online_dpo_trainer", "spin_trainer"}
 _ONLINE = {"ppo_trainer", "grpo_trainer", "rloo_trainer", "reinforce_pp_trainer", "online_dpo_trainer"}
 for _sc in SCENARIOS:
+    if _sc.pop("no_extras", False):
+        continue
     _adds = [s for s in _sc["steps"] if not s.get("note")]
     _types = {s["type_id"] for s in _adds}
     _tr = [s for s in _adds if s["type_id"] in _TRAINERS]
