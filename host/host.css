@@ -185,3 +185,8 @@ main { display: flex; }
 .ch-links { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-top: -4px; }
 .ch-links a { font-size: 11.5px; color: var(--accent); }
 .ch-acts .ch-ask { border-color: rgba(255,153,0,.45); background: transparent; }
+
+.id-wrap.editing [data-box] { cursor: move; } .id-wrap.editing [data-bend] { cursor: grab; }
+.id-bar button.on { border-color: var(--accent); color: var(--accent); }
+.id-pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; padding: 6px 8px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+.id-pick[hidden] { display: none; } .id-pick button { padding: 3px 8px; font-size: 12px; } .id-pick input[type=color] { width: 30px; height: 20px; padding: 0; vertical-align: middle; }

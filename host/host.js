@@ -327,7 +327,6 @@
         <pre class="code hl">${RLHighlight.html(files[tab], tab)}</pre>
         <div class="sc-actions"><button class="primary" id="dl">Download ${tab}</button><button id="cp">Copy</button></div>
         <p class="dim">The script follows the TRL documentation (v1.20.0). Review dataset column names and any TODO before running.</p>`, true);
-      if (tab === "diagram") RLInfraDiagram.mount($("inf-diagram"), m);
       $("modal-body").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
       $("dl").onclick = () => download(tab, files[tab], tab.endsWith(".py") ? "text/x-python" : "application/json");
       $("cp").onclick = () => navigator.clipboard.writeText(files[tab]).then(() => banner("Copied.", 1500));
@@ -586,7 +585,7 @@
         <div class="tabs wrap">${tabs.map(t => `<button class="${t === tab ? "on" : ""}" data-tab="${esc(t)}">${t === "diagram" ? "Diagram" : esc(t.replace(/^k8s\//, ""))}</button>`).join("")}</div>
         ${tab === "diagram" ? `<div id="inf-diagram"></div>` : `<pre class="code hl">${RLHighlight.html(m.files[tab], tab)}</pre>`}
         <div class="sc-actions"><button class="primary" id="inf-zip">Download all (zip)</button>${tab !== "diagram" ? `<button id="inf-one">Download ${esc(tab.replace(/^k8s\//, ""))}</button><button id="inf-copy">Copy</button>` : ""}</div>`, true);
-      if (tab === "diagram") RLInfraDiagram.mount($("inf-diagram"), m);
+      if (tab === "diagram") RLInfraDiagram.mount($("inf-diagram"), m, graph.name || "Untitled");
       $("modal-body").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
       $("modal-body").querySelectorAll("[data-adv]").forEach(b => b.onclick = () => { const x = m.advice[Number(b.dataset.adv)]; if (x && x.action) { b.disabled = true; b.textContent = "Applying…"; send("set_slot", x.action); } });
       $("inf-zip").onclick = () => {

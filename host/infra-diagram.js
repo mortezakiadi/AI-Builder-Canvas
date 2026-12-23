@@ -60,20 +60,29 @@
     const theme = opts.theme === "dark" ? "dark" : "light", T = THEME[theme];
     const LINK_STYLE = Object.fromEntries(Object.keys(KINDS).map(k => [k, [(opts.colors || {})[k] || COLORS[theme][k], DASH[k]]]));
     const hidden = new Set(opts.hidden || []);
+    // Your layout edits: moved boxes, moved line bends, flipped bends, box and line colours.
+    const L = opts.layout || {};
+    const mv = (id) => (L.moves || {})[id] || { dx: 0, dy: 0 };
+    const boxStyle = (id) => { const c = (L.boxColors || {})[id]; return c ? ` style="stroke:${c};stroke-width:2;fill:${c}1a"` : ""; };
+    const kids = {};             // frame id -> rectangles inside it, so a frame grows around moved boxes
+    const addKid = (f, r) => { (kids[f] = kids[f] || []).push(r); };
+    const grow = (f, x, y, w, h, pad) => { let x2 = x + w, y2 = y + h; (kids[f] || []).forEach(r => { x = Math.min(x, r.x - pad); y = Math.min(y, r.y - pad - 18); x2 = Math.max(x2, r.x + r.w + pad); y2 = Math.max(y2, r.y + r.h + pad); }); return { x, y, w: x2 - x, h: y2 - y }; };
     let svg = "", under = "";
     const box = {};               // id -> {x,y,w,h}
     const t = (x, y, s, cls, anchor) => `<text x="${x}" y="${y}" class="${cls}"${anchor ? ` text-anchor="${anchor}"` : ""}>${esc(s)}</text>`;
     const iconImg = (x, y, sz, file) => `<rect x="${x - 1}" y="${y - 1}" width="${sz + 2}" height="${sz + 2}" rx="4" class="id-iconbg"/><image x="${x}" y="${y}" width="${sz}" height="${sz}" href="${(opts.iconData || {})[file] || ICON + file}"/>`;
     const mono = (x, y, sz, txt, col) => `<rect x="${x}" y="${y}" width="${sz}" height="${sz}" rx="6" fill="${col}"/><text x="${x + sz / 2}" y="${y + sz / 2 + 4}" class="id-mono" text-anchor="middle">${esc(txt)}</text>`;
     // small card: icon + two text lines
-    const card = (o, x, y, w, col) => {
+    const card = (o, x0, y0, w, col, frameId) => {
       const lines = wrap(o.sub || "", Math.floor((w - 50) / 5.6)).slice(0, 2);
       const h = 34 + lines.length * 12;
+      const x = x0 + mv(o.id).dx, y = y0 + mv(o.id).dy;
       box[o.id] = { x, y, w, h };
-      svg += `<g><title>${esc(o.label + (o.sub ? ": " + o.sub : ""))}</title><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" class="id-card"/>`
+      if (frameId) addKid(frameId, box[o.id]);
+      svg += `<g data-box="${esc(o.id)}"><title>${esc(o.label + (o.sub ? ": " + o.sub : ""))}</title><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" class="id-card"${boxStyle(o.id)}/>`
         + (o.icon ? iconImg(x + 8, y + 8, 28, o.icon) : mono(x + 8, y + 8, 28, o.mono || "?", col || "#475569"))
         + t(x + 44, y + 20, o.label, "id-t") + lines.map((l, i) => t(x + 44, y + 33 + i * 12, l, "id-s")).join("") + "</g>";
-      return h;
+      return h;  // the flow layout advances by the box's height, wherever you moved it
     };
     const frame = (x, y, w, h, label, cls, iconFile) => {
       under += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" class="${cls}"/>`
@@ -90,7 +99,7 @@
     const AX = LX + LW + 30, AY = 16;
     let ay = AY + 54;
     const SX = AX + 18, SW = 200;
-    (m.aws || []).forEach(o => { ay += card(o, SX, ay, SW) + 14; });
+    (m.aws || []).forEach(o => { ay += card(o, SX, ay, SW, null, "region") + 14; });
 
     // ---- EKS cluster
     const CX = SX + SW + 30, CY = AY + 44;
@@ -103,7 +112,7 @@
     const aoPerRow = Math.max(3, Math.floor((Math.max(1, m.poolList.length) * 318 + 10) / AOW));
     (m.addons || []).forEach((o, i) => {
       if (i && i % aoPerRow === 0) { cy += rowH + 10; ax = CX + 14; rowH = 0; }
-      rowH = Math.max(rowH, card(o, ax, cy, AOW - 8, "#7c3aed")); ax += AOW;
+      rowH = Math.max(rowH, card(o, ax, cy, AOW - 8, "#7c3aed", "eks")); ax += AOW;
     });
     cy += rowH + 22;
     // namespace
@@ -114,7 +123,7 @@
     const perRow = Math.max(3, Math.min(7, (m.poolList.length * 300 + 40) / CFW | 0));
     (m.config || []).forEach((o, i) => {
       if (i && i % perRow === 0) { ny += rowH + 10; cx = NX + 14; rowH = 0; }
-      rowH = Math.max(rowH, card(o, cx, ny, CFW - 8)); cx += CFW;
+      rowH = Math.max(rowH, card(o, cx, ny, CFW - 8, null, "ns")); cx += CFW;
     });
     ny += rowH + 24;
     // node pools with their workloads
@@ -126,15 +135,18 @@
       const top = ny;
       let wy = top + 52;
       workloadsOf(p).forEach(n => {
-        const x = px + 14, w = PW - 28;
+        let x = px + 14; const w = PW - 28;
         const subL = wrap(n.sub || "", 44), tags = (n.placement || []), mounts = n.mounts || [];
         const ins = (n.inside || []).flatMap(it => typeof it === "string" ? [{ l: "• " + it, c: "id-i" }]
           : [{ l: "• " + it.t, c: "id-i" }, ...(it.note ? [{ l: "   → " + it.note, c: "id-note" }] : [])]);
         if (n.heading && ins.length) ins.unshift({ l: n.heading, c: "id-head" });
         const mL = mounts.length ? wrap("mounts: " + mounts.join(" · "), 50) : [];
         const h = 40 + subL.length * 12 + (ins.length ? 6 + ins.length * 13 : 0) + (tags.length ? 8 + tags.length * 15 : 0) + (mL.length ? 6 + mL.length * 12 : 0);
+        const ox = x, oy = wy;
+        { const d = mv(n.id); x += d.dx; wy += d.dy; }
         box[n.id] = { x, y: wy, w, h };
-        let g = `<g><title>${esc(n.label)}</title><rect x="${x}" y="${wy}" width="${w}" height="${h}" rx="9" class="id-work ${esc(n.kind)}"/>`
+        addKid("pool-" + p.family, box[n.id]);
+        let g = `<g data-box="${esc(n.id)}"><title>${esc(n.label)}</title><rect x="${x}" y="${wy}" width="${w}" height="${h}" rx="9" class="id-work ${esc(n.kind)}"${boxStyle(n.id)}/>`
           + iconImg(x + 8, wy + 8, 26, KIND_ICON[n.kind] || "k8s/pod.svg") + iconImg(x + w - 30, wy + 8, 22, "k8s/pod.svg")
           + t(x + 40, wy + 20, n.label, "id-t") + subL.map((l, i) => t(x + 40, wy + 33 + i * 12, l, "id-s")).join("");
         let yy = wy + 36 + subL.length * 12;
@@ -142,23 +154,31 @@
         if (tags.length) { yy += 6; tags.forEach(l => { const tw = Math.min(w - 24, 10 + l.length * 5.4); g += `<rect x="${x + 12}" y="${yy - 6}" width="${tw}" height="13" rx="6" class="id-tag"/>` + t(x + 17, yy + 4, l, "id-tagt"); yy += 15; }); }
         if (mL.length) { yy += 6; mL.forEach(l => { g += t(x + 14, yy + 4, l, "id-m"); yy += 12; }); }
         svg += g + "</g>";
-        wy += h + 12;
+        x = ox; wy = oy + h + 12;
       });
-      const h = Math.max(110, wy - top + 4);
-      frame(px, top, PW, h, p.label, p.gpu ? "id-pool gpu" : "id-pool cpu", "k8s/node.svg");
-      under += t(px + 30, top + 30, p.sub, "id-s") + t(px + 30, top + 42, p.taint, "id-s");
-      poolBoxes.push({ x: px, y: top, w: PW, h });
-      box["pool-" + p.family] = { x: px, y: top, w: PW, h };
-      poolBottom = Math.max(poolBottom, top + h); px += PW + 18;
+      const h0 = Math.max(110, wy - top + 4);
+      const g2 = grow("pool-" + p.family, px, top, PW, h0, 12);
+      frame(g2.x, g2.y, g2.w, g2.h, p.label, p.gpu ? "id-pool gpu" : "id-pool cpu", "k8s/node.svg");
+      under += t(g2.x + 30, g2.y + 30, p.sub, "id-s") + t(g2.x + 30, g2.y + 42, p.taint, "id-s");
+      poolBoxes.push(g2);
+      box["pool-" + p.family] = g2;
+      addKid("ns", g2);
+      poolBottom = Math.max(poolBottom, top + h0); px += PW + 18;
     });
     const nsW = Math.max(px - NX + 0, perRow * CFW + 28), nsH = poolBottom - NY + 16;
-    frame(NX, NY, nsW, nsH, "Namespace rl-canvas", "id-ns", "k8s/ns.svg");
+    const nsF = grow("ns", NX, NY, nsW, nsH, 14);
+    frame(nsF.x, nsF.y, nsF.w, nsF.h, "Namespace rl-canvas", "id-ns", "k8s/ns.svg");
+    addKid("eks", nsF);
     const cW = Math.max(nsW + 28, Math.min(m.addons.length, aoPerRow) * AOW + 28), cH = NY + nsH + 16 - CY;
-    frame(CX, CY, cW, cH, "Amazon EKS cluster", "id-eks", "aws/Arch_Amazon-Elastic-Kubernetes-Service_48.svg");
+    const eF = grow("eks", CX, CY, cW, cH, 14);
+    frame(eF.x, eF.y, eF.w, eF.h, "Amazon EKS cluster", "id-eks", "aws/Arch_Amazon-Elastic-Kubernetes-Service_48.svg");
+    addKid("region", eF);
     const rW = CX + cW + 16 - (AX + 8), rH = Math.max(cH + 40, ay - AY - 20);
-    frame(AX + 8, AY + 28, rW, rH, "Region us-west-2", "id-region", "aws/Region_32.svg");
-    frame(AX, AY, rW + 16, rH + 38, "AWS Cloud", "id-cloud", "aws/AWS-Cloud-logo_32_Dark.svg");
-    const W = AX + rW + 40, H = Math.max(AY + rH + 60, ly + 20);
+    const rF = grow("region", AX + 8, AY + 28, rW, rH, 14);
+    frame(rF.x, rF.y, rF.w, rF.h, "Region us-west-2", "id-region", "aws/Region_32.svg");
+    frame(rF.x - 8, rF.y - 28, rF.w + 16, rF.h + 38, "AWS Cloud", "id-cloud", "aws/AWS-Cloud-logo_32_Dark.svg");
+    let W = Math.max(AX + rW + 40, rF.x + rF.w + 40), H = Math.max(AY + rH + 60, rF.y + rF.h + 40, ly + 20);
+    Object.values(box).forEach(b => { if (b) { W = Math.max(W, b.x + b.w + 30); H = Math.max(H, b.y + b.h + 30); } });
 
     // ---- connections, numbered
     box.pools = poolBoxes.length ? { x: poolBoxes[0].x, y: poolBoxes[0].y, w: px - poolBoxes[0].x - 18, h: 50 } : null;
@@ -169,23 +189,26 @@
     all.forEach(l => {
       const a = box[l.from], b = box[l.to]; if (!a || !b) return;
       const key = l.from + ">" + l.to + ">" + l.label; if (seen.has(key)) return; seen.add(key); k++;
-      const [col, dash] = LINK_STYLE[l.kind] || LINK_STYLE.data;
+      const [col0, dash] = LINK_STYLE[l.kind] || LINK_STYLE.data;
+      const col = (L.linkColors || {})[key] || col0;
+      const bend = (L.bends || {})[key] || { dx: 0, dy: 0 }, flip = !!(L.flips || {})[key];
       const ca = center(a), cb = center(b);
       let d, mid;
-      if (a.x + a.w < b.x - 4 || b.x + b.w < a.x - 4) {        // side by side: leave right/left side
-        const L = ca.x < cb.x, x1 = L ? a.x + a.w : a.x, x2 = L ? b.x : b.x + b.w;
+      const sideBySide = a.x + a.w < b.x - 4 || b.x + b.w < a.x - 4;
+      if (sideBySide !== flip) {                                // side by side: leave right/left side (or flipped by you)
+        const toRight = ca.x < cb.x, x1 = toRight ? a.x + a.w : a.x, x2 = toRight ? b.x : b.x + b.w;
         const y1 = Math.min(a.y + a.h - 6, Math.max(a.y + 6, cb.y)), y2 = Math.min(b.y + b.h - 6, Math.max(b.y + 6, ca.y));
-        const mx = (x1 + x2) / 2 + ((k % 9) - 4) * 6;
+        const mx = (x1 + x2) / 2 + ((k % 9) - 4) * 6 + bend.dx;
         d = `M${x1},${y1} H${mx} V${y2} H${x2}`; mid = { x: mx, y: (y1 + y2) / 2 };
       } else {                                                  // one above the other: leave bottom/top
         const D = ca.y < cb.y, y1 = D ? a.y + a.h : a.y, y2 = D ? b.y : b.y + b.h;
         const x1 = Math.min(a.x + a.w - 10, Math.max(a.x + 10, cb.x)), x2 = Math.min(b.x + b.w - 10, Math.max(b.x + 10, ca.x));
-        const my = (y1 + y2) / 2 + ((k % 9) - 4) * 5;
+        const my = (y1 + y2) / 2 + ((k % 9) - 4) * 5 + bend.dy;
         d = `M${x1},${y1} V${my} H${x2} V${y2}`; mid = { x: (x1 + x2) / 2, y: my };
       }
       const kind = LINK_STYLE[l.kind] ? l.kind : "data";
-      lines += `<g class="id-link${hidden.has(kind) ? " off" : ""}" data-n="${k}" data-kind="${kind}"><title>${k}. ${esc(l.label)}</title><path d="${d}" fill="none" stroke="${col}" ${dash ? `stroke-dasharray="${dash}"` : ""} marker-end="url(#ida-${kind})"/>`
-        + `<circle cx="${mid.x}" cy="${mid.y}" r="8" fill="${T.badge}" stroke="${col}" stroke-width="1.5"/><text x="${mid.x}" y="${mid.y + 3.5}" class="id-num" text-anchor="middle">${k}</text></g>`;
+      lines += `<g class="id-link${hidden.has(kind) ? " off" : ""}" data-n="${k}" data-kind="${kind}" data-key="${esc(key)}"><title>${k}. ${esc(l.label)}</title><path d="${d}" fill="none" stroke="${col}" ${dash ? `stroke-dasharray="${dash}"` : ""} marker-end="url(#ida-${kind})"/>`
+        + `<circle cx="${mid.x}" cy="${mid.y}" r="8" fill="${T.badge}" stroke="${col}" stroke-width="1.5" data-bend="1"/><text x="${mid.x}" y="${mid.y + 3.5}" class="id-num" text-anchor="middle">${k}</text></g>`;
       const nm = (id) => { const all2 = [...m.aws, ...m.external, ...m.addons, ...m.config, ...m.nodes, ...m.poolList]; const o = all2.find(x => x.id === id); return id === "pools" ? "the node pools" : id === "workloads" ? "the training and serving pods" : (o ? o.label : id); };
       legend.push(`<div class="id-row" data-n="${k}" data-kind="${kind}"><span class="id-k" style="border-color:${col};border-top-style:${dash ? "dashed" : "solid"}"></span><b>${k}</b> ${esc(nm(l.from))} → ${esc(nm(l.to))}: ${esc(l.label)}</div>`);
     });
@@ -200,9 +223,12 @@
         <button data-zoom="in" title="Zoom in">＋</button><button data-zoom="out" title="Zoom out">－</button><button data-zoom="fit" title="Fit the whole diagram">Fit</button><button data-zoom="100" title="Actual size">100%</button>
         <span class="id-sep"></span><button data-theme="${theme === "light" ? "dark" : "light"}">${theme === "light" ? "Dark background" : "Light background"}</button>
         <button data-colors="reset" title="Back to the default colours">Default colours</button>
+        <span class="id-sep"></span><button data-edit="1" class="${opts.editing ? "on" : ""}">${opts.editing ? "Done editing" : "Edit layout"}</button>
+        ${opts.editing ? `<button data-reset-layout="1" title="Put every box and line back where the canvas placed it">Reset layout</button>` : ""}
         <span class="id-sep"></span><button data-export="svg">Export SVG</button><button data-export="png">Export PNG</button>
-        <span class="id-hint">Scroll to zoom, drag to move. Click a line, its number or a row below to highlight it.</span></div>
-      <div class="id-wrap ${theme}" style="background:${T.bg}">${svgText}</div>
+        <span class="id-hint">${opts.editing ? "Drag a box to move it. Drag a line's number to move its bend. Click a box or a line to change its colour." : "Scroll to zoom, drag to move. Click a line, its number or a row below to highlight it."}</span></div>
+      <div class="id-pick" hidden></div>
+      <div class="id-wrap ${theme}${opts.editing ? " editing" : ""}" style="background:${T.bg}">${svgText}</div>
       <div class="id-keys">${keyHtml}</div>
       <div class="id-legend"><b>Numbered connections</b>${legend.join("")}</div>
       <p class="dim" style="font-size:11px">Icons: AWS Architecture Icons; Kubernetes icon set (Apache-2.0 / CC-BY-4.0).</p>`;
@@ -212,10 +238,13 @@
   const PREF = "rlc-infra-diagram";
   function prefs() { try { return JSON.parse(localStorage.getItem(PREF) || "{}"); } catch (e) { return {}; } }
   function savePrefs(p) { try { localStorage.setItem(PREF, JSON.stringify(p)); } catch (e) { /* private mode */ } }
-  function mount(el, m) {
-    let p = prefs(), vb = null, picked = null;
+  function mount(el, m, designKey) {
+    let p = prefs(), vb = null, picked = null, editing = false;
+    const key = String(designKey || "default");
+    const layout = () => { p.layouts = p.layouts || {}; return (p.layouts[key] = p.layouts[key] || {}); };
+    const opts = (extra) => ({ theme: p.theme, colors: (p.colors || {})[p.theme || "light"], hidden: p.hidden, layout: (p.layouts || {})[key], ...extra });
     const draw = () => {
-      el.innerHTML = render(m, { theme: p.theme, colors: (p.colors || {})[p.theme || "light"], hidden: p.hidden });
+      el.innerHTML = render(m, opts({ editing }));
       const svg = el.querySelector(".id-svg"), wrap = el.querySelector(".id-wrap");
       const W = svg.viewBox.baseVal.width, H = svg.viewBox.baseVal.height;
       svg.removeAttribute("width"); svg.removeAttribute("height");
@@ -227,22 +256,64 @@
       if (vb) apply(); else fit();
       wrap.addEventListener("wheel", (e) => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); }, { passive: false });
       let drag = null;
-      wrap.addEventListener("mousedown", (e) => { if (e.target.closest(".id-link")) return; drag = { x: e.clientX, y: e.clientY, vb: { ...vb } }; wrap.classList.add("grab"); });
-      window.addEventListener("mouseup", () => { drag = null; wrap.classList.remove("grab"); }, { once: false });
-      wrap.addEventListener("mousemove", (e) => { if (!drag) return; const r = wrap.getBoundingClientRect(); vb.x = drag.vb.x - (e.clientX - drag.x) * vb.w / r.width; vb.y = drag.vb.y - (e.clientY - drag.y) * vb.h / r.height; apply(); });
+      // dragging: the view (pan), or in edit mode a box or a line's bend
+      const units = () => vb.w / wrap.getBoundingClientRect().width;
+      wrap.addEventListener("mousedown", (e) => {
+        const bendEl = editing && e.target.closest("[data-bend]"), boxEl = editing && !bendEl && e.target.closest("[data-box]");
+        if (bendEl) { const g = bendEl.closest(".id-link"); drag = { kind: "bend", key: g.dataset.key, el: g, x: e.clientX, y: e.clientY }; e.preventDefault(); return; }
+        if (boxEl) { drag = { kind: "box", id: boxEl.dataset.box, el: boxEl, x: e.clientX, y: e.clientY }; e.preventDefault(); return; }
+        if (e.target.closest(".id-link")) return;
+        drag = { kind: "pan", x: e.clientX, y: e.clientY, vb: { ...vb } }; wrap.classList.add("grab");
+      });
+      wrap.addEventListener("mousemove", (e) => {
+        if (!drag) return;
+        if (drag.kind === "pan") { const r = wrap.getBoundingClientRect(); vb.x = drag.vb.x - (e.clientX - drag.x) * vb.w / r.width; vb.y = drag.vb.y - (e.clientY - drag.y) * vb.h / r.height; apply(); return; }
+        const dx = (e.clientX - drag.x) * units(), dy = (e.clientY - drag.y) * units();
+        drag.moved = Math.abs(dx) + Math.abs(dy) > 2;
+        drag.el.setAttribute("transform", `translate(${dx},${dy})`); drag.dx = dx; drag.dy = dy;
+      });
+      wrap.onmouseup = () => {
+        const d = drag; drag = null; wrap.classList.remove("grab");
+        if (!d || d.kind === "pan") return;
+        if (!d.moved) { select(d.kind, d.kind === "box" ? d.id : d.key); return; }
+        const L = layout(), bag = d.kind === "box" ? (L.moves = L.moves || {}) : (L.bends = L.bends || {}), id = d.kind === "box" ? d.id : d.key;
+        const cur = bag[id] || { dx: 0, dy: 0 };
+        bag[id] = { dx: Math.round(cur.dx + d.dx), dy: Math.round(cur.dy + d.dy) };
+        savePrefs(p); draw();
+      };
+      // the colour panel for the box or line you clicked in edit mode
+      const select = (kind, id) => {
+        const box = el.querySelector(".id-pick"); const L = layout();
+        if (kind === "box") {
+          const cur = (L.boxColors || {})[id] || "#2563eb";
+          box.innerHTML = `<b>Box</b> <label>colour <input type="color" value="${cur}" data-pick="box"></label> <button data-pick-reset="box">Default colour</button> <button data-pick-home="box">Back to its place</button> <button data-pick-close>Close</button>`;
+        } else {
+          const cur = (L.linkColors || {})[id] || (el.querySelector(`.id-link[data-key="${CSS.escape(id)}"] path`) || {}).getAttribute?.("stroke") || "#2563eb";
+          box.innerHTML = `<b>Line</b> <label>colour <input type="color" value="${cur}" data-pick="line"></label> <button data-pick-flip>Turn the bend the other way</button> <button data-pick-reset="line">Default colour</button> <button data-pick-home="line">Straighten</button> <button data-pick-close>Close</button>`;
+        }
+        box.hidden = false;
+        const bag = (name) => (L[name] = L[name] || {});
+        box.querySelector("[data-pick]").onchange = (e) => { bag(kind === "box" ? "boxColors" : "linkColors")[id] = e.target.value; savePrefs(p); draw(); select(kind, id); };
+        box.querySelector("[data-pick-reset]").onclick = () => { delete bag(kind === "box" ? "boxColors" : "linkColors")[id]; savePrefs(p); draw(); };
+        box.querySelector("[data-pick-home]").onclick = () => { delete bag(kind === "box" ? "moves" : "bends")[id]; savePrefs(p); draw(); };
+        const fl = box.querySelector("[data-pick-flip]"); if (fl) fl.onclick = () => { const f = bag("flips"); f[id] = !f[id]; savePrefs(p); draw(); select(kind, id); };
+        box.querySelector("[data-pick-close]").onclick = () => { box.hidden = true; };
+      };
+      el.querySelector("[data-edit]").onclick = () => { editing = !editing; draw(); };
+      const rl = el.querySelector("[data-reset-layout]"); if (rl) rl.onclick = () => { if (p.layouts) delete p.layouts[key]; savePrefs(p); draw(); };
       el.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => { const z = b.dataset.zoom; if (z === "in") zoom(1.3); else if (z === "out") zoom(1 / 1.3); else if (z === "fit") fit();
         else { const r = wrap.getBoundingClientRect(); vb = { x: 0, y: 0, w: r.width, h: r.height }; apply(); } });
       const highlight = (n) => { picked = picked === n ? null : n;
         el.querySelectorAll(".id-link").forEach(g => { g.classList.toggle("hl", g.dataset.n === picked); g.classList.toggle("dim", !!picked && g.dataset.n !== picked); });
         el.querySelectorAll(".id-row").forEach(r => r.classList.toggle("on", r.dataset.n === picked)); };
-      el.querySelectorAll(".id-link").forEach(g => g.onclick = (e) => { e.stopPropagation(); highlight(g.dataset.n); });
+      el.querySelectorAll(".id-link").forEach(g => g.onclick = (e) => { e.stopPropagation(); if (!editing) highlight(g.dataset.n); });
       el.querySelectorAll(".id-row").forEach(r => r.onclick = () => highlight(r.dataset.n));
       if (picked) { const n = picked; picked = null; highlight(n); }
       el.querySelectorAll("[data-toggle]").forEach(s => s.onclick = (e) => { e.preventDefault(); const k = s.dataset.toggle; const h = new Set(p.hidden || []); h.has(k) ? h.delete(k) : h.add(k); p.hidden = [...h]; savePrefs(p); draw(); });
       el.querySelectorAll("[data-color]").forEach(inp => inp.onchange = () => { const th = p.theme || "light"; p.colors = p.colors || {}; p.colors[th] = { ...(p.colors[th] || {}), [inp.dataset.color]: inp.value }; savePrefs(p); draw(); });
       el.querySelector("[data-colors]").onclick = () => { if (p.colors) delete p.colors[p.theme || "light"]; savePrefs(p); draw(); };
       el.querySelector("[data-theme]").onclick = (e) => { p.theme = e.target.dataset.theme; savePrefs(p); draw(); };
-      el.querySelectorAll("[data-export]").forEach(b => b.onclick = () => exportAs(b.dataset.export, m, p, b));
+      el.querySelectorAll("[data-export]").forEach(b => b.onclick = () => exportAs(b.dataset.export, m, opts(), b));
     };
     draw();
   }
@@ -250,12 +321,12 @@
   async function exportAs(kind, m, p, btn) {
     const old = btn.textContent; btn.textContent = "Preparing…"; btn.disabled = true;
     try {
-      const files = new Set(); const probe = render(m, { theme: p.theme, svgOnly: true });
+      const files = new Set(); const probe = render(m, { ...p, svgOnly: true });
       probe.replace(/href="vendor\/icons\/([^"]+)"/g, (_, f) => { files.add(f); return _; });
       const iconData = {};
       await Promise.all([...files].map(async f => { const r = await fetch(ICON + f); const b = await r.blob();
         iconData[f] = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(b); }); }));
-      const svgText = render(m, { theme: p.theme, colors: (p.colors || {})[p.theme || "light"], hidden: p.hidden, iconData, svgOnly: true });
+      const svgText = render(m, { ...p, iconData, svgOnly: true });
       const name = "rl-canvas-infrastructure";
       if (kind === "svg") return save(new Blob([svgText], { type: "image/svg+xml" }), name + ".svg");
       const img = new Image(); const url = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml" }));
