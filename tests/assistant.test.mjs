@@ -15,7 +15,7 @@ const cat = {
   frameworks: load("frameworks.json"), stages: load("stages.json"), containers: load("containers.json"),
 };
 test("the catalog holds only the general AI building blocks", () => {
-  assert.equal(comps.length, 212);
+  assert.equal(comps.length, 214);
   assert.ok(comps.every(c => c.general), "no RL palette parts");
   assert.ok(!comps.some(c => /^RL ·/.test(c.category)));
 });
@@ -49,4 +49,26 @@ test("chat: a {{show:...}} link carries the parts and the order to light up", ()
 test("every general part has a pipeline stage for the coverage strip", () => {
   const stages = new Set(cat.stages.map(s => s.id));
   for (const c of comps) assert.ok(stages.has(c.stage), `${c.id}: ${c.stage}`);
+});
+const asGraph = (p) => ({ nodes: p.nodes.map(n => ({ id: n.ref, type_id: n.type_id, params: {} })),
+  edges: p.edges.map((e, i) => ({ id: "e" + i, source: { node: e.from, port: e.from_port }, target: { node: e.to, port: e.to_port } })) });
+test("every ready-made design is valid and covers the stages its kind needs", () => {
+  const comp = load("composites.json"), scenarios = load("scenarios.json");
+  assert.ok(scenarios.length >= 12);
+  for (const s of scenarios) {
+    const g = asGraph(comp[s.pattern]);
+    const v = A.validate(g, cat), c = A.coverage(g, cat);
+    assert.deepEqual(v.issues.map(i => i.rule_id), [], s.id);
+    assert.ok(c.general && c.stages.every(x => x.status !== "missing"), `${s.id}: ${c.family}`);
+  }
+});
+test("the design helper's rules only pick ready-made designs, and every answer gets one", () => {
+  const w = load("wizard.json"), ids = new Set(load("scenarios.json").map(s => s.id));
+  for (const r of w.rules) [r.pick, ...(r.also || [])].forEach(id => assert.ok(ids.has(id), id));
+  const [q1, q2, q3] = w.questions;
+  for (const a of q1.options) for (const b of q2.options) for (const c of q3.options) {
+    const r = A.recommend({ [q1.id]: a.id, [q2.id]: b.id, [q3.id]: c.id }, w);
+    assert.ok(ids.has(r.scenario) && r.why);
+  }
+  assert.equal(A.recommend({ goal: "app", data: "docs", compute: "one" }, w).scenario, "rag_pipeline");
 });

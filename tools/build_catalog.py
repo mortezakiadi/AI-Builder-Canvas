@@ -46,7 +46,8 @@ OUT = os.path.join(ROOT, "data")
 # Old placeholder RL items in the general catalog. Their ports were only
 # "control" in/out, so they could not express a real pipeline. The RL palettes
 # replace them with items that have typed ports.
-REMOVED = {"sft", "dpo", "ppo_step", "rlhf", "reward_model", "instruction_tuning", "lora", "qlora", "constitutional_ai"}
+# RL methods live in the RL Builder. LoRA and QLoRA stay here as general fine-tuning blocks.
+REMOVED = {"sft", "dpo", "ppo_step", "rlhf", "reward_model", "instruction_tuning", "constitutional_ai"}
 
 GENERAL_COLORS = {
     "Data & Tokenization": "#38bdf8", "Transformer Architecture": "#a78bfa",
@@ -361,13 +362,13 @@ def main():
     for c in base_components:
         c["related"] = [r for r in c.get("related", []) if r not in REMOVED]
         c["general"] = True
-        c.setdefault("stage", gcore.STAGE_OF_GROUP.get(c["category"], "model"))
+        c.setdefault("stage", gcore.STAGE_OF_PART.get(c["id"]) or gcore.STAGE_OF_GROUP.get(c["category"], "model"))
     rl_components = rc.COMPONENTS
     for (gid, name, catg, desc, _role) in gbx.INTERNAL:
         base_components.append({"id": gid, "display_name": name, "category": catg, "description": desc, "icon": f"icons/{gid}.svg",
                                 "ports": [], "related": [], "is_container": False, "general": True, "internal": True, "params": []})
     for c in base_components:
-        c.setdefault("stage", gcore.STAGE_OF_GROUP.get(c["category"], "model"))
+        c.setdefault("stage", gcore.STAGE_OF_PART.get(c["id"]) or gcore.STAGE_OF_GROUP.get(c["category"], "model"))
     for gid in gbx.NEW_BOXES:
         next(c for c in base_components if c["id"] == gid)["is_container"] = True
     ids = [c["id"] for c in base_components + rl_components]
@@ -455,6 +456,8 @@ def main():
     base_composites = {k: v for k, v in load("composites.json").items()
                        if not ({n["type_id"] for n in v["nodes"]} & REMOVED)}
     base_paths = [p for p in load("guided_paths.json") if not ({s.get("type_id") for s in p["steps"]} & REMOVED)]
+    # A ready-made design replaces the original guided path of the same name.
+    base_paths = [p for p in base_paths if p["id"] not in {sc["id"] for sc in rs.SCENARIOS}]
     examples = {k: v for k, v in load("data_examples.json").items() if k not in REMOVED}
     if rc.COMPONENTS:
         examples.update(RL_EXAMPLES)

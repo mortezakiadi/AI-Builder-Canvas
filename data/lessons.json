@@ -4,28 +4,35 @@
   "role": "The very start of a training pipeline; feeds the data loader or a cleaning step.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A multimodal vision–language model",
-   "A training loop (forward, loss, backprop, update)",
-   "An LLM evaluation & observability pipeline",
-   "An encoder–decoder (seq2seq) model"
-  ],
   "where": {
    "group": "Data & Tokenization",
    "after": [],
    "before": [
     {
      "id": "tokenizer_bpe",
-     "port": "",
-     "n": 4
+     "port": "in_text",
+     "n": 6
     },
     {
-     "id": "tokenizer_bpe",
+     "id": "prompt_template",
+     "port": "in_text",
+     "n": 1
+    },
+    {
+     "id": "context_chunking",
      "port": "in_text",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "distillation",
+    "encoder_decoder_translation",
+    "llm_evaluation",
+    "lora_finetune",
+    "multimodal_vlm",
+    "rag_pipeline",
+    "training_loop"
+   ]
   }
  },
  "data_loader": {
@@ -87,24 +94,16 @@
   "role": "Turns text into token ids; feeds the embedding layer.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A multimodal vision–language model",
-   "A training loop (forward, loss, backprop, update)",
-   "An LLM evaluation & observability pipeline",
-   "An encoder–decoder (seq2seq) model",
-   "The architecture of Llama (decoder-only LLM)",
-   "Transformer basics (from tokens to logits)"
-  ],
   "where": {
    "group": "Data & Tokenization",
    "after": [
     {
      "id": "dataset_corpus",
-     "port": "",
-     "n": 4
+     "port": "in_text",
+     "n": 6
     },
     {
-     "id": "dataset_corpus",
+     "id": "prompt_template",
      "port": "in_text",
      "n": 1
     }
@@ -112,26 +111,31 @@
    "before": [
     {
      "id": "input_embedding_lookup",
-     "port": "",
-     "n": 4
-    },
-    {
-     "id": "input_embedding_layer",
-     "port": "",
-     "n": 2
+     "port": "in_tokens",
+     "n": 6
     },
     {
      "id": "input_embedding_layer",
      "port": "in_tokens",
-     "n": 1
+     "n": 4
     },
     {
      "id": "loss_cross_entropy",
-     "port": "",
-     "n": 1
+     "port": "in_tokens",
+     "n": 2
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "distillation",
+    "encoder_decoder_translation",
+    "llama_architecture",
+    "llm_evaluation",
+    "lora_finetune",
+    "moe",
+    "multimodal_vlm",
+    "training_loop",
+    "transformer_basics"
+   ]
   }
  },
  "tokenizer_wordpiece_sentencepiece": {
@@ -186,49 +190,50 @@
    "hv",
    "Em"
   ],
-  "paths": [
-   "A multimodal vision–language model",
-   "A training loop (forward, loss, backprop, update)",
-   "An LLM evaluation & observability pipeline",
-   "An encoder–decoder (seq2seq) model"
-  ],
   "where": {
    "group": "Data & Tokenization",
    "after": [
     {
      "id": "tokenizer_bpe",
-     "port": "",
-     "n": 4
+     "port": "in_tokens",
+     "n": 6
     }
    ],
    "before": [
     {
-     "id": "output_projection_lm_head",
-     "port": "",
-     "n": 1
-    },
-    {
      "id": "decoder_block",
-     "port": "",
-     "n": 1
+     "port": "in_hidden_states",
+     "n": 4
     },
     {
      "id": "generic_encoder",
-     "port": "",
+     "port": "in_embeddings",
      "n": 1
     },
     {
      "id": "generic_decoder",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     },
     {
      "id": "multimodal_cross_attention",
-     "port": "",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
+     "id": "output_projection_lm_head",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "distillation",
+    "encoder_decoder_translation",
+    "llm_evaluation",
+    "lora_finetune",
+    "multimodal_vlm",
+    "training_loop"
+   ]
   }
  },
  "data_sharding_streaming": {
@@ -267,42 +272,42 @@
    "hv",
    "Em"
   ],
-  "paths": [
-   "The architecture of Llama (decoder-only LLM)",
-   "Transformer basics (from tokens to logits)"
-  ],
   "where": {
    "group": "Transformer Architecture",
    "after": [
     {
      "id": "tokenizer_bpe",
-     "port": "",
-     "n": 2
-    },
-    {
-     "id": "tokenizer_bpe",
      "port": "in_tokens",
-     "n": 1
+     "n": 4
     }
    ],
    "before": [
     {
-     "id": "decoder_block",
-     "port": "in_hidden_states",
-     "n": 1
-    },
-    {
      "id": "rope",
-     "port": "",
+     "port": "in_embeddings",
      "n": 1
     },
     {
      "id": "multi_head_attention",
-     "port": "",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
+     "id": "gqa",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
+     "id": "decoder_block",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "llama_architecture",
+    "moe",
+    "transformer_basics"
+   ]
   }
  },
  "positional_encoding": {
@@ -338,26 +343,25 @@
   "order": [
    "th"
   ],
-  "paths": [
-   "The architecture of Llama (decoder-only LLM)"
-  ],
   "where": {
    "group": "Transformer Architecture",
    "after": [
     {
      "id": "input_embedding_layer",
-     "port": "",
+     "port": "in_embeddings",
      "n": 1
     }
    ],
    "before": [
     {
      "id": "decoder_block",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "llama_architecture"
+   ]
   }
  },
  "alibi_bias": {
@@ -463,9 +467,6 @@
   "order": [
    "Wm"
   ],
-  "paths": [
-   "Transformer basics (from tokens to logits)"
-  ],
   "inside_of": [
    "decoder_block",
    "encoder_block"
@@ -474,17 +475,22 @@
    "group": "Transformer Architecture",
    "after": [
     {
-     "id": "rmsnorm",
+     "id": "input_embedding_layer",
      "port": "in_hidden_states",
      "n": 1
     },
     {
-     "id": "input_embedding_layer",
-     "port": "",
+     "id": "rmsnorm",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
    "before": [
+    {
+     "id": "layer_normalization",
+     "port": "in_hidden_states",
+     "n": 2
+    },
     {
      "id": "kv_cache",
      "port": "in_kv_cache",
@@ -494,19 +500,11 @@
      "id": "residual_connection",
      "port": "in_hidden_states",
      "n": 1
-    },
-    {
-     "id": "layer_normalization",
-     "port": "in_hidden_states",
-     "n": 1
-    },
-    {
-     "id": "layer_normalization",
-     "port": "",
-     "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "transformer_basics"
+   ]
   }
  },
  "gqa": {
@@ -524,9 +522,23 @@
   ],
   "where": {
    "group": "Transformer Architecture",
-   "after": [],
-   "before": [],
-   "scenarios": []
+   "after": [
+    {
+     "id": "input_embedding_layer",
+     "port": "in_hidden_states",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "rmsnorm",
+     "port": "in_hidden_states",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "moe"
+   ]
   }
  },
  "mqa": {
@@ -708,10 +720,6 @@
    "Wm",
    "odot"
   ],
-  "paths": [
-   "A Mixture-of-Experts (MoE) layer",
-   "Transformer basics (from tokens to logits)"
-  ],
   "inside_of": [
    "decoder_block",
    "encoder_block",
@@ -721,6 +729,11 @@
    "group": "Transformer Architecture",
    "after": [
     {
+     "id": "layer_normalization",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
      "id": "rmsnorm",
      "port": "in_hidden_states",
      "n": 1
@@ -728,16 +741,6 @@
     {
      "id": "residual_connection",
      "port": "in_hidden_states",
-     "n": 1
-    },
-    {
-     "id": "moe_router",
-     "port": "",
-     "n": 1
-    },
-    {
-     "id": "layer_normalization",
-     "port": "",
      "n": 1
     }
    ],
@@ -749,11 +752,13 @@
     },
     {
      "id": "residual_connection",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "transformer_basics"
+   ]
   }
  },
  "activation": {
@@ -847,9 +852,6 @@
    "eps",
    "bet"
   ],
-  "paths": [
-   "Transformer basics (from tokens to logits)"
-  ],
   "inside_of": [
    "encoder_block"
   ],
@@ -859,32 +861,29 @@
     {
      "id": "multi_head_attention",
      "port": "in_hidden_states",
-     "n": 1
-    },
-    {
-     "id": "multi_head_attention",
-     "port": "",
-     "n": 1
+     "n": 2
     }
    ],
    "before": [
     {
-     "id": "residual_connection",
-     "port": "in_hidden_states",
-     "n": 1
-    },
-    {
      "id": "feed_forward_network",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     },
     {
      "id": "residual_connection",
      "port": "in_skip",
      "n": 1
+    },
+    {
+     "id": "residual_connection",
+     "port": "in_hidden_states",
+     "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "transformer_basics"
+   ]
   }
  },
  "rmsnorm": {
@@ -922,12 +921,27 @@
    "group": "Transformer Architecture",
    "after": [
     {
+     "id": "gqa",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
      "id": "residual_connection",
      "port": "in_hidden_states",
      "n": 1
     }
    ],
    "before": [
+    {
+     "id": "moe_router",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
+     "id": "moe_layer",
+     "port": "in_hidden_states",
+     "n": 1
+    },
     {
      "id": "multi_head_attention",
      "port": "in_hidden_states",
@@ -939,7 +953,9 @@
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "moe"
+   ]
   }
  },
  "residual_connection": {
@@ -950,9 +966,6 @@
   "role": "After attention and after the feed-forward network in every block.",
   "parts": {},
   "order": [],
-  "paths": [
-   "Transformer basics (from tokens to logits)"
-  ],
   "inside_of": [
    "decoder_block",
    "encoder_block",
@@ -967,6 +980,16 @@
      "n": 2
     },
     {
+     "id": "feed_forward_network",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
+     "id": "layer_normalization",
+     "port": "in_skip",
+     "n": 1
+    },
+    {
      "id": "multi_head_attention",
      "port": "in_hidden_states",
      "n": 1
@@ -975,19 +998,14 @@
      "id": "layer_normalization",
      "port": "in_hidden_states",
      "n": 1
-    },
-    {
-     "id": "feed_forward_network",
-     "port": "",
-     "n": 1
-    },
-    {
-     "id": "layer_normalization",
-     "port": "in_skip",
-     "n": 1
     }
    ],
    "before": [
+    {
+     "id": "output_projection_lm_head",
+     "port": "in_hidden_states",
+     "n": 1
+    },
     {
      "id": "rmsnorm",
      "port": "in_hidden_states",
@@ -997,14 +1015,11 @@
      "id": "feed_forward_network",
      "port": "in_hidden_states",
      "n": 1
-    },
-    {
-     "id": "output_projection_lm_head",
-     "port": "",
-     "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "transformer_basics"
+   ]
   }
  },
  "dropout": {
@@ -1179,10 +1194,6 @@
    }
   ],
   "box_title": "Inside, in order:",
-  "paths": [
-   "A training loop (forward, loss, backprop, update)",
-   "The architecture of Llama (decoder-only LLM)"
-  ],
   "inside_of": [
    "encoder_decoder_seq2seq"
   ],
@@ -1190,34 +1201,49 @@
    "group": "Transformer Architecture",
    "after": [
     {
-     "id": "input_embedding_layer",
+     "id": "input_embedding_lookup",
+     "port": "in_hidden_states",
+     "n": 4
+    },
+    {
+     "id": "rope",
      "port": "in_hidden_states",
      "n": 1
     },
     {
-     "id": "rope",
-     "port": "",
+     "id": "optimizer_adam_adamw",
+     "port": "in_hidden_states",
      "n": 1
     },
     {
-     "id": "input_embedding_lookup",
-     "port": "",
+     "id": "lora",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
+     "id": "model_distillation",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
+     "id": "input_embedding_layer",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
    "before": [
     {
      "id": "output_projection_lm_head",
-     "port": "",
-     "n": 2
-    },
-    {
-     "id": "output_projection_lm_head",
      "port": "in_hidden_states",
-     "n": 1
+     "n": 6
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "distillation",
+    "llama_architecture",
+    "lora_finetune",
+    "training_loop"
+   ]
   }
  },
  "moe_layer": {
@@ -1288,18 +1314,34 @@
    }
   ],
   "box_title": "Inside, in order:",
-  "paths": [
-   "A Mixture-of-Experts (MoE) layer"
-  ],
   "inside_of": [
    "decoder_block",
    "encoder_block"
   ],
   "where": {
    "group": "Transformer Architecture",
-   "after": [],
-   "before": [],
-   "scenarios": []
+   "after": [
+    {
+     "id": "rmsnorm",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
+     "id": "moe_router",
+     "port": "in_hidden_states",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "output_projection_lm_head",
+     "port": "in_hidden_states",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "moe"
+   ]
   }
  },
  "moe_router": {
@@ -1326,23 +1368,28 @@
    "smx",
    "Wm"
   ],
-  "paths": [
-   "A Mixture-of-Experts (MoE) layer"
-  ],
   "inside_of": [
    "moe_layer"
   ],
   "where": {
    "group": "Transformer Architecture",
-   "after": [],
-   "before": [
+   "after": [
     {
-     "id": "feed_forward_network",
-     "port": "",
+     "id": "rmsnorm",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
-   "scenarios": []
+   "before": [
+    {
+     "id": "moe_layer",
+     "port": "in_hidden_states",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "moe"
+   ]
   }
  },
  "output_projection_lm_head": {
@@ -1369,13 +1416,6 @@
    "Wm",
    "hv"
   ],
-  "paths": [
-   "A training loop (forward, loss, backprop, update)",
-   "An LLM evaluation & observability pipeline",
-   "An encoder–decoder (seq2seq) model",
-   "The architecture of Llama (decoder-only LLM)",
-   "Transformer basics (from tokens to logits)"
-  ],
   "inside_of": [
    "cnn"
   ],
@@ -1384,43 +1424,58 @@
    "after": [
     {
      "id": "decoder_block",
-     "port": "",
-     "n": 2
+     "port": "in_hidden_states",
+     "n": 6
     },
     {
-     "id": "decoder_block",
+     "id": "residual_connection",
      "port": "in_hidden_states",
      "n": 1
     },
     {
-     "id": "residual_connection",
-     "port": "",
-     "n": 1
-    },
-    {
-     "id": "input_embedding_lookup",
-     "port": "",
+     "id": "moe_layer",
+     "port": "in_hidden_states",
      "n": 1
     },
     {
      "id": "generic_decoder",
-     "port": "",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
+     "id": "multimodal_cross_attention",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
+     "id": "input_embedding_lookup",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
    "before": [
     {
      "id": "output_softmax_logits",
-     "port": "",
-     "n": 5
+     "port": "in_logits",
+     "n": 10
     },
     {
-     "id": "output_softmax_logits",
+     "id": "model_distillation",
      "port": "in_logits",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "distillation",
+    "encoder_decoder_translation",
+    "llama_architecture",
+    "llm_evaluation",
+    "lora_finetune",
+    "moe",
+    "multimodal_vlm",
+    "training_loop",
+    "transformer_basics"
+   ]
   }
  },
  "output_softmax_logits": {
@@ -1431,65 +1486,53 @@
   "role": "The last step of the model; feeds the loss in training and the sampler at inference.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A training loop (forward, loss, backprop, update)",
-   "An LLM evaluation & observability pipeline",
-   "An encoder–decoder (seq2seq) model",
-   "The architecture of Llama (decoder-only LLM)",
-   "Transformer basics (from tokens to logits)"
-  ],
   "where": {
    "group": "Transformer Architecture",
    "after": [
     {
      "id": "output_projection_lm_head",
-     "port": "",
-     "n": 5
-    },
-    {
-     "id": "output_projection_lm_head",
      "port": "in_logits",
-     "n": 1
+     "n": 10
     }
    ],
    "before": [
     {
      "id": "loss_cross_entropy",
      "port": "in_probabilities",
-     "n": 1
-    },
-    {
-     "id": "evaluation_harness",
-     "port": "",
-     "n": 1
-    },
-    {
-     "id": "metric_accuracy_f1",
-     "port": "",
-     "n": 1
+     "n": 3
     },
     {
      "id": "metric_perplexity",
-     "port": "",
-     "n": 1
+     "port": "in_probabilities",
+     "n": 2
     },
     {
-     "id": "llm_as_judge",
-     "port": "",
+     "id": "evaluation_harness",
+     "port": "in_probabilities",
+     "n": 2
+    },
+    {
+     "id": "metric_accuracy_f1",
+     "port": "in_probabilities",
      "n": 1
     },
     {
      "id": "bias_evaluation",
-     "port": "",
-     "n": 1
-    },
-    {
-     "id": "loss_cross_entropy",
-     "port": "",
+     "port": "in_probabilities",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "distillation",
+    "encoder_decoder_translation",
+    "llama_architecture",
+    "llm_evaluation",
+    "lora_finetune",
+    "moe",
+    "multimodal_vlm",
+    "training_loop",
+    "transformer_basics"
+   ]
   }
  },
  "cnn": {
@@ -2164,9 +2207,6 @@
   "role": "Early in a CNN, before activation and pooling.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A CNN image classifier"
-  ],
   "inside_of": [
    "cnn"
   ],
@@ -2175,18 +2215,20 @@
    "after": [
     {
      "id": "pooling_layer",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
    "before": [
     {
      "id": "pooling_layer",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 2
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "cnn_image_classifier"
+   ]
   }
  },
  "pooling_layer": {
@@ -2197,9 +2239,6 @@
   "role": "After a convolution and its activation.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A CNN image classifier"
-  ],
   "inside_of": [
    "cnn"
   ],
@@ -2208,23 +2247,25 @@
    "after": [
     {
      "id": "conv_layer",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 2
     }
    ],
    "before": [
     {
      "id": "conv_layer",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     },
     {
      "id": "flatten_layer",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "cnn_image_classifier"
+   ]
   }
  },
  "flatten_layer": {
@@ -2232,9 +2273,6 @@
   "role": "Between the last convolution/pooling and the dense layers.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A CNN image classifier"
-  ],
   "inside_of": [
    "cnn"
   ],
@@ -2243,18 +2281,20 @@
    "after": [
     {
      "id": "pooling_layer",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
    "before": [
     {
      "id": "dense_layer",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "cnn_image_classifier"
+   ]
   }
  },
  "dense_layer": {
@@ -2281,9 +2321,6 @@
    "Wm",
    "bv"
   ],
-  "paths": [
-   "A CNN image classifier"
-  ],
   "inside_of": [
    "cnn",
    "gnn",
@@ -2296,23 +2333,25 @@
    "after": [
     {
      "id": "flatten_layer",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     },
     {
      "id": "dense_layer",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
    "before": [
     {
      "id": "dense_layer",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "cnn_image_classifier"
+   ]
   }
  },
  "recurrent_cell": {
@@ -2667,9 +2706,6 @@
   "role": "The first half of an encoder–decoder or autoencoder.",
   "parts": {},
   "order": [],
-  "paths": [
-   "An encoder–decoder (seq2seq) model"
-  ],
   "inside_of": [
    "autoencoder_vae",
    "encoder_decoder_seq2seq"
@@ -2679,18 +2715,20 @@
    "after": [
     {
      "id": "input_embedding_lookup",
-     "port": "",
+     "port": "in_embeddings",
      "n": 1
     }
    ],
    "before": [
     {
      "id": "generic_decoder",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "encoder_decoder_translation"
+   ]
   }
  },
  "generic_decoder": {
@@ -2698,9 +2736,6 @@
   "role": "The second half of an encoder–decoder or autoencoder.",
   "parts": {},
   "order": [],
-  "paths": [
-   "An encoder–decoder (seq2seq) model"
-  ],
   "inside_of": [
    "autoencoder_vae",
    "encoder_decoder_seq2seq"
@@ -2710,23 +2745,25 @@
    "after": [
     {
      "id": "generic_encoder",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     },
     {
      "id": "input_embedding_lookup",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
    "before": [
     {
      "id": "output_projection_lm_head",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "encoder_decoder_translation"
+   ]
   }
  },
  "loss_cross_entropy": {
@@ -2763,41 +2800,31 @@
    "log",
    "ptok"
   ],
-  "paths": [
-   "A training loop (forward, loss, backprop, update)"
-  ],
   "where": {
    "group": "Training",
    "after": [
     {
      "id": "output_softmax_logits",
      "port": "in_probabilities",
-     "n": 1
-    },
-    {
-     "id": "output_softmax_logits",
-     "port": "",
-     "n": 1
+     "n": 3
     },
     {
      "id": "tokenizer_bpe",
-     "port": "",
-     "n": 1
+     "port": "in_tokens",
+     "n": 2
     }
    ],
    "before": [
     {
      "id": "backprop_autograd",
      "port": "in_loss",
-     "n": 1
-    },
-    {
-     "id": "backprop_autograd",
-     "port": "",
-     "n": 1
+     "n": 3
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "lora_finetune",
+    "training_loop"
+   ]
   }
  },
  "loss_contrastive": {
@@ -2942,25 +2969,36 @@
    "eps",
    "gk_lambda"
   ],
-  "paths": [
-   "A training loop (forward, loss, backprop, update)"
-  ],
   "where": {
    "group": "Training",
    "after": [
     {
      "id": "backprop_autograd",
      "port": "in_gradients",
-     "n": 1
+     "n": 2
     },
     {
-     "id": "backprop_autograd",
-     "port": "",
+     "id": "gradient_clipping",
+     "port": "in_gradients",
      "n": 1
     }
    ],
-   "before": [],
-   "scenarios": []
+   "before": [
+    {
+     "id": "decoder_block",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
+     "id": "lora",
+     "port": "in_weights",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "lora_finetune",
+    "training_loop"
+   ]
   }
  },
  "lr_scheduler": {
@@ -3029,36 +3067,31 @@
   "order": [
    "L"
   ],
-  "paths": [
-   "A training loop (forward, loss, backprop, update)"
-  ],
   "where": {
    "group": "Training",
    "after": [
     {
      "id": "loss_cross_entropy",
      "port": "in_loss",
-     "n": 1
-    },
-    {
-     "id": "loss_cross_entropy",
-     "port": "",
-     "n": 1
+     "n": 3
     }
    ],
    "before": [
     {
      "id": "optimizer_adam_adamw",
      "port": "in_gradients",
-     "n": 1
+     "n": 2
     },
     {
-     "id": "optimizer_adam_adamw",
-     "port": "",
+     "id": "gradient_clipping",
+     "port": "in_gradients",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "lora_finetune",
+    "training_loop"
+   ]
   }
  },
  "gradient_accumulation": {
@@ -3088,9 +3121,23 @@
   "order": [],
   "where": {
    "group": "Training",
-   "after": [],
-   "before": [],
-   "scenarios": []
+   "after": [
+    {
+     "id": "backprop_autograd",
+     "port": "in_gradients",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "optimizer_adam_adamw",
+     "port": "in_gradients",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "training_loop"
+   ]
   }
  },
  "checkpointing": {
@@ -3186,6 +3233,64 @@
    }
   ],
   "box_title": "Inside:",
+  "where": {
+   "group": "Training",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "lora": {
+  "tex": [
+   "W' = W + \\frac{[[gk_alpha]]}{r}\\,B A, \\qquad B \\in \\mathbb{R}^{d \\times r},\\; A \\in \\mathbb{R}^{r \\times k}"
+  ],
+  "plain": "Keep the weight matrix W frozen and learn two thin matrices B and A beside it. Their product BA has the same shape as W but only r columns of freedom, so a rank r of 8 to 64 trains about 1% of the weights. The scale α / r sets how strongly the change is applied.",
+  "example": "A 4096 × 4096 matrix has 16.8 million weights. With r = 16, B and A together have 2 × 4096 × 16 = 131,072, which is 0.8%.",
+  "role": "Wraps the weights of a frozen model during fine-tuning.",
+  "parts": {
+   "gk_alpha": {
+    "tex": "\\alpha",
+    "color": "#e2e8f0",
+    "name": "α (alpha)",
+    "say": "alpha: \"AL-fuh\"",
+    "what": "Here α (alpha) is a weight or mixing share."
+   }
+  },
+  "order": [
+   "gk_alpha"
+  ],
+  "where": {
+   "group": "Training",
+   "after": [
+    {
+     "id": "sagemaker_jumpstart",
+     "port": "in_weights",
+     "n": 1
+    },
+    {
+     "id": "optimizer_adam_adamw",
+     "port": "in_weights",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "decoder_block",
+     "port": "in_hidden_states",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "lora_finetune"
+   ]
+  }
+ },
+ "qlora": {
+  "plain": "LoRA on top of a model loaded in 4 bits. The frozen weights are stored in the 4-bit NF4 format and turned back into 16-bit only for each multiplication, while the LoRA matrices stay in 16-bit and are the only part that trains.",
+  "example": "A 7B model needs about 14 GB in 16-bit but about 4 GB in 4-bit, so QLoRA fine-tunes it on a 16 GB GPU.",
+  "role": "Wraps the weights of a frozen, 4-bit model during fine-tuning.",
+  "parts": {},
+  "order": [],
   "where": {
    "group": "Training",
    "after": [],
@@ -3297,9 +3402,17 @@
   ],
   "where": {
    "group": "Training Optimization",
-   "after": [],
+   "after": [
+    {
+     "id": "gpu_cluster_node",
+     "port": "in_compute",
+     "n": 1
+    }
+   ],
    "before": [],
-   "scenarios": []
+   "scenarios": [
+    "distributed_training"
+   ]
   }
  },
  "zero_sharding": {
@@ -3460,9 +3573,6 @@
    "sc",
    "zp"
   ],
-  "paths": [
-   "Quantized inference serving"
-  ],
   "where": {
    "group": "Quantization",
    "after": [],
@@ -3495,9 +3605,23 @@
   "order": [],
   "where": {
    "group": "Quantization",
-   "after": [],
-   "before": [],
-   "scenarios": []
+   "after": [
+    {
+     "id": "model_registry",
+     "port": "in_weights",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "inference_server_vllm",
+     "port": "in_hidden_states",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "quantized_inference"
+   ]
   }
  },
  "gguf_llamacpp": {
@@ -3625,9 +3749,6 @@
   "role": "Inside the inference server, attached to attention.",
   "parts": {},
   "order": [],
-  "paths": [
-   "Quantized inference serving"
-  ],
   "inside_of": [
    "inference_server_tgi",
    "inference_server_triton",
@@ -3640,11 +3761,6 @@
      "id": "paged_attention",
      "port": "in_kv_cache",
      "n": 1
-    },
-    {
-     "id": "paged_attention",
-     "port": "",
-     "n": 1
     }
    ],
    "before": [],
@@ -3656,9 +3772,6 @@
   "role": "Inside the inference server.",
   "parts": {},
   "order": [],
-  "paths": [
-   "Quantized inference serving"
-  ],
   "inside_of": [
    "inference_server_tgi",
    "inference_server_vllm"
@@ -3671,11 +3784,6 @@
      "id": "kv_cache_inference",
      "port": "in_kv_cache",
      "n": 1
-    },
-    {
-     "id": "kv_cache_inference",
-     "port": "",
-     "n": 1
     }
    ],
    "scenarios": []
@@ -3686,9 +3794,6 @@
   "role": "Inside the inference server's scheduler.",
   "parts": {},
   "order": [],
-  "paths": [
-   "Quantized inference serving"
-  ],
   "inside_of": [
    "inference_server_tgi",
    "inference_server_triton",
@@ -3828,9 +3933,23 @@
   "box_title": "Inside:",
   "where": {
    "group": "Inference Optimization",
-   "after": [],
-   "before": [],
-   "scenarios": []
+   "after": [
+    {
+     "id": "output_projection_lm_head",
+     "port": "in_logits",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "decoder_block",
+     "port": "in_hidden_states",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "distillation"
+   ]
   }
  },
  "weight_pruning": {
@@ -3970,26 +4089,31 @@
    }
   ],
   "box_title": "The server runs:",
-  "paths": [
-   "A production inference serving stack"
-  ],
   "where": {
    "group": "Serving & Runtime",
    "after": [
     {
      "id": "model_registry",
-     "port": "",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
+     "id": "awq",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
    "before": [
     {
      "id": "inference_endpoint_api",
-     "port": "",
-     "n": 1
+     "port": "in_logits",
+     "n": 2
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "inference_serving",
+    "quantized_inference"
+   ]
   }
  },
  "inference_server_tgi": {
@@ -4093,20 +4217,25 @@
   "role": "Between training and serving.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A production inference serving stack"
-  ],
   "where": {
    "group": "Serving & Runtime",
    "after": [],
    "before": [
     {
      "id": "inference_server_vllm",
-     "port": "",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
+     "id": "awq",
+     "port": "in_weights",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "inference_serving",
+    "quantized_inference"
+   ]
   }
  },
  "inference_endpoint_api": {
@@ -4114,28 +4243,26 @@
   "role": "In front of the inference server.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A RAG inference pipeline",
-   "A production inference serving stack",
-   "Quantized inference serving"
-  ],
   "where": {
    "group": "Serving & Runtime",
    "after": [
     {
      "id": "inference_server_vllm",
-     "port": "",
-     "n": 1
+     "port": "in_logits",
+     "n": 2
     }
    ],
    "before": [
     {
      "id": "bedrock_guardrails",
-     "port": "",
+     "port": "in_text",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "inference_serving",
+    "quantized_inference"
+   ]
   }
  },
  "request_queue": {
@@ -4240,8 +4367,16 @@
   "where": {
    "group": "Hardware & Compute",
    "after": [],
-   "before": [],
-   "scenarios": []
+   "before": [
+    {
+     "id": "gpu_cluster_node",
+     "port": "in_compute",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "distributed_training"
+   ]
   }
  },
  "gpu_consumer": {
@@ -4311,15 +4446,28 @@
   "order": [],
   "where": {
    "group": "Hardware & Compute",
-   "after": [],
+   "after": [
+    {
+     "id": "gpu_h100",
+     "port": "in_compute",
+     "n": 1
+    }
+   ],
    "before": [
     {
      "id": "nvlink",
      "port": "in_interconnect",
+     "n": 2
+    },
+    {
+     "id": "fsdp",
+     "port": "in_compute",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "distributed_training"
+   ]
   }
  },
  "host_memory_ram": {
@@ -4478,17 +4626,19 @@
     {
      "id": "gpu_cluster_node",
      "port": "in_interconnect",
-     "n": 1
+     "n": 2
     }
    ],
    "before": [
     {
      "id": "nccl",
      "port": "in_interconnect",
-     "n": 1
+     "n": 2
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "distributed_training"
+   ]
   }
  },
  "infiniband": {
@@ -4526,17 +4676,24 @@
     {
      "id": "nvlink",
      "port": "in_interconnect",
-     "n": 1
+     "n": 2
     }
    ],
    "before": [
+    {
+     "id": "all_gather_reduce_scatter",
+     "port": "in_interconnect",
+     "n": 1
+    },
     {
      "id": "all_reduce",
      "port": "in_interconnect",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "distributed_training"
+   ]
   }
  },
  "all_reduce": {
@@ -4568,9 +4725,17 @@
   "order": [],
   "where": {
    "group": "Networking & Interconnect",
-   "after": [],
+   "after": [
+    {
+     "id": "nccl",
+     "port": "in_interconnect",
+     "n": 1
+    }
+   ],
    "before": [],
-   "scenarios": []
+   "scenarios": [
+    "distributed_training"
+   ]
   }
  },
  "parameter_server": {
@@ -4614,9 +4779,6 @@
   "role": "A limit on every prompt.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A RAG inference pipeline"
-  ],
   "where": {
    "group": "Context Management",
    "after": [
@@ -4624,20 +4786,9 @@
      "id": "prompt_template",
      "port": "in_text",
      "n": 1
-    },
-    {
-     "id": "prompt_template",
-     "port": "",
-     "n": 1
     }
    ],
-   "before": [
-    {
-     "id": "bedrock_foundation_model",
-     "port": "",
-     "n": 1
-    }
-   ],
+   "before": [],
    "scenarios": []
   }
  },
@@ -4646,42 +4797,52 @@
   "role": "Before the model call.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A RAG inference pipeline",
-   "A safety / guardrails pipeline"
-  ],
   "where": {
    "group": "Context Management",
    "after": [
     {
-     "id": "retriever_rag",
+     "id": "dataset_corpus",
+     "port": "in_text",
+     "n": 1
+    },
+    {
+     "id": "context_ranking_reranker",
      "port": "in_text",
      "n": 1
     },
     {
      "id": "retriever_rag",
-     "port": "",
+     "port": "in_text",
      "n": 1
     }
    ],
    "before": [
     {
-     "id": "context_window",
+     "id": "tokenizer_bpe",
+     "port": "in_text",
+     "n": 1
+    },
+    {
+     "id": "bedrock_foundation_model",
+     "port": "in_text",
+     "n": 1
+    },
+    {
+     "id": "pii_redaction",
      "port": "in_text",
      "n": 1
     },
     {
      "id": "context_window",
-     "port": "",
-     "n": 1
-    },
-    {
-     "id": "pii_redaction",
-     "port": "",
+     "port": "in_text",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "lora_finetune",
+    "rag_pipeline",
+    "safety_pipeline"
+   ]
   }
  },
  "context_chunking": {
@@ -4695,9 +4856,23 @@
   "order": [],
   "where": {
    "group": "Context Management",
-   "after": [],
-   "before": [],
-   "scenarios": []
+   "after": [
+    {
+     "id": "dataset_corpus",
+     "port": "in_text",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "embedding_model",
+     "port": "in_text",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "rag_pipeline"
+   ]
   }
  },
  "retriever_rag": {
@@ -4745,9 +4920,6 @@
    }
   ],
   "box_title": "One retrieval call uses:",
-  "paths": [
-   "A RAG inference pipeline"
-  ],
   "inside_of": [
    "bedrock_knowledge_base"
   ],
@@ -4758,22 +4930,12 @@
      "id": "vector_store",
      "port": "in_embeddings",
      "n": 1
-    },
-    {
-     "id": "vector_store",
-     "port": "",
-     "n": 1
     }
    ],
    "before": [
     {
      "id": "prompt_template",
      "port": "in_text",
-     "n": 1
-    },
-    {
-     "id": "prompt_template",
-     "port": "",
      "n": 1
     }
    ],
@@ -4788,9 +4950,6 @@
   "role": "Inside retrieval.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A RAG inference pipeline"
-  ],
   "inside_of": [
    "bedrock_knowledge_base",
    "retriever_rag"
@@ -4801,27 +4960,24 @@
     {
      "id": "embedding_model",
      "port": "in_embeddings",
-     "n": 1
-    },
-    {
-     "id": "embedding_model",
-     "port": "",
-     "n": 1
+     "n": 2
     }
    ],
    "before": [
     {
-     "id": "retriever_rag",
-     "port": "in_embeddings",
+     "id": "context_ranking_reranker",
+     "port": "in_retrieved_context",
      "n": 1
     },
     {
      "id": "retriever_rag",
-     "port": "",
+     "port": "in_embeddings",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "rag_pipeline"
+   ]
   }
  },
  "embedding_model": {
@@ -4829,29 +4985,29 @@
   "role": "Before the vector store, for both documents and questions.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A RAG inference pipeline"
-  ],
   "inside_of": [
    "bedrock_knowledge_base",
    "retriever_rag"
   ],
   "where": {
    "group": "Context Management",
-   "after": [],
+   "after": [
+    {
+     "id": "context_chunking",
+     "port": "in_text",
+     "n": 1
+    }
+   ],
    "before": [
     {
      "id": "vector_store",
      "port": "in_embeddings",
-     "n": 1
-    },
-    {
-     "id": "vector_store",
-     "port": "",
-     "n": 1
+     "n": 2
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "rag_pipeline"
+   ]
   }
  },
  "context_compression": {
@@ -4907,9 +5063,23 @@
   ],
   "where": {
    "group": "Context Management",
-   "after": [],
-   "before": [],
-   "scenarios": []
+   "after": [
+    {
+     "id": "vector_store",
+     "port": "in_retrieved_context",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "prompt_template",
+     "port": "in_text",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "rag_pipeline"
+   ]
   }
  },
  "benchmark_suite": {
@@ -4929,26 +5099,20 @@
   "role": "After training.",
   "parts": {},
   "order": [],
-  "paths": [
-   "An LLM evaluation & observability pipeline"
-  ],
   "where": {
    "group": "Evaluation & Observability",
    "after": [
     {
      "id": "output_softmax_logits",
-     "port": "",
-     "n": 1
+     "port": "in_probabilities",
+     "n": 2
     }
    ],
-   "before": [
-    {
-     "id": "monitoring_dashboards",
-     "port": "",
-     "n": 1
-    }
-   ],
-   "scenarios": []
+   "before": [],
+   "scenarios": [
+    "distillation",
+    "lora_finetune"
+   ]
   }
  },
  "metric_perplexity": {
@@ -4960,26 +5124,26 @@
   "role": "On held-out text during or after training.",
   "parts": {},
   "order": [],
-  "paths": [
-   "An LLM evaluation & observability pipeline"
-  ],
   "where": {
    "group": "Evaluation & Observability",
    "after": [
     {
      "id": "output_softmax_logits",
-     "port": "",
-     "n": 1
+     "port": "in_probabilities",
+     "n": 2
     }
    ],
    "before": [
     {
      "id": "monitoring_dashboards",
-     "port": "",
+     "port": "in_metric",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "llm_evaluation",
+    "training_loop"
+   ]
   }
  },
  "metric_accuracy_f1": {
@@ -4991,26 +5155,25 @@
   "role": "On held-out labelled data.",
   "parts": {},
   "order": [],
-  "paths": [
-   "An LLM evaluation & observability pipeline"
-  ],
   "where": {
    "group": "Evaluation & Observability",
    "after": [
     {
      "id": "output_softmax_logits",
-     "port": "",
+     "port": "in_probabilities",
      "n": 1
     }
    ],
    "before": [
     {
      "id": "monitoring_dashboards",
-     "port": "",
+     "port": "in_metric",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "llm_evaluation"
+   ]
   }
  },
  "llm_as_judge": {
@@ -5018,26 +5181,19 @@
   "role": "After generation, as an evaluator.",
   "parts": {},
   "order": [],
-  "paths": [
-   "An LLM evaluation & observability pipeline"
-  ],
   "where": {
    "group": "Evaluation & Observability",
    "after": [
     {
-     "id": "output_softmax_logits",
-     "port": "",
+     "id": "bedrock_foundation_model",
+     "port": "in_text",
      "n": 1
     }
    ],
-   "before": [
-    {
-     "id": "monitoring_dashboards",
-     "port": "",
-     "n": 1
-    }
-   ],
-   "scenarios": []
+   "before": [],
+   "scenarios": [
+    "rag_pipeline"
+   ]
   }
  },
  "logging": {
@@ -5069,40 +5225,29 @@
   "role": "Fed by logging and evaluation.",
   "parts": {},
   "order": [],
-  "paths": [
-   "An LLM evaluation & observability pipeline"
-  ],
   "where": {
    "group": "Evaluation & Observability",
    "after": [
     {
-     "id": "evaluation_harness",
-     "port": "",
-     "n": 1
-    },
-    {
      "id": "metric_accuracy_f1",
-     "port": "",
+     "port": "in_metric",
      "n": 1
     },
     {
      "id": "metric_perplexity",
-     "port": "",
-     "n": 1
-    },
-    {
-     "id": "llm_as_judge",
-     "port": "",
+     "port": "in_metric",
      "n": 1
     },
     {
      "id": "bias_evaluation",
-     "port": "",
+     "port": "in_metric",
      "n": 1
     }
    ],
    "before": [],
-   "scenarios": []
+   "scenarios": [
+    "llm_evaluation"
+   ]
   }
  },
  "guardrails_safety_filter": {
@@ -5173,36 +5318,40 @@
    }
   ],
   "box_title": "The agent uses:",
-  "paths": [
-   "An agent with tools (reason–act loop)"
-  ],
   "where": {
    "group": "Orchestration & Agents",
    "after": [
     {
      "id": "bedrock_foundation_model",
-     "port": "",
+     "port": "in_text",
+     "n": 1
+    },
+    {
+     "id": "tool_function_calling",
+     "port": "in_text",
      "n": 1
     }
    ],
    "before": [
     {
      "id": "tool_function_calling",
-     "port": "",
+     "port": "in_text",
      "n": 1
     },
     {
      "id": "memory_store_agent",
-     "port": "",
+     "port": "in_text",
      "n": 1
     },
     {
      "id": "guardrail_policy",
-     "port": "",
+     "port": "in_text",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "agentic_tool_use"
+   ]
   }
  },
  "tool_function_calling": {
@@ -5210,9 +5359,6 @@
   "role": "Inside an agent.",
   "parts": {},
   "order": [],
-  "paths": [
-   "An agent with tools (reason–act loop)"
-  ],
   "inside_of": [
    "agent",
    "bedrock_agent"
@@ -5222,12 +5368,20 @@
    "after": [
     {
      "id": "agent",
-     "port": "",
+     "port": "in_text",
      "n": 1
     }
    ],
-   "before": [],
-   "scenarios": []
+   "before": [
+    {
+     "id": "agent",
+     "port": "in_text",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "agentic_tool_use"
+   ]
   }
  },
  "prompt_chain_workflow": {
@@ -5274,9 +5428,6 @@
   "role": "Inside an agent.",
   "parts": {},
   "order": [],
-  "paths": [
-   "An agent with tools (reason–act loop)"
-  ],
   "inside_of": [
    "agent"
   ],
@@ -5285,12 +5436,14 @@
    "after": [
     {
      "id": "agent",
-     "port": "",
+     "port": "in_text",
      "n": 1
     }
    ],
    "before": [],
-   "scenarios": []
+   "scenarios": [
+    "agentic_tool_use"
+   ]
   }
  },
  "guardrail_policy": {
@@ -5298,9 +5451,6 @@
   "role": "Inside an agent, around every action.",
   "parts": {},
   "order": [],
-  "paths": [
-   "An agent with tools (reason–act loop)"
-  ],
   "inside_of": [
    "agent"
   ],
@@ -5309,12 +5459,14 @@
    "after": [
     {
      "id": "agent",
-     "port": "",
+     "port": "in_text",
      "n": 1
     }
    ],
    "before": [],
-   "scenarios": []
+   "scenarios": [
+    "agentic_tool_use"
+   ]
   }
  },
  "vision_encoder_vit": {
@@ -5326,20 +5478,19 @@
   "role": "Turns images into vectors for a VLM or classifier.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A multimodal vision–language model"
-  ],
   "where": {
    "group": "Multimodal & Vision",
    "after": [],
    "before": [
     {
      "id": "vision_language_projector",
-     "port": "",
+     "port": "in_embeddings",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "multimodal_vlm"
+   ]
   }
  },
  "image_patch_embedding": {
@@ -5398,26 +5549,25 @@
   "role": "Between the vision encoder and the language model.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A multimodal vision–language model"
-  ],
   "where": {
    "group": "Multimodal & Vision",
    "after": [
     {
      "id": "vision_encoder_vit",
-     "port": "",
+     "port": "in_embeddings",
      "n": 1
     }
    ],
    "before": [
     {
      "id": "multimodal_cross_attention",
-     "port": "",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "multimodal_vlm"
+   ]
   }
  },
  "multimodal_cross_attention": {
@@ -5428,25 +5578,30 @@
   "role": "Inside the language model's blocks in cross-attention VLMs.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A multimodal vision–language model"
-  ],
   "where": {
    "group": "Multimodal & Vision",
    "after": [
     {
-     "id": "vision_language_projector",
-     "port": "",
+     "id": "input_embedding_lookup",
+     "port": "in_hidden_states",
      "n": 1
     },
     {
-     "id": "input_embedding_lookup",
-     "port": "",
+     "id": "vision_language_projector",
+     "port": "in_hidden_states",
      "n": 1
     }
    ],
-   "before": [],
-   "scenarios": []
+   "before": [
+    {
+     "id": "output_projection_lm_head",
+     "port": "in_hidden_states",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "multimodal_vlm"
+   ]
   }
  },
  "audio_encoder_whisper": {
@@ -5565,26 +5720,25 @@
   "role": "Before and after the model call.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A safety / guardrails pipeline"
-  ],
   "where": {
    "group": "Safety & Alignment",
    "after": [
     {
      "id": "bedrock_foundation_model",
-     "port": "",
+     "port": "in_text",
      "n": 1
     }
    ],
    "before": [
     {
      "id": "toxicity_filter",
-     "port": "",
+     "port": "in_text",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "safety_pipeline"
+   ]
   }
  },
  "toxicity_filter": {
@@ -5605,20 +5759,19 @@
   "order": [
    "gk_tau"
   ],
-  "paths": [
-   "A safety / guardrails pipeline"
-  ],
   "where": {
    "group": "Safety & Alignment",
    "after": [
     {
      "id": "content_moderation",
-     "port": "",
+     "port": "in_text",
      "n": 1
     }
    ],
    "before": [],
-   "scenarios": []
+   "scenarios": [
+    "safety_pipeline"
+   ]
   }
  },
  "pii_redaction": {
@@ -5626,26 +5779,30 @@
   "role": "Before logging or before sending text to a model.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A safety / guardrails pipeline"
-  ],
   "where": {
    "group": "Safety & Alignment",
    "after": [
     {
      "id": "prompt_template",
-     "port": "",
+     "port": "in_text",
      "n": 1
     }
    ],
    "before": [
     {
+     "id": "jailbreak_detector",
+     "port": "in_text",
+     "n": 1
+    },
+    {
      "id": "bedrock_foundation_model",
-     "port": "",
+     "port": "in_text",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "safety_pipeline"
+   ]
   }
  },
  "jailbreak_detector": {
@@ -5655,9 +5812,17 @@
   "order": [],
   "where": {
    "group": "Safety & Alignment",
-   "after": [],
+   "after": [
+    {
+     "id": "pii_redaction",
+     "port": "in_text",
+     "n": 1
+    }
+   ],
    "before": [],
-   "scenarios": []
+   "scenarios": [
+    "safety_pipeline"
+   ]
   }
  },
  "refusal_policy": {
@@ -5682,9 +5847,17 @@
   "order": [],
   "where": {
    "group": "Safety & Alignment",
-   "after": [],
+   "after": [
+    {
+     "id": "bedrock_foundation_model",
+     "port": "in_text",
+     "n": 1
+    }
+   ],
    "before": [],
-   "scenarios": []
+   "scenarios": [
+    "safety_pipeline"
+   ]
   }
  },
  "bias_evaluation": {
@@ -5705,26 +5878,25 @@
   "order": [
    "gk_Delta"
   ],
-  "paths": [
-   "An LLM evaluation & observability pipeline"
-  ],
   "where": {
    "group": "Safety & Alignment",
    "after": [
     {
      "id": "output_softmax_logits",
-     "port": "",
+     "port": "in_probabilities",
      "n": 1
     }
    ],
    "before": [
     {
      "id": "monitoring_dashboards",
-     "port": "",
+     "port": "in_metric",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "llm_evaluation"
+   ]
   }
  },
  "watermarking": {
@@ -5758,11 +5930,6 @@
   "role": "Where a self-hosted model would be.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A RAG inference pipeline",
-   "A safety / guardrails pipeline",
-   "An agent with tools (reason–act loop)"
-  ],
   "inside_of": [
    "bedrock_agent"
   ],
@@ -5770,29 +5937,43 @@
    "group": "AWS SageMaker & Bedrock",
    "after": [
     {
-     "id": "context_window",
-     "port": "",
+     "id": "prompt_template",
+     "port": "in_text",
      "n": 1
     },
     {
      "id": "pii_redaction",
-     "port": "",
+     "port": "in_text",
      "n": 1
     }
    ],
    "before": [
     {
+     "id": "llm_as_judge",
+     "port": "in_text",
+     "n": 1
+    },
+    {
      "id": "agent",
-     "port": "",
+     "port": "in_text",
      "n": 1
     },
     {
      "id": "content_moderation",
-     "port": "",
+     "port": "in_text",
+     "n": 1
+    },
+    {
+     "id": "red_teaming_harness",
+     "port": "in_text",
      "n": 1
     }
    ],
-   "scenarios": []
+   "scenarios": [
+    "agentic_tool_use",
+    "rag_pipeline",
+    "safety_pipeline"
+   ]
   }
  },
  "bedrock_knowledge_base": {
@@ -5900,20 +6081,19 @@
   "role": "Around the model call.",
   "parts": {},
   "order": [],
-  "paths": [
-   "A production inference serving stack"
-  ],
   "where": {
    "group": "AWS SageMaker & Bedrock",
    "after": [
     {
      "id": "inference_endpoint_api",
-     "port": "",
+     "port": "in_text",
      "n": 1
     }
    ],
    "before": [],
-   "scenarios": []
+   "scenarios": [
+    "inference_serving"
+   ]
   }
  },
  "bedrock_prompt_management": {
@@ -5975,8 +6155,16 @@
   "where": {
    "group": "AWS SageMaker & Bedrock",
    "after": [],
-   "before": [],
-   "scenarios": []
+   "before": [
+    {
+     "id": "lora",
+     "port": "in_weights",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "lora_finetune"
+   ]
   }
  },
  "sagemaker_ground_truth": {

@@ -148,8 +148,42 @@
   }
 
   // ---------------------------------------------------------------- coverage
+  // A catalog with no RL parts is the AI Builder: coverage follows the general stages.
+  function isGeneral(cat) { return !Object.values(cat.components || {}).some(c => !c.general && !/^infra_/.test(c.id)); }
+  // What kind of general design this is, from the stages its parts belong to.
+  function generalKind(has) {
+    if (has.infra && !has.data && !has.model) return "hardware";
+    if (has.training) return "training";
+    if (has.context) return "app";
+    if (has.serving || has.efficiency) return "serving";
+    if (has.eval) return "evaluation";
+    if (has.model || has.data) return "model";
+    return "none";
+  }
+  const GENERAL_REQ = {
+    hardware: { req: ["infra"], rec: [] },
+    training: { req: ["data", "model", "training", "eval"], rec: ["infra"] },
+    app: { req: ["context", "serving"], rec: ["eval"] },
+    serving: { req: ["serving"], rec: [] },
+    evaluation: { req: ["data", "eval"], rec: [] },
+    model: { req: ["model"], rec: [] },
+    none: { req: [], rec: [] },
+  };
+  function generalCoverage(v, cat) {
+    const has = {};
+    v.nodes.forEach(n => { const ct = v.comp(n); if (ct && ct.stage) has[ct.stage] = true; });
+    const kind = generalKind(has), { req, rec } = GENERAL_REQ[kind];
+    const stages = (cat.stages || []).map(s => ({ id: s.id, label: s.label, hint: s.hint,
+      status: has[s.id] ? "done" : req.includes(s.id) ? "missing" : rec.includes(s.id) ? "recommended" : "optional" }));
+    const need = stages.filter(s => s.status !== "optional");
+    const weight = (s) => (req.includes(s.id) ? 2 : 1);
+    const total = need.reduce((a, s) => a + weight(s), 0);
+    const got = need.filter(s => s.status === "done").reduce((a, s) => a + weight(s), 0);
+    return { family: kind, general: true, methods: [], stages, score: total ? Math.round(100 * got / total) : 0, missingInputs: 0, nodeCount: v.nodes.length };
+  }
   function coverage(graph, cat) {
     const v = view(graph, cat);
+    if (isGeneral(cat)) return generalCoverage(v, cat);
     const fam = family(v);
     const has = {};
     v.nodes.forEach(n => { const ct = v.comp(n); if (ct && ct.stage) has[ct.stage] = true; if (ct && ct.general) has.__general = true; });
@@ -196,9 +230,15 @@
     });
     return out;
   }
+  const GENERAL_WANT = {
+    data: ["dataset_corpus", "tokenizer_bpe"], model: ["decoder_block", "output_projection_lm_head"],
+    training: ["loss_cross_entropy", "backprop_autograd", "optimizer_adam_adamw"], efficiency: ["awq", "paged_attention"],
+    serving: ["inference_server_vllm", "inference_endpoint_api"], context: ["retriever_rag", "prompt_template"],
+    eval: ["evaluation_harness", "llm_as_judge"], infra: ["gpu_h100"],
+  };
   function stageSuggestions(v, cov) {
     const out = [];
-    const want = {
+    const want = cov.general ? GENERAL_WANT : {
       data: ["prompt_dataset", "sft_dataset", "preference_dataset"], base: ["base_model"], reward: ["answer_verifier", "llm_judge_reward"],
       optimize: ["sft_trainer", "grpo_trainer", "dpo_trainer"], rollout: ["rollout_engine"], eval: ["eval_prompt_set", "benchmark_eval", "win_rate_eval"],
       ablation: ["ablation_sweep", "seed_replicates"], infra: ["fw_trl", "gpu_pool"], deploy: ["model_merge", "serve_policy"],
@@ -220,6 +260,14 @@
       if (seen.has(type_id) || !cat.components[type_id]) return;
       seen.add(type_id); picks.push({ type_id, display_name: cat.components[type_id].display_name, reason });
     };
+    if (!v.nodes.length && isGeneral(cat)) {
+      push("dataset_corpus", "Most designs start from data: text, pictures or your own documents.");
+      push("tokenizer_bpe", "A language model reads tokens, so text goes through a tokenizer first.");
+      push("decoder_block", "The repeating unit of a chat model such as Llama.");
+      push("model_registry", "Start here to serve a model you already have.");
+      push("bedrock_foundation_model", "Start here to build an app on a hosted model.");
+      return { suggestions: picks, message: "" };
+    }
     if (!v.nodes.length) {
       push("base_model", "Every pipeline starts from a model.");
       push("prompt_dataset", "Online RL (GRPO, PPO, RLOO) learns from prompts only.");
@@ -527,7 +575,7 @@
     if (!v.nodes.length) return { summary: "The canvas is empty.", strengths: [], issues: [], next_steps: ["Open Scenarios and drop a pattern, or use Which method? to pick one."] };
     const cov = coverage(graph, cat);
     const order = stageOrder(v);
-    const famText = { online: "an online RL pipeline", offline_pref: "an offline preference-tuning pipeline", sft: "a supervised fine-tuning pipeline", inference: "an inference-time selection setup (no training)", none: "a pipeline with no trainer yet" }[cov.family];
+    const famText = cov.general ? { hardware: "a hardware plan", training: "a training design", app: "an application built on a model", serving: "a serving design", evaluation: "an evaluation design", model: "a model architecture", none: "a design with no stage yet" }[cov.family] : { online: "an online RL pipeline", offline_pref: "an offline preference-tuning pipeline", sft: "a supervised fine-tuning pipeline", inference: "an inference-time selection setup (no training)", none: "a pipeline with no trainer yet" }[cov.family];
     let summary = `This is ${famText}`;
     if (order.length) summary += ` with ${order.length} training stage${order.length > 1 ? "s" : ""}: ` + order.map(t => METHOD_TEXT[v.comp(t).method] || v.comp(t).display_name).join(", then ") + ".";
     else summary += ".";
@@ -541,6 +589,13 @@
     if (order.length > 1 && v.comp(order[0]).method === "sft") strengths.push("SFT comes first, so later stages start from a policy that already follows the format.");
     if (v.present.has("lora_adapter") || v.present.has("qlora_adapter")) strengths.push("LoRA keeps memory low and lets you run more experiments.");
     if (v.present.has("final_checker")) strengths.push("Winners are scored by an independent checker, not by the scorer that picked them.");
+    if (cov.general) {
+      if (v.present.has("lora") || v.present.has("qlora")) strengths.push("LoRA trains about 1% of the weights, so fine-tuning fits on one GPU.");
+      if (v.present.has("context_ranking_reranker")) strengths.push("A reranker puts the passages that answer the question first.");
+      if (["awq", "gptq", "ptq_int4", "ptq_int8", "bitsandbytes"].some(t => v.present.has(t))) strengths.push("The weights are quantized, so the model needs less GPU memory.");
+      if (["guardrail_policy", "bedrock_guardrails", "content_moderation", "pii_redaction"].some(t => v.present.has(t))) strengths.push("A guardrail checks what goes in or out of the model.");
+      if (cov.stages.some(s => s.id === "eval" && s.status === "done")) strengths.push("The design measures its results.");
+    }
     const val = validate(graph, cat);
     const issues = val.issues.slice(0, 6).map(i => ({
       severity: i.severity === "error" ? "error" : "warning",
@@ -589,7 +644,12 @@
     });
     return bestScore >= 3 ? best : null;
   }
-  function recommend(a) {
+  // With a wizard that carries rules (the AI Builder), the first rule whose answers all match wins.
+  function recommend(a, wizard) {
+    if (wizard && wizard.rules) {
+      const r = wizard.rules.find(x => Object.entries(x.if || {}).every(([k, val]) => a[k] === val)) || wizard.rules[wizard.rules.length - 1];
+      return { scenario: r.pick, why: r.why, alternatives: r.also || [] };
+    }
     // a = {signal, online, compute, task}
     const one = a.compute === "one";
     const pick = (id, why, alts = []) => ({ scenario: id, why, alternatives: alts });

@@ -99,7 +99,7 @@
     if (!cat) return;
     const cov = RLAssistant.coverage(graph, cat);
     $("cov-num").textContent = cov.nodeCount ? cov.score + "%" : "–";
-    const famLabel = { online: "online RL", offline_pref: "offline preferences", sft: "supervised", inference: "inference-time", none: cov.nodeCount ? "no trainer yet" : "empty canvas" }[cov.family];
+    const famLabel = cov.general ? { hardware: "hardware", training: "training", app: "application", serving: "serving", evaluation: "evaluation", model: "model", none: cov.nodeCount ? "no stage yet" : "empty canvas" }[cov.family] : { online: "online RL", offline_pref: "offline preferences", sft: "supervised", inference: "inference-time", none: cov.nodeCount ? "no trainer yet" : "empty canvas" }[cov.family];
     $("cov-family").textContent = famLabel + (cov.missingInputs ? ` · ${cov.missingInputs} unwired input${cov.missingInputs > 1 ? "s" : ""}` : "");
     $("cov-stages").innerHTML = cov.stages.map(s => `<span class="stage ${s.status.replace("/", "")}" title="${esc(s.hint)} (${s.status})">${s.status === "done" ? "✓ " : ""}${esc(s.label)}</span>`).join("");
     const n = $("cov-num"); n.className = cov.score >= 90 ? "good" : cov.score >= 60 ? "ok" : "low";
@@ -131,7 +131,7 @@
       <div class="sc-actions">
         <button class="primary" data-act="demo">▶ Watch demo</button>
         <button data-act="guide">Build step by step</button>
-        <button data-act="drop">Drop whole pipeline</button>
+        <button data-act="drop">${["model", "training", "serving", "app"].includes(s.family) ? "Drop whole design" : "Drop whole pipeline"}</button>
         <button class="ghost" data-act="detail">Details</button>
       </div></div>`;
   }
@@ -157,13 +157,18 @@
     } else start();
   }
   function showScenarios() {
-    const groups = [["Online RL", s => s.policy === "online"], ["Offline and semi-online", s => s.policy === "offline" || s.policy === "semi-online"], ["No training", s => s.policy === "none"]];
-    let html = '<p class="lead">Each scenario is a complete post-training pipeline. Watch it build itself with narration, build it yourself one step at a time, or drop the whole wired pipeline in one move and edit it.</p>';
+    const general = scenarios.length && scenarios.every(s => ["model", "training", "serving", "app"].includes(s.family));
+    const groups = general
+      ? [["Models", s => s.family === "model"], ["Training", s => s.family === "training"], ["Serving", s => s.family === "serving"], ["Applications", s => s.family === "app"]]
+      : [["Online RL", s => s.policy === "online"], ["Offline and semi-online", s => s.policy === "offline" || s.policy === "semi-online"], ["No training", s => s.policy === "none"]];
+    let html = general
+      ? '<p class="lead">Each design is complete and wired. Watch it build itself with narration, build it yourself one step at a time, or drop the whole design in one move and edit it.</p>'
+      : '<p class="lead">Each scenario is a complete post-training pipeline. Watch it build itself with narration, build it yourself one step at a time, or drop the whole wired pipeline in one move and edit it.</p>';
     groups.forEach(([label, f]) => {
       const list = scenarios.filter(f); if (!list.length) return;
       html += `<h3>${label}</h3><div class="sc-grid">${list.map(scenarioCard).join("")}</div>`;
     });
-    modal("Scenarios & demos", html, true);
+    modal(general ? "Ready-made designs" : "Scenarios & demos", html, true);
     wireScenarioButtons($("modal-body"));
   }
   function showScenarioDetail(id) {
@@ -174,7 +179,7 @@
       <p><b>Watch these curves:</b> ${esc(s.watch)}</p>
       <p><b>Ablations to run:</b> ${esc(s.ablate)}</p>
       <p><b>Parts, in build order:</b></p><ol>${steps}</ol></div>
-      <div class="sc-actions">${["demo", "guide", "drop"].map(a => `<button data-act="${a}" class="${a === "demo" ? "primary" : ""}">${{ demo: "▶ Watch demo", guide: "Build step by step", drop: "Drop whole pipeline" }[a]}</button>`).join("")}</div>`, true);
+      <div class="sc-actions">${["demo", "guide", "drop"].map(a => `<button data-act="${a}" class="${a === "demo" ? "primary" : ""}">${{ demo: "▶ Watch demo", guide: "Build step by step", drop: ["model", "training", "serving", "app"].includes(s.family) ? "Drop whole design" : "Drop whole pipeline" }[a]}</button>`).join("")}</div>`, true);
     $("modal-body").querySelectorAll(".sc-actions button").forEach(b => b.onclick = () => runScenario(id, b.dataset.act));
   }
   function showDemoWrapUp(s) {
@@ -185,8 +190,8 @@
       <p><b>Watch these curves when you run it:</b> ${esc(s.watch)}</p>
       <p><b>Ablations to run:</b> ${esc(s.ablate)}</p>
       ${warn.length ? `<p><b>Validate found ${warn.length} warning${warn.length > 1 ? "s" : ""} to look at:</b></p><ul>${warn.map(w => `<li>${esc(w.message)}</li>`).join("")}</ul>` : "<p>Validate finds no errors or warnings.</p>"}
-      </div><div class="sc-actions"><button class="primary" id="wrap-export">Export the recipe</button><button id="wrap-close">Keep editing</button></div>`);
-    $("wrap-export").onclick = () => { closeModal(); openExport(); };
+      </div><div class="sc-actions">${$("btn-export").hidden ? "" : '<button class="primary" id="wrap-export">Export the recipe</button>'}<button id="wrap-close">Keep editing</button></div>`);
+    if ($("wrap-export")) $("wrap-export").onclick = () => { closeModal(); openExport(); };
     $("wrap-close").onclick = closeModal;
   }
 
@@ -194,19 +199,19 @@
   function openWizard() {
     const answers = {};
     const render = () => {
-      let html = '<p class="lead">Answer four questions. The canvas picks the scenario that fits your data and budget, and says why.</p>';
+      let html = `<p class="lead">${esc(wizard.lead || "Answer four questions. The canvas picks the scenario that fits your data and budget, and says why.")}</p>`;
       wizard.questions.forEach(q => {
         html += `<div class="wz-q"><div class="wz-text">${esc(q.text)}</div><div class="wz-opts">` + q.options.map(o =>
           `<button class="wz-opt ${answers[q.id] === o.id ? "on" : ""}" data-q="${q.id}" data-o="${o.id}">${esc(o.label)}</button>`).join("") + "</div></div>";
       });
       const done = wizard.questions.every(q => answers[q.id]);
       if (done) {
-        const r = RLAssistant.recommend(answers);
+        const r = RLAssistant.recommend(answers, wizard);
         const s = scenarios.find(x => x.id === r.scenario);
         html += `<div class="wz-result"><div class="wz-pick">Recommended: <b>${esc(s.title)}</b></div><p>${esc(r.why)}</p>${scenarioCard(s)}`
           + (r.alternatives.length ? `<p class="dim">Also worth comparing: ${r.alternatives.map(a => esc((scenarios.find(x => x.id === a) || {}).title || a)).join("; ")}.</p>` : "") + "</div>";
       }
-      modal("Which post-training method?", html, true);
+      modal(wizard.title || "Which post-training method?", html, true);
       $("modal-body").querySelectorAll(".wz-opt").forEach(b => b.onclick = () => { answers[b.dataset.q] = b.dataset.o; render(); });
       wireScenarioButtons($("modal-body"));
     };

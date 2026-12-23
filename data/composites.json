@@ -1,4 +1,1675 @@
 {
+ "pattern_llama_architecture": {
+  "display_name": "A decoder-only LLM (the Llama shape)",
+  "scenario": "llama_architecture",
+  "nodes": [
+   {
+    "ref": "tok",
+    "type_id": "tokenizer_bpe",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "emb",
+    "type_id": "input_embedding_layer",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "rope",
+    "type_id": "rope",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "dec",
+    "type_id": "decoder_block",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "head",
+    "type_id": "output_projection_lm_head",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "soft",
+    "type_id": "output_softmax_logits",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "tok",
+    "from_port": "out_tokens",
+    "to": "emb",
+    "to_port": "in_tokens"
+   },
+   {
+    "from": "emb",
+    "from_port": "out_embeddings",
+    "to": "rope",
+    "to_port": "in_embeddings"
+   },
+   {
+    "from": "rope",
+    "from_port": "out_embeddings",
+    "to": "dec",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "dec",
+    "from_port": "out_hidden_states",
+    "to": "head",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "head",
+    "from_port": "out_logits",
+    "to": "soft",
+    "to_port": "in_logits"
+   }
+  ]
+ },
+ "pattern_transformer_basics": {
+  "display_name": "One transformer layer, part by part",
+  "scenario": "transformer_basics",
+  "nodes": [
+   {
+    "ref": "tok",
+    "type_id": "tokenizer_bpe",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "emb",
+    "type_id": "input_embedding_layer",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "attn",
+    "type_id": "multi_head_attention",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "norm",
+    "type_id": "layer_normalization",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ffn",
+    "type_id": "feed_forward_network",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "res",
+    "type_id": "residual_connection",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "head",
+    "type_id": "output_projection_lm_head",
+    "dx": 1380,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "soft",
+    "type_id": "output_softmax_logits",
+    "dx": 1610,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "tok",
+    "from_port": "out_tokens",
+    "to": "emb",
+    "to_port": "in_tokens"
+   },
+   {
+    "from": "emb",
+    "from_port": "out_embeddings",
+    "to": "attn",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "attn",
+    "from_port": "out_hidden_states",
+    "to": "norm",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "norm",
+    "from_port": "out_hidden_states",
+    "to": "ffn",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "ffn",
+    "from_port": "out_hidden_states",
+    "to": "res",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "norm",
+    "from_port": "out_hidden_states",
+    "to": "res",
+    "to_port": "in_skip"
+   },
+   {
+    "from": "res",
+    "from_port": "out_hidden_states",
+    "to": "head",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "head",
+    "from_port": "out_logits",
+    "to": "soft",
+    "to_port": "in_logits"
+   }
+  ]
+ },
+ "pattern_moe": {
+  "display_name": "A mixture-of-experts model",
+  "scenario": "moe",
+  "nodes": [
+   {
+    "ref": "tok",
+    "type_id": "tokenizer_bpe",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "emb",
+    "type_id": "input_embedding_layer",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "attn",
+    "type_id": "gqa",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "norm",
+    "type_id": "rmsnorm",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "router",
+    "type_id": "moe_router",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "moe",
+    "type_id": "moe_layer",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "head",
+    "type_id": "output_projection_lm_head",
+    "dx": 1380,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "soft",
+    "type_id": "output_softmax_logits",
+    "dx": 1610,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "tok",
+    "from_port": "out_tokens",
+    "to": "emb",
+    "to_port": "in_tokens"
+   },
+   {
+    "from": "emb",
+    "from_port": "out_embeddings",
+    "to": "attn",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "attn",
+    "from_port": "out_hidden_states",
+    "to": "norm",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "norm",
+    "from_port": "out_hidden_states",
+    "to": "router",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "norm",
+    "from_port": "out_hidden_states",
+    "to": "moe",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "router",
+    "from_port": "out_expert_assignment",
+    "to": "moe",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "moe",
+    "from_port": "out_hidden_states",
+    "to": "head",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "head",
+    "from_port": "out_logits",
+    "to": "soft",
+    "to_port": "in_logits"
+   }
+  ]
+ },
+ "pattern_encoder_decoder_translation": {
+  "display_name": "An encoder-decoder model for translation",
+  "scenario": "encoder_decoder_translation",
+  "nodes": [
+   {
+    "ref": "ds",
+    "type_id": "dataset_corpus",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "tok",
+    "type_id": "tokenizer_bpe",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "emb",
+    "type_id": "input_embedding_lookup",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "enc",
+    "type_id": "generic_encoder",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "dec",
+    "type_id": "generic_decoder",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "head",
+    "type_id": "output_projection_lm_head",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "soft",
+    "type_id": "output_softmax_logits",
+    "dx": 1380,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "ds",
+    "from_port": "out_text",
+    "to": "tok",
+    "to_port": "in_text"
+   },
+   {
+    "from": "tok",
+    "from_port": "out_tokens",
+    "to": "emb",
+    "to_port": "in_tokens"
+   },
+   {
+    "from": "emb",
+    "from_port": "out_embeddings",
+    "to": "enc",
+    "to_port": "in_embeddings"
+   },
+   {
+    "from": "enc",
+    "from_port": "out_hidden_states",
+    "to": "dec",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "emb",
+    "from_port": "out_embeddings",
+    "to": "dec",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "dec",
+    "from_port": "out_hidden_states",
+    "to": "head",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "head",
+    "from_port": "out_logits",
+    "to": "soft",
+    "to_port": "in_logits"
+   }
+  ]
+ },
+ "pattern_multimodal_vlm": {
+  "display_name": "A vision-language model",
+  "scenario": "multimodal_vlm",
+  "nodes": [
+   {
+    "ref": "vit",
+    "type_id": "vision_encoder_vit",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "proj",
+    "type_id": "vision_language_projector",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ds",
+    "type_id": "dataset_corpus",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "tok",
+    "type_id": "tokenizer_bpe",
+    "dx": 230,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "emb",
+    "type_id": "input_embedding_lookup",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "xatt",
+    "type_id": "multimodal_cross_attention",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "head",
+    "type_id": "output_projection_lm_head",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "soft",
+    "type_id": "output_softmax_logits",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "vit",
+    "from_port": "out_embeddings",
+    "to": "proj",
+    "to_port": "in_embeddings"
+   },
+   {
+    "from": "ds",
+    "from_port": "out_text",
+    "to": "tok",
+    "to_port": "in_text"
+   },
+   {
+    "from": "tok",
+    "from_port": "out_tokens",
+    "to": "emb",
+    "to_port": "in_tokens"
+   },
+   {
+    "from": "emb",
+    "from_port": "out_embeddings",
+    "to": "xatt",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "proj",
+    "from_port": "out_hidden_states",
+    "to": "xatt",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "xatt",
+    "from_port": "out_hidden_states",
+    "to": "head",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "head",
+    "from_port": "out_logits",
+    "to": "soft",
+    "to_port": "in_logits"
+   }
+  ]
+ },
+ "pattern_cnn_image_classifier": {
+  "display_name": "A CNN image classifier",
+  "scenario": "cnn_image_classifier",
+  "nodes": [
+   {
+    "ref": "c1",
+    "type_id": "conv_layer",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "p1",
+    "type_id": "pooling_layer",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "c2",
+    "type_id": "conv_layer",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "p2",
+    "type_id": "pooling_layer",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "fl",
+    "type_id": "flatten_layer",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "d1",
+    "type_id": "dense_layer",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "d2",
+    "type_id": "dense_layer",
+    "dx": 1380,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "c1",
+    "from_port": "out_hidden_states",
+    "to": "p1",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "p1",
+    "from_port": "out_hidden_states",
+    "to": "c2",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "c2",
+    "from_port": "out_hidden_states",
+    "to": "p2",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "p2",
+    "from_port": "out_hidden_states",
+    "to": "fl",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "fl",
+    "from_port": "out_hidden_states",
+    "to": "d1",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "d1",
+    "from_port": "out_hidden_states",
+    "to": "d2",
+    "to_port": "in_hidden_states"
+   }
+  ]
+ },
+ "pattern_training_loop": {
+  "display_name": "Pretraining loop: forward, loss, gradients, update",
+  "scenario": "training_loop",
+  "nodes": [
+   {
+    "ref": "ds",
+    "type_id": "dataset_corpus",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "tok",
+    "type_id": "tokenizer_bpe",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "emb",
+    "type_id": "input_embedding_lookup",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "blk",
+    "type_id": "decoder_block",
+    "dx": 16790,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "head",
+    "type_id": "output_projection_lm_head",
+    "dx": 17020,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "soft",
+    "type_id": "output_softmax_logits",
+    "dx": 17250,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "loss",
+    "type_id": "loss_cross_entropy",
+    "dx": 17480,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "bp",
+    "type_id": "backprop_autograd",
+    "dx": 17710,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "clip",
+    "type_id": "gradient_clipping",
+    "dx": 17940,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "opt",
+    "type_id": "optimizer_adam_adamw",
+    "dx": 18170,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ppl",
+    "type_id": "metric_perplexity",
+    "dx": 17480,
+    "dy": 92,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "ds",
+    "from_port": "out_text",
+    "to": "tok",
+    "to_port": "in_text"
+   },
+   {
+    "from": "tok",
+    "from_port": "out_tokens",
+    "to": "emb",
+    "to_port": "in_tokens"
+   },
+   {
+    "from": "emb",
+    "from_port": "out_embeddings",
+    "to": "blk",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "blk",
+    "from_port": "out_hidden_states",
+    "to": "head",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "head",
+    "from_port": "out_logits",
+    "to": "soft",
+    "to_port": "in_logits"
+   },
+   {
+    "from": "soft",
+    "from_port": "out_probabilities",
+    "to": "loss",
+    "to_port": "in_probabilities"
+   },
+   {
+    "from": "tok",
+    "from_port": "out_tokens",
+    "to": "loss",
+    "to_port": "in_tokens"
+   },
+   {
+    "from": "loss",
+    "from_port": "out_loss",
+    "to": "bp",
+    "to_port": "in_loss"
+   },
+   {
+    "from": "bp",
+    "from_port": "out_gradients",
+    "to": "clip",
+    "to_port": "in_gradients"
+   },
+   {
+    "from": "clip",
+    "from_port": "out_gradients",
+    "to": "opt",
+    "to_port": "in_gradients"
+   },
+   {
+    "from": "soft",
+    "from_port": "out_probabilities",
+    "to": "ppl",
+    "to_port": "in_probabilities"
+   },
+   {
+    "from": "opt",
+    "from_port": "out_weights",
+    "to": "blk",
+    "to_port": "in_hidden_states"
+   }
+  ]
+ },
+ "pattern_lora_finetune": {
+  "display_name": "Fine-tune an open model with LoRA",
+  "scenario": "lora_finetune",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "sagemaker_jumpstart",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "lora",
+    "type_id": "lora",
+    "dx": 20010,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ds",
+    "type_id": "dataset_corpus",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "tmpl",
+    "type_id": "prompt_template",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "tok",
+    "type_id": "tokenizer_bpe",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "emb",
+    "type_id": "input_embedding_lookup",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "blk",
+    "type_id": "decoder_block",
+    "dx": 20240,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "head",
+    "type_id": "output_projection_lm_head",
+    "dx": 20470,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "soft",
+    "type_id": "output_softmax_logits",
+    "dx": 20700,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "loss",
+    "type_id": "loss_cross_entropy",
+    "dx": 20930,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "bp",
+    "type_id": "backprop_autograd",
+    "dx": 21160,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "opt",
+    "type_id": "optimizer_adam_adamw",
+    "dx": 21390,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ev",
+    "type_id": "evaluation_harness",
+    "dx": 20930,
+    "dy": 92,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_weights",
+    "to": "lora",
+    "to_port": "in_weights"
+   },
+   {
+    "from": "ds",
+    "from_port": "out_text",
+    "to": "tmpl",
+    "to_port": "in_text"
+   },
+   {
+    "from": "tmpl",
+    "from_port": "out_text",
+    "to": "tok",
+    "to_port": "in_text"
+   },
+   {
+    "from": "tok",
+    "from_port": "out_tokens",
+    "to": "emb",
+    "to_port": "in_tokens"
+   },
+   {
+    "from": "emb",
+    "from_port": "out_embeddings",
+    "to": "blk",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "lora",
+    "from_port": "out_weights",
+    "to": "blk",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "blk",
+    "from_port": "out_hidden_states",
+    "to": "head",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "head",
+    "from_port": "out_logits",
+    "to": "soft",
+    "to_port": "in_logits"
+   },
+   {
+    "from": "soft",
+    "from_port": "out_probabilities",
+    "to": "loss",
+    "to_port": "in_probabilities"
+   },
+   {
+    "from": "tok",
+    "from_port": "out_tokens",
+    "to": "loss",
+    "to_port": "in_tokens"
+   },
+   {
+    "from": "loss",
+    "from_port": "out_loss",
+    "to": "bp",
+    "to_port": "in_loss"
+   },
+   {
+    "from": "bp",
+    "from_port": "out_gradients",
+    "to": "opt",
+    "to_port": "in_gradients"
+   },
+   {
+    "from": "soft",
+    "from_port": "out_probabilities",
+    "to": "ev",
+    "to_port": "in_probabilities"
+   },
+   {
+    "from": "opt",
+    "from_port": "out_weights",
+    "to": "lora",
+    "to_port": "in_weights"
+   }
+  ]
+ },
+ "pattern_distributed_training": {
+  "display_name": "Hardware for training a large model on many GPUs",
+  "scenario": "distributed_training",
+  "nodes": [
+   {
+    "ref": "gpu",
+    "type_id": "gpu_h100",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "node",
+    "type_id": "gpu_cluster_node",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "fsdp",
+    "type_id": "fsdp",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "nvl",
+    "type_id": "nvlink",
+    "dx": 460,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "nccl",
+    "type_id": "nccl",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ar",
+    "type_id": "all_gather_reduce_scatter",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "gpu",
+    "from_port": "out_compute",
+    "to": "node",
+    "to_port": "in_compute"
+   },
+   {
+    "from": "node",
+    "from_port": "out_compute",
+    "to": "fsdp",
+    "to_port": "in_compute"
+   },
+   {
+    "from": "node",
+    "from_port": "out_interconnect",
+    "to": "nvl",
+    "to_port": "in_interconnect"
+   },
+   {
+    "from": "nvl",
+    "from_port": "out_interconnect",
+    "to": "nccl",
+    "to_port": "in_interconnect"
+   },
+   {
+    "from": "nccl",
+    "from_port": "out_interconnect",
+    "to": "ar",
+    "to_port": "in_interconnect"
+   }
+  ]
+ },
+ "pattern_distillation": {
+  "display_name": "Distill a big model into a small one",
+  "scenario": "distillation",
+  "nodes": [
+   {
+    "ref": "ds",
+    "type_id": "dataset_corpus",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "tok",
+    "type_id": "tokenizer_bpe",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "emb",
+    "type_id": "input_embedding_lookup",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "teach",
+    "type_id": "decoder_block",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "thead",
+    "type_id": "output_projection_lm_head",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "dist",
+    "type_id": "model_distillation",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "stud",
+    "type_id": "decoder_block",
+    "dx": 1380,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "shead",
+    "type_id": "output_projection_lm_head",
+    "dx": 1610,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "soft",
+    "type_id": "output_softmax_logits",
+    "dx": 1840,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ev",
+    "type_id": "evaluation_harness",
+    "dx": 2070,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "ds",
+    "from_port": "out_text",
+    "to": "tok",
+    "to_port": "in_text"
+   },
+   {
+    "from": "tok",
+    "from_port": "out_tokens",
+    "to": "emb",
+    "to_port": "in_tokens"
+   },
+   {
+    "from": "emb",
+    "from_port": "out_embeddings",
+    "to": "teach",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "teach",
+    "from_port": "out_hidden_states",
+    "to": "thead",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "thead",
+    "from_port": "out_logits",
+    "to": "dist",
+    "to_port": "in_logits"
+   },
+   {
+    "from": "emb",
+    "from_port": "out_embeddings",
+    "to": "stud",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "dist",
+    "from_port": "out_weights",
+    "to": "stud",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "stud",
+    "from_port": "out_hidden_states",
+    "to": "shead",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "shead",
+    "from_port": "out_logits",
+    "to": "soft",
+    "to_port": "in_logits"
+   },
+   {
+    "from": "soft",
+    "from_port": "out_probabilities",
+    "to": "ev",
+    "to_port": "in_probabilities"
+   }
+  ]
+ },
+ "pattern_inference_serving": {
+  "display_name": "Serve an open model behind an API",
+  "scenario": "inference_serving",
+  "nodes": [
+   {
+    "ref": "reg",
+    "type_id": "model_registry",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "vllm",
+    "type_id": "inference_server_vllm",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ep",
+    "type_id": "inference_endpoint_api",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "gr",
+    "type_id": "bedrock_guardrails",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "reg",
+    "from_port": "out_weights",
+    "to": "vllm",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "vllm",
+    "from_port": "out_logits",
+    "to": "ep",
+    "to_port": "in_logits"
+   },
+   {
+    "from": "ep",
+    "from_port": "out_text",
+    "to": "gr",
+    "to_port": "in_text"
+   }
+  ]
+ },
+ "pattern_quantized_inference": {
+  "display_name": "A cheaper endpoint with a quantized model",
+  "scenario": "quantized_inference",
+  "nodes": [
+   {
+    "ref": "reg",
+    "type_id": "model_registry",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "q",
+    "type_id": "awq",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "vllm",
+    "type_id": "inference_server_vllm",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ep",
+    "type_id": "inference_endpoint_api",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "reg",
+    "from_port": "out_weights",
+    "to": "q",
+    "to_port": "in_weights"
+   },
+   {
+    "from": "q",
+    "from_port": "out_weights",
+    "to": "vllm",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "vllm",
+    "from_port": "out_logits",
+    "to": "ep",
+    "to_port": "in_logits"
+   }
+  ]
+ },
+ "pattern_rag_pipeline": {
+  "display_name": "Answer from your own documents (RAG)",
+  "scenario": "rag_pipeline",
+  "nodes": [
+   {
+    "ref": "docs",
+    "type_id": "dataset_corpus",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "chunk",
+    "type_id": "context_chunking",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "embm",
+    "type_id": "embedding_model",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "vs",
+    "type_id": "vector_store",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "rr",
+    "type_id": "context_ranking_reranker",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "pt",
+    "type_id": "prompt_template",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "fm",
+    "type_id": "bedrock_foundation_model",
+    "dx": 1380,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "judge",
+    "type_id": "llm_as_judge",
+    "dx": 1610,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "docs",
+    "from_port": "out_text",
+    "to": "chunk",
+    "to_port": "in_text"
+   },
+   {
+    "from": "chunk",
+    "from_port": "out_text",
+    "to": "embm",
+    "to_port": "in_text"
+   },
+   {
+    "from": "embm",
+    "from_port": "out_embeddings",
+    "to": "vs",
+    "to_port": "in_embeddings"
+   },
+   {
+    "from": "vs",
+    "from_port": "out_retrieved_context",
+    "to": "rr",
+    "to_port": "in_retrieved_context"
+   },
+   {
+    "from": "rr",
+    "from_port": "out_retrieved_context",
+    "to": "pt",
+    "to_port": "in_text"
+   },
+   {
+    "from": "pt",
+    "from_port": "out_text",
+    "to": "fm",
+    "to_port": "in_text"
+   },
+   {
+    "from": "fm",
+    "from_port": "out_text",
+    "to": "judge",
+    "to_port": "in_text"
+   }
+  ]
+ },
+ "pattern_agentic_tool_use": {
+  "display_name": "An agent that uses tools",
+  "scenario": "agentic_tool_use",
+  "nodes": [
+   {
+    "ref": "fm",
+    "type_id": "bedrock_foundation_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ag",
+    "type_id": "agent",
+    "dx": 2070,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "tool",
+    "type_id": "tool_function_calling",
+    "dx": 2300,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "mem",
+    "type_id": "memory_store_agent",
+    "dx": 2300,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "gr",
+    "type_id": "guardrail_policy",
+    "dx": 2300,
+    "dy": 184,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "fm",
+    "from_port": "out_text",
+    "to": "ag",
+    "to_port": "in_text"
+   },
+   {
+    "from": "ag",
+    "from_port": "out_text",
+    "to": "tool",
+    "to_port": "in_text"
+   },
+   {
+    "from": "ag",
+    "from_port": "out_text",
+    "to": "mem",
+    "to_port": "in_text"
+   },
+   {
+    "from": "ag",
+    "from_port": "out_text",
+    "to": "gr",
+    "to_port": "in_text"
+   },
+   {
+    "from": "tool",
+    "from_port": "out_text",
+    "to": "ag",
+    "to_port": "in_text"
+   }
+  ]
+ },
+ "pattern_safety_pipeline": {
+  "display_name": "Guardrails on both sides of a model",
+  "scenario": "safety_pipeline",
+  "nodes": [
+   {
+    "ref": "inp",
+    "type_id": "prompt_template",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "pii",
+    "type_id": "pii_redaction",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "jb",
+    "type_id": "jailbreak_detector",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "fm",
+    "type_id": "bedrock_foundation_model",
+    "dx": 460,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "mod",
+    "type_id": "content_moderation",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "tox",
+    "type_id": "toxicity_filter",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "red",
+    "type_id": "red_teaming_harness",
+    "dx": 690,
+    "dy": 92,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "inp",
+    "from_port": "out_text",
+    "to": "pii",
+    "to_port": "in_text"
+   },
+   {
+    "from": "pii",
+    "from_port": "out_text",
+    "to": "jb",
+    "to_port": "in_text"
+   },
+   {
+    "from": "pii",
+    "from_port": "out_text",
+    "to": "fm",
+    "to_port": "in_text"
+   },
+   {
+    "from": "fm",
+    "from_port": "out_text",
+    "to": "mod",
+    "to_port": "in_text"
+   },
+   {
+    "from": "mod",
+    "from_port": "out_text",
+    "to": "tox",
+    "to_port": "in_text"
+   },
+   {
+    "from": "fm",
+    "from_port": "out_text",
+    "to": "red",
+    "to_port": "in_text"
+   }
+  ]
+ },
+ "pattern_llm_evaluation": {
+  "display_name": "Evaluate a model several ways at once",
+  "scenario": "llm_evaluation",
+  "nodes": [
+   {
+    "ref": "ds",
+    "type_id": "dataset_corpus",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "tok",
+    "type_id": "tokenizer_bpe",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "emb",
+    "type_id": "input_embedding_lookup",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "head",
+    "type_id": "output_projection_lm_head",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "soft",
+    "type_id": "output_softmax_logits",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "acc",
+    "type_id": "metric_accuracy_f1",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "ppl",
+    "type_id": "metric_perplexity",
+    "dx": 1150,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "bias",
+    "type_id": "bias_evaluation",
+    "dx": 1150,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "mon",
+    "type_id": "monitoring_dashboards",
+    "dx": 1380,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "ds",
+    "from_port": "out_text",
+    "to": "tok",
+    "to_port": "in_text"
+   },
+   {
+    "from": "tok",
+    "from_port": "out_tokens",
+    "to": "emb",
+    "to_port": "in_tokens"
+   },
+   {
+    "from": "emb",
+    "from_port": "out_embeddings",
+    "to": "head",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "head",
+    "from_port": "out_logits",
+    "to": "soft",
+    "to_port": "in_logits"
+   },
+   {
+    "from": "soft",
+    "from_port": "out_probabilities",
+    "to": "acc",
+    "to_port": "in_probabilities"
+   },
+   {
+    "from": "soft",
+    "from_port": "out_probabilities",
+    "to": "ppl",
+    "to_port": "in_probabilities"
+   },
+   {
+    "from": "soft",
+    "from_port": "out_probabilities",
+    "to": "bias",
+    "to_port": "in_probabilities"
+   },
+   {
+    "from": "acc",
+    "from_port": "out_metric",
+    "to": "mon",
+    "to_port": "in_metric"
+   },
+   {
+    "from": "ppl",
+    "from_port": "out_metric",
+    "to": "mon",
+    "to_port": "in_metric"
+   },
+   {
+    "from": "bias",
+    "from_port": "out_metric",
+    "to": "mon",
+    "to_port": "in_metric"
+   }
+  ]
+ },
  "transformer_decoder_block": {
   "display_name": "Transformer Decoder Block",
   "nodes": [

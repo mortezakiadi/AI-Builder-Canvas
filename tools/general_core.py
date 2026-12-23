@@ -21,6 +21,8 @@ STAGE_OF_GROUP = {
     "Orchestration & Agents": "context", "Evaluation & Observability": "eval", "Safety & Alignment": "eval",
     "Hardware & Compute": "infra", "Networking & Interconnect": "infra",
 }
+# Parts whose palette group puts them in the wrong stage.
+STAGE_OF_PART = {"model_distillation": "training"}
 SCENARIOS = []      # filled by general_scenarios.py
 WIZARD = {"questions": []}
 CONCEPTS = []       # filled by general_concepts.py

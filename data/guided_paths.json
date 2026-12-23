@@ -1,742 +1,435 @@
 [
  {
   "id": "llama_architecture",
-  "title": "The architecture of Llama (decoder-only LLM)",
+  "title": "A decoder-only LLM (the Llama shape)",
   "keywords": [
    "llama",
-   "architecture",
    "decoder",
+   "decoder-only",
    "llm",
    "gpt",
    "transformer",
-   "model"
+   "architecture",
+   "rope",
+   "gqa"
   ],
-  "summary": "Build a Llama-style decoder-only transformer from tokens to logits.",
+  "summary": "You want to see how a modern chat model is put together, from text to the next-token probabilities.",
+  "scenario": true,
   "steps": [
    {
     "ref": "tok",
     "action": "add",
     "type_id": "tokenizer_bpe",
-    "instruction": "Add a BPE Tokenizer.",
-    "explanation": "Llama turns raw text into subword tokens with byte-pair encoding before anything else."
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add a BPE tokenizer.",
+    "explanation": "Llama splits raw text into subword tokens with byte-pair encoding before anything else."
    },
    {
     "ref": "emb",
     "action": "add",
     "type_id": "input_embedding_layer",
     "connect_from": [
-     "tok"
+     {
+      "ref": "tok",
+      "to_port": "in_tokens",
+      "from_port": "out_tokens"
+     }
     ],
-    "instruction": "Add an Input Embedding Layer and connect the tokenizer into it.",
-    "explanation": "Each token id becomes a learned vector — the model's first representation of the input."
+    "params": {},
+    "instruction": "Add the input embedding layer.",
+    "explanation": "Each token id becomes a learned vector, the model's first view of the input."
    },
    {
     "ref": "rope",
     "action": "add",
     "type_id": "rope",
     "connect_from": [
-     "emb"
+     {
+      "ref": "emb",
+      "to_port": "in_embeddings",
+      "from_port": "out_embeddings"
+     }
     ],
-    "instruction": "Add Rotary Position Embedding (RoPE).",
-    "explanation": "Llama encodes position by rotating query/key vectors, which extrapolates to longer contexts better than absolute encodings."
+    "params": {},
+    "instruction": "Add rotary position embedding (RoPE).",
+    "explanation": "RoPE tells the model where each token sits by rotating its query and key vectors. It copes with longer inputs better than fixed positions."
    },
    {
     "ref": "dec",
     "action": "add",
     "type_id": "decoder_block",
     "connect_from": [
-     "rope"
+     {
+      "ref": "rope",
+      "to_port": "in_hidden_states",
+      "from_port": "out_embeddings"
+     }
     ],
-    "instruction": "Add a Transformer Decoder Block.",
-    "explanation": "This is the repeating unit. Expand it to see its interior: RMSNorm -> attention -> residual, then RMSNorm -> feed-forward -> residual (pre-norm)."
-   },
-   {
-    "ref": "dec",
-    "action": "multiplicity",
-    "multiplicity": 32,
-    "instruction": "Set the decoder block multiplicity to x32.",
-    "explanation": "Llama stacks the same block many times (e.g. 32 for 7B). We show one node with x32 instead of 32 copies."
+    "params": {},
+    "instruction": "Add a decoder block.",
+    "explanation": "This is the unit that repeats. Open it to see the inside: RMSNorm, attention and a residual add, then RMSNorm, the feed-forward layer and another residual add."
    },
    {
     "action": "note",
-    "instruction": "Inside the block, swap attention to Grouped-Query Attention (GQA) and the FFN activation to SwiGLU.",
-    "explanation": "Llama uses GQA to shrink the KV cache and SwiGLU as its feed-forward nonlinearity. Use the block's interior slots to change them."
+    "instruction": "A 7B Llama stacks 32 of these blocks.",
+    "explanation": "Set the block's multiplicity to x32 on the canvas instead of drawing 32 copies. Llama uses grouped-query attention to keep the KV cache small."
    },
    {
     "ref": "head",
     "action": "add",
     "type_id": "output_projection_lm_head",
     "connect_from": [
-     "dec"
+     {
+      "ref": "dec",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
     ],
-    "instruction": "Add the Output Projection (LM Head).",
-    "explanation": "Projects the final hidden states to vocabulary-sized logits; Llama ties these weights to the input embedding."
+    "params": {},
+    "instruction": "Add the LM head.",
+    "explanation": "It turns the last hidden state into one score per word in the vocabulary."
    },
    {
     "ref": "soft",
     "action": "add",
     "type_id": "output_softmax_logits",
     "connect_from": [
-     "head"
+     {
+      "ref": "head",
+      "to_port": "in_logits",
+      "from_port": "out_logits"
+     }
     ],
-    "instruction": "Add Output Softmax to finish the forward pass.",
-    "explanation": "Turns logits into a probability distribution over the next token. That completes a Llama-style architecture."
-   }
-  ]
- },
- {
-  "id": "rag_pipeline",
-  "title": "A RAG inference pipeline",
-  "keywords": [
-   "rag",
-   "retrieval",
-   "augmented",
-   "vector",
-   "retriever",
-   "knowledge",
-   "grounding",
-   "embeddings"
-  ],
-  "summary": "Assemble retrieval-augmented generation from embeddings to an endpoint.",
-  "steps": [
-   {
-    "ref": "embm",
-    "action": "add",
-    "type_id": "embedding_model",
-    "instruction": "Add an Embedding Model.",
-    "explanation": "Encodes documents and queries into vectors for semantic search."
-   },
-   {
-    "ref": "vs",
-    "action": "add",
-    "type_id": "vector_store",
-    "connect_from": [
-     "embm"
-    ],
-    "instruction": "Add a Vector Store and connect the embedding model into it.",
-    "explanation": "Stores document embeddings and returns nearest neighbors for a query."
-   },
-   {
-    "ref": "ret",
-    "action": "add",
-    "type_id": "retriever_rag",
-    "connect_from": [
-     "vs"
-    ],
-    "instruction": "Add a Retriever.",
-    "explanation": "Fetches the most relevant passages from the vector store to ground the answer."
-   },
-   {
-    "ref": "pt",
-    "action": "add",
-    "type_id": "prompt_template",
-    "connect_from": [
-     "ret"
-    ],
-    "instruction": "Add a Prompt Template.",
-    "explanation": "Injects the retrieved passages and the user question into the model's prompt."
-   },
-   {
-    "ref": "cw",
-    "action": "add",
-    "type_id": "context_window",
-    "connect_from": [
-     "pt"
-    ],
-    "instruction": "Add a Context Window.",
-    "explanation": "Bounds how much retrieved context plus history fits into the model at once."
-   },
-   {
-    "ref": "fm",
-    "action": "add",
-    "type_id": "bedrock_foundation_model",
-    "connect_from": [
-     "cw"
-    ],
-    "instruction": "Add a Foundation Model (e.g. via Bedrock).",
-    "explanation": "Generates the grounded answer from the assembled prompt."
-   },
-   {
-    "ref": "ep",
-    "action": "add",
-    "type_id": "inference_endpoint_api",
-    "instruction": "Add an Inference Endpoint to serve it.",
-    "explanation": "Exposes the RAG pipeline to clients."
-   }
-  ]
- },
- {
-  "id": "moe",
-  "title": "A Mixture-of-Experts (MoE) layer",
-  "keywords": [
-   "moe",
-   "mixture",
-   "experts",
-   "router",
-   "gating",
-   "sparse",
-   "expert"
-  ],
-  "summary": "See how MoE replaces a dense feed-forward with a router and many experts.",
-  "steps": [
-   {
-    "action": "note",
-    "instruction": "MoE replaces the dense feed-forward block with many expert MLPs and a router; only the top-k experts run per token.",
-    "explanation": "This scales capacity (more parameters) while keeping per-token compute roughly constant."
-   },
-   {
-    "ref": "moe",
-    "action": "add",
-    "type_id": "moe_layer",
-    "instruction": "Add a Mixture-of-Experts Layer.",
-    "explanation": "Expand it to see the router feeding several expert slots. Swap an expert's type via its interior slots."
-   },
-   {
-    "ref": "router",
-    "action": "add",
-    "type_id": "moe_router",
-    "instruction": "Add a standalone MoE Router / Gating to inspect it.",
-    "explanation": "The router scores each token and dispatches it to the top-k experts."
-   },
-   {
-    "ref": "expert",
-    "action": "add",
-    "type_id": "feed_forward_network",
-    "connect_from": [
-     "router"
-    ],
-    "instruction": "Add a Feed-Forward Network as an expert and connect the router into it.",
-    "explanation": "Each expert is just an FFN; the router's assignment selects which experts process a token."
-   }
-  ]
- },
- {
-  "id": "quantized_inference",
-  "title": "Quantized inference serving",
-  "keywords": [
-   "quantization",
-   "quantized",
-   "inference",
-   "serving",
-   "int4",
-   "int8",
-   "vllm",
-   "paged",
-   "gptq",
-   "awq"
-  ],
-  "summary": "Serve a quantized model efficiently with paged attention and batching.",
-  "steps": [
-   {
-    "action": "note",
-    "instruction": "Goal: serve a large model cheaply by quantizing weights and managing the KV cache efficiently.",
-    "explanation": "We'll assemble the key serving-time optimizations."
-   },
-   {
-    "ref": "q",
-    "action": "add",
-    "type_id": "ptq_int4",
-    "instruction": "Add Post-Training Quantization (INT4).",
-    "explanation": "Compresses weights to 4-bit, cutting memory ~8x versus FP32 with careful calibration."
-   },
-   {
-    "ref": "pa",
-    "action": "add",
-    "type_id": "paged_attention",
-    "instruction": "Add Paged Attention.",
-    "explanation": "Manages the KV cache in fixed pages like virtual memory, eliminating fragmentation and enabling high concurrency."
-   },
-   {
-    "ref": "kv",
-    "action": "add",
-    "type_id": "kv_cache_inference",
-    "connect_from": [
-     "pa"
-    ],
-    "instruction": "Add the inference KV Cache and connect paged attention into it.",
-    "explanation": "Reuses stored keys/values across decoding steps so each new token costs far less compute."
-   },
-   {
-    "ref": "cb",
-    "action": "add",
-    "type_id": "continuous_batching",
-    "instruction": "Add Continuous Batching.",
-    "explanation": "Adds and removes requests from the running batch every step to keep the GPU busy."
-   },
-   {
-    "ref": "ep",
-    "action": "add",
-    "type_id": "inference_endpoint_api",
-    "instruction": "Add an Inference Endpoint.",
-    "explanation": "Serves the optimized, quantized model to clients."
+    "params": {},
+    "instruction": "Add the softmax.",
+    "explanation": "It turns the scores into probabilities for the next token. That completes the model."
    }
   ]
  },
  {
   "id": "transformer_basics",
-  "title": "Transformer basics (from tokens to logits)",
+  "title": "One transformer layer, part by part",
   "keywords": [
    "transformer",
-   "basics",
    "attention",
-   "beginner",
-   "fundamentals",
-   "how",
-   "works",
-   "self-attention"
+   "layer norm",
+   "residual",
+   "feed-forward",
+   "basics",
+   "forward pass"
   ],
-  "summary": "Walk through the core transformer forward pass one block at a time.",
+  "summary": "You are new to transformers and want to wire one layer yourself instead of using the ready-made block.",
+  "scenario": true,
   "steps": [
    {
     "ref": "tok",
     "action": "add",
     "type_id": "tokenizer_bpe",
-    "instruction": "Add a Tokenizer.",
-    "explanation": "Text must become tokens before the model can process it."
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add a tokenizer.",
+    "explanation": "Text has to become tokens before the model can read it."
    },
    {
     "ref": "emb",
     "action": "add",
     "type_id": "input_embedding_layer",
     "connect_from": [
-     "tok"
+     {
+      "ref": "tok",
+      "to_port": "in_tokens",
+      "from_port": "out_tokens"
+     }
     ],
-    "instruction": "Add an Input Embedding Layer.",
-    "explanation": "Maps tokens to vectors."
+    "params": {},
+    "instruction": "Add the input embedding layer.",
+    "explanation": "It maps each token to a vector."
    },
    {
     "ref": "attn",
     "action": "add",
     "type_id": "multi_head_attention",
     "connect_from": [
-     "emb"
+     {
+      "ref": "emb",
+      "to_port": "in_hidden_states",
+      "from_port": "out_embeddings"
+     }
     ],
-    "instruction": "Add Multi-Head Attention.",
-    "explanation": "Lets each token attend to every other token, mixing information across the sequence."
+    "params": {},
+    "instruction": "Add multi-head attention.",
+    "explanation": "Each token looks at every other token and mixes in what is relevant to it."
    },
    {
     "ref": "norm",
     "action": "add",
     "type_id": "layer_normalization",
     "connect_from": [
-     "attn"
+     {
+      "ref": "attn",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
     ],
-    "instruction": "Add Layer Normalization.",
-    "explanation": "Stabilizes activations around the attention sublayer."
+    "params": {},
+    "instruction": "Add layer normalization.",
+    "explanation": "It keeps the size of the numbers steady so training stays stable."
    },
    {
     "ref": "ffn",
     "action": "add",
     "type_id": "feed_forward_network",
     "connect_from": [
-     "norm"
+     {
+      "ref": "norm",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
     ],
-    "instruction": "Add a Feed-Forward Network.",
-    "explanation": "A per-token MLP that transforms representations between attention layers."
+    "params": {},
+    "instruction": "Add the feed-forward network.",
+    "explanation": "A small network applied to each token on its own, between attention layers."
    },
    {
     "ref": "res",
     "action": "add",
     "type_id": "residual_connection",
     "connect_from": [
-     "ffn",
+     {
+      "ref": "ffn",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     },
      {
       "ref": "norm",
-      "to_port": "in_skip"
+      "to_port": "in_skip",
+      "from_port": "out_hidden_states"
      }
     ],
-    "instruction": "Add a Residual Connection that WRAPS the feed-forward block.",
-    "explanation": "A residual is an ADD with two inputs: the block's output (from the FFN) plus the block's input (the skip, from before the FFN). It does not sit in-line after a block — it wraps it, so gradients flow and deep stacks train. Notice the skip line bows around as a bypass."
+    "params": {},
+    "instruction": "Add the residual add and connect both inputs.",
+    "explanation": "A residual add has two inputs: the layer's output from the feed-forward network, and the layer's input on the skip port. Adding them lets the signal pass around the layer."
    },
    {
     "ref": "head",
     "action": "add",
     "type_id": "output_projection_lm_head",
     "connect_from": [
-     "res"
+     {
+      "ref": "res",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
     ],
-    "instruction": "Add the LM Head.",
-    "explanation": "Projects hidden states to vocabulary logits."
+    "params": {},
+    "instruction": "Add the LM head.",
+    "explanation": "It projects the hidden states to vocabulary scores."
    },
    {
     "ref": "soft",
     "action": "add",
     "type_id": "output_softmax_logits",
     "connect_from": [
-     "head"
+     {
+      "ref": "head",
+      "to_port": "in_logits",
+      "from_port": "out_logits"
+     }
     ],
-    "instruction": "Add Output Softmax.",
-    "explanation": "Produces next-token probabilities. That's the full forward pass."
+    "params": {},
+    "instruction": "Add the softmax.",
+    "explanation": "It gives the next-token probabilities. That is the whole forward pass."
    }
   ]
  },
  {
-  "id": "llm_evaluation",
-  "title": "An LLM evaluation & observability pipeline",
+  "id": "moe",
+  "title": "A mixture-of-experts model",
   "keywords": [
-   "evaluation",
-   "eval",
-   "evaluate",
-   "evaluating",
-   "benchmark",
-   "metric",
-   "metrics",
-   "judge",
-   "observability",
-   "monitoring",
-   "quality",
-   "bias",
-   "llm"
+   "moe",
+   "mixture of experts",
+   "experts",
+   "router",
+   "sparse",
+   "mixtral",
+   "deepseek"
   ],
-  "summary": "Score a model's outputs with several independent evaluators that all report to one dashboard (fan-out then fan-in).",
+  "summary": "You need more parameters for quality but cannot pay for more compute per token.",
+  "scenario": true,
   "steps": [
-   {
-    "action": "note",
-    "instruction": "Evaluation is NOT a chain.",
-    "explanation": "Metrics, an LLM judge, and a bias check are INDEPENDENT evaluators. They each read the model's outputs in parallel (fan-out) and each report scores into one dashboard (fan-in). They do not feed one another."
-   },
-   {
-    "ref": "ds",
-    "action": "add",
-    "type_id": "dataset_corpus",
-    "instruction": "Add a Dataset / Corpus.",
-    "explanation": "The evaluation data the model is scored on."
-   },
    {
     "ref": "tok",
     "action": "add",
     "type_id": "tokenizer_bpe",
-    "connect_from": [
-     "ds"
-    ],
-    "instruction": "Add a Tokenizer.",
-    "explanation": "Turns the eval text into tokens for the model."
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add a tokenizer.",
+    "explanation": "Text becomes tokens."
    },
    {
     "ref": "emb",
     "action": "add",
-    "type_id": "input_embedding_lookup",
+    "type_id": "input_embedding_layer",
     "connect_from": [
-     "tok"
+     {
+      "ref": "tok",
+      "to_port": "in_tokens",
+      "from_port": "out_tokens"
+     }
     ],
-    "instruction": "Add an Input Embedding Lookup.",
-    "explanation": "Token ids become vectors the model can process."
+    "params": {},
+    "instruction": "Add the input embedding layer.",
+    "explanation": "Tokens become vectors."
+   },
+   {
+    "ref": "attn",
+    "action": "add",
+    "type_id": "gqa",
+    "connect_from": [
+     {
+      "ref": "emb",
+      "to_port": "in_hidden_states",
+      "from_port": "out_embeddings"
+     }
+    ],
+    "params": {},
+    "instruction": "Add grouped-query attention.",
+    "explanation": "Attention works as in a dense model. Only the feed-forward part changes in an MoE."
+   },
+   {
+    "ref": "norm",
+    "action": "add",
+    "type_id": "rmsnorm",
+    "connect_from": [
+     {
+      "ref": "attn",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
+    ],
+    "params": {},
+    "instruction": "Add RMSNorm.",
+    "explanation": "It normalizes the hidden states before they reach the router."
+   },
+   {
+    "ref": "router",
+    "action": "add",
+    "type_id": "moe_router",
+    "connect_from": [
+     {
+      "ref": "norm",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the router.",
+    "explanation": "The router scores each token and sends it to its top 2 experts."
+   },
+   {
+    "ref": "moe",
+    "action": "add",
+    "type_id": "moe_layer",
+    "connect_from": [
+     {
+      "ref": "norm",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     },
+     {
+      "ref": "router",
+      "to_port": "in_hidden_states",
+      "from_port": "out_expert_assignment"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the MoE layer and connect the router into it.",
+    "explanation": "The MoE layer holds the experts. Each expert is a feed-forward network, and only the chosen ones run for a token, so compute per token stays about the same as one dense layer."
    },
    {
     "ref": "head",
     "action": "add",
     "type_id": "output_projection_lm_head",
     "connect_from": [
-     "emb"
+     {
+      "ref": "moe",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
     ],
-    "instruction": "Add the LM Head.",
-    "explanation": "Projects hidden states to vocabulary logits (a stand-in for the model body)."
+    "params": {},
+    "instruction": "Add the LM head.",
+    "explanation": "It projects to vocabulary scores."
    },
    {
     "ref": "soft",
     "action": "add",
     "type_id": "output_softmax_logits",
     "connect_from": [
-     "head"
+     {
+      "ref": "head",
+      "to_port": "in_logits",
+      "from_port": "out_logits"
+     }
     ],
-    "instruction": "Add Output Softmax.",
-    "explanation": "Turns logits into probabilities — the outputs every evaluator reads."
-   },
-   {
-    "ref": "harness",
-    "action": "add",
-    "type_id": "evaluation_harness",
-    "connect_from": [
-     "soft"
-    ],
-    "instruction": "Add an Evaluation Harness (reads the model's outputs).",
-    "explanation": "FAN-OUT #1: the harness consumes the model's probability outputs."
-   },
-   {
-    "ref": "acc",
-    "action": "add",
-    "type_id": "metric_accuracy_f1",
-    "connect_from": [
-     "soft"
-    ],
-    "instruction": "Add Accuracy / F1 — connect it from the model outputs, NOT from the harness.",
-    "explanation": "FAN-OUT #2: a task metric reads the same model outputs independently."
-   },
-   {
-    "ref": "ppl",
-    "action": "add",
-    "type_id": "metric_perplexity",
-    "connect_from": [
-     "soft"
-    ],
-    "instruction": "Add Perplexity — also from the model outputs.",
-    "explanation": "FAN-OUT #3: perplexity is a separate metric on the same outputs; it does not depend on Accuracy."
-   },
-   {
-    "ref": "judge",
-    "action": "add",
-    "type_id": "llm_as_judge",
-    "connect_from": [
-     "soft"
-    ],
-    "instruction": "Add LLM-as-Judge — from the model outputs.",
-    "explanation": "FAN-OUT #4: a strong model scores outputs against a rubric, in parallel with the metrics."
-   },
-   {
-    "ref": "bias",
-    "action": "add",
-    "type_id": "bias_evaluation",
-    "connect_from": [
-     "soft"
-    ],
-    "instruction": "Add Bias & Fairness Evaluation — from the model outputs.",
-    "explanation": "FAN-OUT #5: fairness is yet another independent evaluator."
-   },
-   {
-    "ref": "mon",
-    "action": "add",
-    "type_id": "monitoring_dashboards",
-    "connect_from": [
-     "harness",
-     "acc",
-     "ppl",
-     "judge",
-     "bias"
-    ],
-    "instruction": "Add Monitoring / Dashboards and connect EVERY evaluator into it.",
-    "explanation": "FAN-IN: all evaluators converge here so you can compare their scores. Tip: press Auto-layout to see the fan-out/fan-in shape clearly."
-   }
-  ]
- },
- {
-  "id": "training_loop",
-  "title": "A training loop (forward, loss, backprop, update)",
-  "keywords": [
-   "training",
-   "train",
-   "loss",
-   "backprop",
-   "backpropagation",
-   "gradient",
-   "optimizer",
-   "sgd",
-   "adam",
-   "learning",
-   "loop"
-  ],
-  "summary": "See the full learning cycle: forward pass, loss vs. labels (fan-in), backprop to gradients, optimizer, and the weight-update loop back into the model.",
-  "steps": [
-   {
-    "ref": "ds",
-    "action": "add",
-    "type_id": "dataset_corpus",
-    "instruction": "Add a Dataset / Corpus.",
-    "explanation": "Training text plus the labels the loss compares against."
-   },
-   {
-    "ref": "tok",
-    "action": "add",
-    "type_id": "tokenizer_bpe",
-    "connect_from": [
-     "ds"
-    ],
-    "instruction": "Add a Tokenizer.",
-    "explanation": "Text becomes tokens; the same tokens are the targets for next-token prediction."
-   },
-   {
-    "ref": "emb",
-    "action": "add",
-    "type_id": "input_embedding_lookup",
-    "connect_from": [
-     "tok"
-    ],
-    "instruction": "Add an Input Embedding Lookup.",
-    "explanation": "Token ids become vectors."
-   },
-   {
-    "ref": "blk",
-    "action": "add",
-    "type_id": "decoder_block",
-    "connect_from": [
-     "emb"
-    ],
-    "instruction": "Add a Decoder Block (the model body).",
-    "explanation": "Transforms the embeddings into contextual hidden states."
-   },
-   {
-    "ref": "head",
-    "action": "add",
-    "type_id": "output_projection_lm_head",
-    "connect_from": [
-     "blk"
-    ],
-    "instruction": "Add the LM Head.",
-    "explanation": "Projects hidden states to vocabulary logits."
-   },
-   {
-    "ref": "soft",
-    "action": "add",
-    "type_id": "output_softmax_logits",
-    "connect_from": [
-     "head"
-    ],
-    "instruction": "Add Output Softmax.",
-    "explanation": "Produces predicted probabilities."
-   },
-   {
-    "ref": "loss",
-    "action": "add",
-    "type_id": "loss_cross_entropy",
-    "connect_from": [
-     "soft",
-     "tok"
-    ],
-    "instruction": "Add Cross-Entropy Loss and connect BOTH the predictions and the tokenized labels into it.",
-    "explanation": "FAN-IN: loss compares the model's predictions (from softmax) against the true tokens (from the tokenizer). Two inputs converge here."
-   },
-   {
-    "ref": "bp",
-    "action": "add",
-    "type_id": "backprop_autograd",
-    "connect_from": [
-     "loss"
-    ],
-    "instruction": "Add Backprop / Autograd.",
-    "explanation": "Turns the loss into gradients for every weight."
-   },
-   {
-    "ref": "opt",
-    "action": "add",
-    "type_id": "optimizer_adam_adamw",
-    "connect_from": [
-     "bp"
-    ],
-    "instruction": "Add the Optimizer (Adam/AdamW).",
-    "explanation": "Consumes gradients and produces updated weights."
-   },
-   {
-    "action": "connect",
-    "from": "opt",
-    "to": "blk",
-    "instruction": "Connect the Optimizer back into the Decoder Block — this is the update loop.",
-    "explanation": "LOOP: the optimizer writes updated weights back into the model, and the next batch runs again. Training is a cycle, not a straight line."
-   }
-  ]
- },
- {
-  "id": "agentic_tool_use",
-  "title": "An agent with tools (reason–act loop)",
-  "keywords": [
-   "agent",
-   "agentic",
-   "tool",
-   "tools",
-   "function",
-   "calling",
-   "react",
-   "reason",
-   "act",
-   "loop",
-   "orchestration"
-  ],
-  "summary": "Assemble an LLM agent that calls tools and feeds results back to itself (an act-observe loop), with a guardrail.",
-  "steps": [
-   {
-    "ref": "fm",
-    "action": "add",
-    "type_id": "bedrock_foundation_model",
-    "instruction": "Add a Foundation Model.",
-    "explanation": "The reasoning engine that decides what to do."
-   },
-   {
-    "ref": "ag",
-    "action": "add",
-    "type_id": "agent",
-    "connect_from": [
-     "fm"
-    ],
-    "instruction": "Add an Agent.",
-    "explanation": "Wraps the model with a plan/act loop over tools."
-   },
-   {
-    "ref": "tool",
-    "action": "add",
-    "type_id": "tool_function_calling",
-    "connect_from": [
-     "ag"
-    ],
-    "instruction": "Add Tool / Function Calling.",
-    "explanation": "The agent invokes a tool (search, code, API) to get information or take an action."
-   },
-   {
-    "ref": "mem",
-    "action": "add",
-    "type_id": "memory_store_agent",
-    "connect_from": [
-     "ag"
-    ],
-    "instruction": "Add an Agent Memory Store.",
-    "explanation": "FAN-OUT: the agent also reads/writes memory, in parallel with tool calls."
-   },
-   {
-    "ref": "gr",
-    "action": "add",
-    "type_id": "guardrail_policy",
-    "connect_from": [
-     "ag"
-    ],
-    "instruction": "Add a Guardrail Policy on the agent's output.",
-    "explanation": "Screens the agent's responses before they leave the system."
-   },
-   {
-    "action": "connect",
-    "from": "tool",
-    "to": "ag",
-    "instruction": "Connect the Tool's result back into the Agent — the observe step.",
-    "explanation": "LOOP: the tool's output returns to the agent so it can reason again. This reason–act–observe cycle is what makes it 'agentic'."
+    "params": {},
+    "instruction": "Add the softmax.",
+    "explanation": "Next-token probabilities."
    }
   ]
  },
  {
   "id": "encoder_decoder_translation",
-  "title": "An encoder–decoder (seq2seq) model",
+  "title": "An encoder-decoder model for translation",
   "keywords": [
    "encoder",
    "decoder",
    "seq2seq",
    "translation",
-   "translate",
    "t5",
-   "bart",
-   "sequence"
+   "cross-attention"
   ],
-  "summary": "Build a seq2seq model where the decoder attends to the encoder's memory AND its own input (a fan-in), as in translation.",
+  "summary": "The output is a rewrite of a whole input, such as translation or summarization.",
+  "scenario": true,
   "steps": [
    {
     "ref": "ds",
     "action": "add",
     "type_id": "dataset_corpus",
-    "instruction": "Add a Dataset / Corpus.",
-    "explanation": "Source-language text (and target text for training)."
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the text dataset.",
+    "explanation": "Sentences in the source language, with their translations for training."
    },
    {
     "ref": "tok",
     "action": "add",
     "type_id": "tokenizer_bpe",
     "connect_from": [
-     "ds"
+     {
+      "ref": "ds",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
     ],
-    "instruction": "Add a Tokenizer.",
-    "explanation": "Turns text into tokens."
+    "params": {},
+    "instruction": "Add a tokenizer.",
+    "explanation": "Text becomes tokens."
    },
    {
     "ref": "emb",
     "action": "add",
     "type_id": "input_embedding_lookup",
     "connect_from": [
-     "tok"
+     {
+      "ref": "tok",
+      "to_port": "in_tokens",
+      "from_port": "out_tokens"
+     }
     ],
-    "instruction": "Add an Input Embedding Lookup.",
+    "params": {},
+    "instruction": "Add the embedding lookup.",
     "explanation": "Token ids become vectors."
    },
    {
@@ -744,41 +437,196 @@
     "action": "add",
     "type_id": "generic_encoder",
     "connect_from": [
-     "emb"
+     {
+      "ref": "emb",
+      "to_port": "in_embeddings",
+      "from_port": "out_embeddings"
+     }
     ],
-    "instruction": "Add an Encoder.",
-    "explanation": "Reads the whole source sequence into a contextual 'memory' representation."
+    "params": {},
+    "instruction": "Add the encoder.",
+    "explanation": "It reads the whole source sentence and builds a memory of it."
    },
    {
     "ref": "dec",
     "action": "add",
     "type_id": "generic_decoder",
     "connect_from": [
-     "enc",
-     "emb"
+     {
+      "ref": "enc",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     },
+     {
+      "ref": "emb",
+      "to_port": "in_hidden_states",
+      "from_port": "out_embeddings"
+     }
     ],
-    "instruction": "Add a Decoder and connect BOTH the encoder memory and the input embeddings into it.",
-    "explanation": "FAN-IN: the decoder cross-attends to the encoder's memory while also consuming its own (shifted) input — two sources meet here."
+    "params": {},
+    "instruction": "Add the decoder and connect both inputs.",
+    "explanation": "The decoder reads the encoder's memory and the words it has written so far. This is where the two paths meet."
    },
    {
     "ref": "head",
     "action": "add",
     "type_id": "output_projection_lm_head",
     "connect_from": [
-     "dec"
+     {
+      "ref": "dec",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
     ],
-    "instruction": "Add the LM Head.",
-    "explanation": "Projects decoder states to target-vocabulary logits."
+    "params": {},
+    "instruction": "Add the LM head.",
+    "explanation": "Scores over the target vocabulary."
    },
    {
     "ref": "soft",
     "action": "add",
     "type_id": "output_softmax_logits",
     "connect_from": [
-     "head"
+     {
+      "ref": "head",
+      "to_port": "in_logits",
+      "from_port": "out_logits"
+     }
     ],
-    "instruction": "Add Output Softmax.",
-    "explanation": "Produces the next target-token probabilities."
+    "params": {},
+    "instruction": "Add the softmax.",
+    "explanation": "Probabilities for the next target word."
+   }
+  ]
+ },
+ {
+  "id": "multimodal_vlm",
+  "title": "A vision-language model",
+  "keywords": [
+   "vlm",
+   "vision",
+   "image",
+   "multimodal",
+   "llava",
+   "vit",
+   "clip",
+   "picture"
+  ],
+  "summary": "The model must answer questions about a picture.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "vit",
+    "action": "add",
+    "type_id": "vision_encoder_vit",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add a vision encoder (ViT).",
+    "explanation": "It turns the picture into feature vectors, one per image patch."
+   },
+   {
+    "ref": "proj",
+    "action": "add",
+    "type_id": "vision_language_projector",
+    "connect_from": [
+     {
+      "ref": "vit",
+      "to_port": "in_embeddings",
+      "from_port": "out_embeddings"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the projector.",
+    "explanation": "It maps the image features into the same space the language model uses."
+   },
+   {
+    "ref": "ds",
+    "action": "add",
+    "type_id": "dataset_corpus",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the text input.",
+    "explanation": "The question or instruction about the picture."
+   },
+   {
+    "ref": "tok",
+    "action": "add",
+    "type_id": "tokenizer_bpe",
+    "connect_from": [
+     {
+      "ref": "ds",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a tokenizer.",
+    "explanation": "The question becomes tokens."
+   },
+   {
+    "ref": "emb",
+    "action": "add",
+    "type_id": "input_embedding_lookup",
+    "connect_from": [
+     {
+      "ref": "tok",
+      "to_port": "in_tokens",
+      "from_port": "out_tokens"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the embedding lookup.",
+    "explanation": "Tokens become vectors."
+   },
+   {
+    "ref": "xatt",
+    "action": "add",
+    "type_id": "multimodal_cross_attention",
+    "connect_from": [
+     {
+      "ref": "emb",
+      "to_port": "in_hidden_states",
+      "from_port": "out_embeddings"
+     },
+     {
+      "ref": "proj",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
+    ],
+    "params": {},
+    "instruction": "Add cross-attention and connect both paths.",
+    "explanation": "Here the text attends to the picture's features. This is where image and text meet."
+   },
+   {
+    "ref": "head",
+    "action": "add",
+    "type_id": "output_projection_lm_head",
+    "connect_from": [
+     {
+      "ref": "xatt",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the LM head.",
+    "explanation": "Scores over the vocabulary."
+   },
+   {
+    "ref": "soft",
+    "action": "add",
+    "type_id": "output_softmax_logits",
+    "connect_from": [
+     {
+      "ref": "head",
+      "to_port": "in_logits",
+      "from_port": "out_logits"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the softmax.",
+    "explanation": "The answer, one token at a time."
    }
   ]
  },
@@ -787,285 +635,1455 @@
   "title": "A CNN image classifier",
   "keywords": [
    "cnn",
-   "convolutional",
+   "convolution",
    "image",
-   "vision",
    "classifier",
-   "classification",
-   "conv",
-   "pooling"
+   "vision",
+   "pooling",
+   "resnet"
   ],
-  "summary": "Stack convolution and pooling to extract features, then flatten into dense layers for classification.",
+  "summary": "You need to sort pictures into a fixed set of classes and have labelled examples.",
+  "scenario": true,
   "steps": [
    {
     "action": "note",
-    "instruction": "Input is an image.",
-    "explanation": "The first Conv layer reads the raw image (no upstream node needed — the image is the external input)."
+    "instruction": "The first conv layer reads the picture itself.",
+    "explanation": "The picture is the outside input, so nothing is wired into it."
    },
    {
     "ref": "c1",
     "action": "add",
     "type_id": "conv_layer",
-    "instruction": "Add a Convolutional Layer.",
-    "explanation": "Learns local features (edges, textures) with sliding filters."
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add a convolution layer.",
+    "explanation": "Small filters slide over the picture and pick up edges and textures."
    },
    {
     "ref": "p1",
     "action": "add",
     "type_id": "pooling_layer",
     "connect_from": [
-     "c1"
+     {
+      "ref": "c1",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
     ],
-    "instruction": "Add a Pooling Layer.",
-    "explanation": "Downsamples, keeping the strongest features and shrinking spatial size."
+    "params": {},
+    "instruction": "Add pooling.",
+    "explanation": "It shrinks the feature maps and keeps the strongest signals."
    },
    {
     "ref": "c2",
     "action": "add",
     "type_id": "conv_layer",
     "connect_from": [
-     "p1"
+     {
+      "ref": "p1",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
     ],
-    "instruction": "Add a second Convolutional Layer.",
-    "explanation": "Deeper layers learn higher-level features from the pooled maps."
+    "params": {},
+    "instruction": "Add a second convolution layer.",
+    "explanation": "Deeper layers combine edges into shapes and parts."
    },
    {
     "ref": "p2",
     "action": "add",
     "type_id": "pooling_layer",
     "connect_from": [
-     "c2"
+     {
+      "ref": "c2",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
     ],
-    "instruction": "Add a second Pooling Layer.",
-    "explanation": "Further reduces spatial resolution."
+    "params": {},
+    "instruction": "Add pooling again.",
+    "explanation": "Smaller maps again."
    },
    {
     "ref": "fl",
     "action": "add",
     "type_id": "flatten_layer",
     "connect_from": [
-     "p2"
+     {
+      "ref": "p2",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
     ],
-    "instruction": "Add a Flatten Layer.",
-    "explanation": "Turns the 2-D feature maps into a 1-D vector for the classifier head."
+    "params": {},
+    "instruction": "Add a flatten layer.",
+    "explanation": "It turns the 2-D maps into one long vector."
    },
    {
     "ref": "d1",
     "action": "add",
     "type_id": "dense_layer",
     "connect_from": [
-     "fl"
+     {
+      "ref": "fl",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
     ],
-    "instruction": "Add a Dense Layer.",
-    "explanation": "A fully-connected layer that mixes all features."
+    "params": {},
+    "instruction": "Add a dense layer.",
+    "explanation": "It mixes all the features."
    },
    {
     "ref": "d2",
     "action": "add",
     "type_id": "dense_layer",
     "connect_from": [
-     "d1"
+     {
+      "ref": "d1",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
     ],
-    "instruction": "Add the output Dense Layer.",
-    "explanation": "Produces one score per class."
+    "params": {},
+    "instruction": "Add the output layer.",
+    "explanation": "One score per class."
    }
   ]
  },
  {
-  "id": "inference_serving",
-  "title": "A production inference serving stack",
+  "id": "training_loop",
+  "title": "Pretraining loop: forward, loss, gradients, update",
   "keywords": [
-   "serving",
-   "inference",
-   "deploy",
-   "deployment",
-   "endpoint",
-   "vllm",
-   "production",
-   "api",
-   "serve"
+   "training",
+   "pretraining",
+   "loop",
+   "loss",
+   "backprop",
+   "optimizer",
+   "adamw",
+   "gradient"
   ],
-  "summary": "Serve a trained model behind a high-throughput engine and an API endpoint, with a guardrail on responses.",
+  "summary": "You want to see the full learning cycle that trains a language model from raw text.",
+  "scenario": true,
   "steps": [
-   {
-    "ref": "reg",
-    "action": "add",
-    "type_id": "model_registry",
-    "instruction": "Add a Model Registry.",
-    "explanation": "Stores the versioned model weights you deploy from."
-   },
-   {
-    "ref": "vllm",
-    "action": "add",
-    "type_id": "inference_server_vllm",
-    "connect_from": [
-     "reg"
-    ],
-    "instruction": "Add an Inference Server (vLLM).",
-    "explanation": "Loads the weights and serves generation efficiently (paged attention, batching)."
-   },
-   {
-    "ref": "ep",
-    "action": "add",
-    "type_id": "inference_endpoint_api",
-    "connect_from": [
-     "vllm"
-    ],
-    "instruction": "Add an Inference Endpoint / API.",
-    "explanation": "Exposes the server over HTTP so applications can call it."
-   },
-   {
-    "ref": "gr",
-    "action": "add",
-    "type_id": "bedrock_guardrails",
-    "connect_from": [
-     "ep"
-    ],
-    "instruction": "Add Guardrails on the endpoint's output.",
-    "explanation": "Filters unsafe or policy-violating responses before they reach users."
-   }
-  ]
- },
- {
-  "id": "safety_pipeline",
-  "title": "A safety / guardrails pipeline",
-  "keywords": [
-   "safety",
-   "guardrails",
-   "moderation",
-   "toxicity",
-   "pii",
-   "content",
-   "filter",
-   "responsible",
-   "abuse"
-  ],
-  "summary": "Wrap a model with input redaction and output moderation so unsafe content is caught on both sides.",
-  "steps": [
-   {
-    "ref": "inp",
-    "action": "add",
-    "type_id": "prompt_template",
-    "instruction": "Add a Prompt Template (the incoming request).",
-    "explanation": "Where the user's prompt enters the system."
-   },
-   {
-    "ref": "pii",
-    "action": "add",
-    "type_id": "pii_redaction",
-    "connect_from": [
-     "inp"
-    ],
-    "instruction": "Add PII Redaction on the input.",
-    "explanation": "Strips personal data before it ever reaches the model."
-   },
-   {
-    "ref": "fm",
-    "action": "add",
-    "type_id": "bedrock_foundation_model",
-    "connect_from": [
-     "pii"
-    ],
-    "instruction": "Add the Foundation Model.",
-    "explanation": "Generates a response from the redacted prompt."
-   },
-   {
-    "ref": "mod",
-    "action": "add",
-    "type_id": "content_moderation",
-    "connect_from": [
-     "fm"
-    ],
-    "instruction": "Add Content Moderation on the output.",
-    "explanation": "Screens the model's response for policy violations."
-   },
-   {
-    "ref": "tox",
-    "action": "add",
-    "type_id": "toxicity_filter",
-    "connect_from": [
-     "mod"
-    ],
-    "instruction": "Add a Toxicity Filter.",
-    "explanation": "A final check that blocks toxic language before the response is returned."
-   }
-  ]
- },
- {
-  "id": "multimodal_vlm",
-  "title": "A multimodal vision–language model",
-  "keywords": [
-   "multimodal",
-   "vision",
-   "language",
-   "vlm",
-   "image",
-   "clip",
-   "vit",
-   "caption",
-   "visual"
-  ],
-  "summary": "Fuse a vision encoder with a text path so the model reasons over an image and a prompt together (a fan-in).",
-  "steps": [
-   {
-    "action": "note",
-    "instruction": "Two modalities, one model.",
-    "explanation": "A VLM has an image branch and a text branch that MERGE. Watch for the fan-in where vision and text meet."
-   },
-   {
-    "ref": "vit",
-    "action": "add",
-    "type_id": "vision_encoder_vit",
-    "instruction": "Add a Vision Encoder (ViT). Its input is the raw image.",
-    "explanation": "Encodes the image into visual feature vectors."
-   },
-   {
-    "ref": "proj",
-    "action": "add",
-    "type_id": "vision_language_projector",
-    "connect_from": [
-     "vit"
-    ],
-    "instruction": "Add a Vision–Language Projector.",
-    "explanation": "Maps visual features into the language model's representation space."
-   },
    {
     "ref": "ds",
     "action": "add",
     "type_id": "dataset_corpus",
-    "instruction": "Add a Dataset / Corpus (the text prompt).",
-    "explanation": "The textual question or instruction about the image."
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the text dataset.",
+    "explanation": "The model learns to predict each next token of this text, so the text is also the label."
    },
    {
     "ref": "tok",
     "action": "add",
     "type_id": "tokenizer_bpe",
     "connect_from": [
-     "ds"
+     {
+      "ref": "ds",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
     ],
-    "instruction": "Add a Tokenizer.",
-    "explanation": "Turns the prompt into tokens."
+    "params": {},
+    "instruction": "Add a tokenizer.",
+    "explanation": "Text becomes tokens. The same tokens, shifted by one, are the targets."
    },
    {
     "ref": "emb",
     "action": "add",
     "type_id": "input_embedding_lookup",
     "connect_from": [
-     "tok"
+     {
+      "ref": "tok",
+      "to_port": "in_tokens",
+      "from_port": "out_tokens"
+     }
     ],
-    "instruction": "Add an Input Embedding Lookup.",
+    "params": {},
+    "instruction": "Add the embedding lookup.",
     "explanation": "Token ids become vectors."
    },
    {
-    "ref": "xatt",
+    "ref": "blk",
     "action": "add",
-    "type_id": "multimodal_cross_attention",
+    "type_id": "decoder_block",
     "connect_from": [
-     "proj",
-     "emb"
+     {
+      "ref": "emb",
+      "to_port": "in_hidden_states",
+      "from_port": "out_embeddings"
+     }
     ],
-    "instruction": "Add Multimodal Cross-Attention and connect BOTH the projected vision features and the text embeddings.",
-    "explanation": "FAN-IN: this is where image and text fuse — the text attends to the visual features so the model can answer about the image."
+    "params": {},
+    "instruction": "Add a decoder block.",
+    "explanation": "It turns the vectors into hidden states that carry context."
+   },
+   {
+    "ref": "head",
+    "action": "add",
+    "type_id": "output_projection_lm_head",
+    "connect_from": [
+     {
+      "ref": "blk",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the LM head.",
+    "explanation": "Vocabulary scores."
+   },
+   {
+    "ref": "soft",
+    "action": "add",
+    "type_id": "output_softmax_logits",
+    "connect_from": [
+     {
+      "ref": "head",
+      "to_port": "in_logits",
+      "from_port": "out_logits"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the softmax.",
+    "explanation": "Predicted probabilities for the next token."
+   },
+   {
+    "ref": "loss",
+    "action": "add",
+    "type_id": "loss_cross_entropy",
+    "connect_from": [
+     {
+      "ref": "soft",
+      "to_port": "in_probabilities",
+      "from_port": "out_probabilities"
+     },
+     {
+      "ref": "tok",
+      "to_port": "in_tokens",
+      "from_port": "out_tokens"
+     }
+    ],
+    "params": {},
+    "instruction": "Add cross-entropy loss and connect both inputs.",
+    "explanation": "The loss compares the predicted probabilities with the real next tokens from the tokenizer."
+   },
+   {
+    "ref": "bp",
+    "action": "add",
+    "type_id": "backprop_autograd",
+    "connect_from": [
+     {
+      "ref": "loss",
+      "to_port": "in_loss",
+      "from_port": "out_loss"
+     }
+    ],
+    "params": {},
+    "instruction": "Add backpropagation.",
+    "explanation": "It turns the loss into a gradient for every weight."
+   },
+   {
+    "ref": "clip",
+    "action": "add",
+    "type_id": "gradient_clipping",
+    "connect_from": [
+     {
+      "ref": "bp",
+      "to_port": "in_gradients",
+      "from_port": "out_gradients"
+     }
+    ],
+    "params": {},
+    "instruction": "Add gradient clipping.",
+    "explanation": "It caps very large gradients so one bad batch cannot wreck the weights."
+   },
+   {
+    "ref": "opt",
+    "action": "add",
+    "type_id": "optimizer_adam_adamw",
+    "connect_from": [
+     {
+      "ref": "clip",
+      "to_port": "in_gradients",
+      "from_port": "out_gradients"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the AdamW optimizer.",
+    "explanation": "It uses the gradients to update the weights."
+   },
+   {
+    "ref": "ppl",
+    "action": "add",
+    "type_id": "metric_perplexity",
+    "connect_from": [
+     {
+      "ref": "soft",
+      "to_port": "in_probabilities",
+      "from_port": "out_probabilities"
+     }
+    ],
+    "params": {},
+    "instruction": "Add perplexity as the score.",
+    "explanation": "Lower perplexity on held-out text means the model predicts text better."
+   },
+   {
+    "action": "connect",
+    "from": "opt",
+    "to": "blk",
+    "from_port": "out_weights",
+    "to_port": "in_hidden_states",
+    "instruction": "Connect Optimizer (Adam / AdamW) to Decoder Block.",
+    "explanation": "This closes the loop: the next round samples from the model this round trained."
+   }
+  ]
+ },
+ {
+  "id": "lora_finetune",
+  "title": "Fine-tune an open model with LoRA",
+  "keywords": [
+   "lora",
+   "fine-tune",
+   "fine-tuning",
+   "sft",
+   "adapter",
+   "peft",
+   "instruction"
+  ],
+  "summary": "You have a few thousand good example answers and one GPU, and want an open model to follow your task.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "base",
+    "action": "add",
+    "type_id": "sagemaker_jumpstart",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add a pretrained model.",
+    "explanation": "Start from open weights instead of training from scratch."
+   },
+   {
+    "ref": "lora",
+    "action": "add",
+    "type_id": "lora",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_weights",
+      "from_port": "out_weights"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a LoRA adapter.",
+    "explanation": "LoRA trains two small matrices beside each weight matrix, about 1% of the weights, so one GPU is enough."
+   },
+   {
+    "ref": "ds",
+    "action": "add",
+    "type_id": "dataset_corpus",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add your example answers.",
+    "explanation": "Each row is a prompt with the answer you want the model to copy."
+   },
+   {
+    "ref": "tmpl",
+    "action": "add",
+    "type_id": "prompt_template",
+    "connect_from": [
+     {
+      "ref": "ds",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the prompt template.",
+    "explanation": "It wraps each example in the chat format the model was trained on."
+   },
+   {
+    "ref": "tok",
+    "action": "add",
+    "type_id": "tokenizer_bpe",
+    "connect_from": [
+     {
+      "ref": "tmpl",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the model's tokenizer.",
+    "explanation": "Use the tokenizer that came with the model, or the token ids will not match."
+   },
+   {
+    "ref": "emb",
+    "action": "add",
+    "type_id": "input_embedding_lookup",
+    "connect_from": [
+     {
+      "ref": "tok",
+      "to_port": "in_tokens",
+      "from_port": "out_tokens"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the embedding lookup.",
+    "explanation": "Tokens become vectors."
+   },
+   {
+    "ref": "blk",
+    "action": "add",
+    "type_id": "decoder_block",
+    "connect_from": [
+     {
+      "ref": "emb",
+      "to_port": "in_hidden_states",
+      "from_port": "out_embeddings"
+     },
+     {
+      "ref": "lora",
+      "to_port": "in_hidden_states",
+      "from_port": "out_weights"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the model's decoder and connect the adapter.",
+    "explanation": "The decoder runs with the frozen weights plus the LoRA weights."
+   },
+   {
+    "ref": "head",
+    "action": "add",
+    "type_id": "output_projection_lm_head",
+    "connect_from": [
+     {
+      "ref": "blk",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the LM head.",
+    "explanation": "Vocabulary scores."
+   },
+   {
+    "ref": "soft",
+    "action": "add",
+    "type_id": "output_softmax_logits",
+    "connect_from": [
+     {
+      "ref": "head",
+      "to_port": "in_logits",
+      "from_port": "out_logits"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the softmax.",
+    "explanation": "Next-token probabilities."
+   },
+   {
+    "ref": "loss",
+    "action": "add",
+    "type_id": "loss_cross_entropy",
+    "connect_from": [
+     {
+      "ref": "soft",
+      "to_port": "in_probabilities",
+      "from_port": "out_probabilities"
+     },
+     {
+      "ref": "tok",
+      "to_port": "in_tokens",
+      "from_port": "out_tokens"
+     }
+    ],
+    "params": {},
+    "instruction": "Add cross-entropy loss.",
+    "explanation": "It compares the model's answer with your example answer."
+   },
+   {
+    "ref": "bp",
+    "action": "add",
+    "type_id": "backprop_autograd",
+    "connect_from": [
+     {
+      "ref": "loss",
+      "to_port": "in_loss",
+      "from_port": "out_loss"
+     }
+    ],
+    "params": {},
+    "instruction": "Add backpropagation.",
+    "explanation": "Gradients flow only into the LoRA weights."
+   },
+   {
+    "ref": "opt",
+    "action": "add",
+    "type_id": "optimizer_adam_adamw",
+    "connect_from": [
+     {
+      "ref": "bp",
+      "to_port": "in_gradients",
+      "from_port": "out_gradients"
+     }
+    ],
+    "params": {},
+    "instruction": "Add AdamW.",
+    "explanation": "LoRA tolerates a higher learning rate than full fine-tuning, such as 2e-4."
+   },
+   {
+    "ref": "ev",
+    "action": "add",
+    "type_id": "evaluation_harness",
+    "connect_from": [
+     {
+      "ref": "soft",
+      "to_port": "in_probabilities",
+      "from_port": "out_probabilities"
+     }
+    ],
+    "params": {},
+    "instruction": "Add an evaluation harness.",
+    "explanation": "Score the tuned model on questions it never saw in training."
+   },
+   {
+    "action": "connect",
+    "from": "opt",
+    "to": "lora",
+    "from_port": "out_weights",
+    "to_port": "in_weights",
+    "instruction": "Connect Optimizer (Adam / AdamW) to Parameter-Efficient Fine-Tuning (LoRA).",
+    "explanation": "This closes the loop: the next round samples from the model this round trained."
+   }
+  ]
+ },
+ {
+  "id": "distributed_training",
+  "title": "Hardware for training a large model on many GPUs",
+  "keywords": [
+   "distributed",
+   "fsdp",
+   "multi-gpu",
+   "cluster",
+   "nccl",
+   "nvlink",
+   "zero",
+   "parallelism",
+   "70b"
+  ],
+  "summary": "The model, its gradients and the optimizer state do not fit in one GPU's memory.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "gpu",
+    "action": "add",
+    "type_id": "gpu_h100",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add H100 GPUs.",
+    "explanation": "Each H100 has 80 GB of memory. A 70B model in 16-bit needs 140 GB for the weights alone."
+   },
+   {
+    "ref": "node",
+    "action": "add",
+    "type_id": "gpu_cluster_node",
+    "connect_from": [
+     {
+      "ref": "gpu",
+      "to_port": "in_compute",
+      "from_port": "out_compute"
+     }
+    ],
+    "params": {},
+    "instruction": "Group them into a node.",
+    "explanation": "A node holds 8 GPUs linked by NVLink."
+   },
+   {
+    "ref": "fsdp",
+    "action": "add",
+    "type_id": "fsdp",
+    "connect_from": [
+     {
+      "ref": "node",
+      "to_port": "in_compute",
+      "from_port": "out_compute"
+     }
+    ],
+    "params": {},
+    "instruction": "Add FSDP.",
+    "explanation": "Fully sharded data parallel splits weights, gradients and optimizer state across all GPUs."
+   },
+   {
+    "ref": "nvl",
+    "action": "add",
+    "type_id": "nvlink",
+    "connect_from": [
+     {
+      "ref": "node",
+      "to_port": "in_interconnect",
+      "from_port": "out_interconnect"
+     }
+    ],
+    "params": {},
+    "instruction": "Add NVLink for the GPUs inside a node.",
+    "explanation": "NVLink moves data between GPUs in the same node far faster than the network."
+   },
+   {
+    "ref": "nccl",
+    "action": "add",
+    "type_id": "nccl",
+    "connect_from": [
+     {
+      "ref": "nvl",
+      "to_port": "in_interconnect",
+      "from_port": "out_interconnect"
+     }
+    ],
+    "params": {},
+    "instruction": "Add NCCL.",
+    "explanation": "NCCL is the library that runs the GPU-to-GPU exchanges."
+   },
+   {
+    "ref": "ar",
+    "action": "add",
+    "type_id": "all_gather_reduce_scatter",
+    "connect_from": [
+     {
+      "ref": "nccl",
+      "to_port": "in_interconnect",
+      "from_port": "out_interconnect"
+     }
+    ],
+    "params": {},
+    "instruction": "Add all-gather and reduce-scatter.",
+    "explanation": "FSDP gathers each layer's full weights just before using them and then spreads the gradients back out."
+   },
+   {
+    "action": "note",
+    "instruction": "Memory is the other half of the plan.",
+    "explanation": "ZeRO sharding is the same idea as FSDP seen from the memory side, and activation checkpointing recomputes activations in the backward pass instead of storing them. Add them from the Training Optimization palette when the model still does not fit."
+   }
+  ]
+ },
+ {
+  "id": "distillation",
+  "title": "Distill a big model into a small one",
+  "keywords": [
+   "distillation",
+   "distill",
+   "teacher",
+   "student",
+   "compress",
+   "small model"
+  ],
+  "summary": "A big model does the job well but is too slow or costly to serve.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "ds",
+    "action": "add",
+    "type_id": "dataset_corpus",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the training text.",
+    "explanation": "Prompts that look like your real traffic."
+   },
+   {
+    "ref": "tok",
+    "action": "add",
+    "type_id": "tokenizer_bpe",
+    "connect_from": [
+     {
+      "ref": "ds",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a tokenizer.",
+    "explanation": "Teacher and student must share it, or their scores cannot be compared token by token."
+   },
+   {
+    "ref": "emb",
+    "action": "add",
+    "type_id": "input_embedding_lookup",
+    "connect_from": [
+     {
+      "ref": "tok",
+      "to_port": "in_tokens",
+      "from_port": "out_tokens"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the embedding lookup.",
+    "explanation": "Tokens become vectors."
+   },
+   {
+    "ref": "teach",
+    "action": "add",
+    "type_id": "decoder_block",
+    "connect_from": [
+     {
+      "ref": "emb",
+      "to_port": "in_hidden_states",
+      "from_port": "out_embeddings"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the teacher model.",
+    "explanation": "The big model. It is frozen and only produces targets."
+   },
+   {
+    "ref": "thead",
+    "action": "add",
+    "type_id": "output_projection_lm_head",
+    "connect_from": [
+     {
+      "ref": "teach",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the teacher's LM head.",
+    "explanation": "The teacher's scores over the vocabulary are the soft labels."
+   },
+   {
+    "ref": "dist",
+    "action": "add",
+    "type_id": "model_distillation",
+    "connect_from": [
+     {
+      "ref": "thead",
+      "to_port": "in_logits",
+      "from_port": "out_logits"
+     }
+    ],
+    "params": {},
+    "instruction": "Add distillation.",
+    "explanation": "The student is trained to match the teacher's whole probability spread, which carries more information than the single right answer."
+   },
+   {
+    "ref": "stud",
+    "action": "add",
+    "type_id": "decoder_block",
+    "connect_from": [
+     {
+      "ref": "emb",
+      "to_port": "in_hidden_states",
+      "from_port": "out_embeddings"
+     },
+     {
+      "ref": "dist",
+      "to_port": "in_hidden_states",
+      "from_port": "out_weights"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the student model.",
+    "explanation": "A smaller decoder that learns from the teacher."
+   },
+   {
+    "ref": "shead",
+    "action": "add",
+    "type_id": "output_projection_lm_head",
+    "connect_from": [
+     {
+      "ref": "stud",
+      "to_port": "in_hidden_states",
+      "from_port": "out_hidden_states"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the student's LM head.",
+    "explanation": "The student's own scores."
+   },
+   {
+    "ref": "soft",
+    "action": "add",
+    "type_id": "output_softmax_logits",
+    "connect_from": [
+     {
+      "ref": "shead",
+      "to_port": "in_logits",
+      "from_port": "out_logits"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the softmax.",
+    "explanation": "The student's probabilities."
+   },
+   {
+    "ref": "ev",
+    "action": "add",
+    "type_id": "evaluation_harness",
+    "connect_from": [
+     {
+      "ref": "soft",
+      "to_port": "in_probabilities",
+      "from_port": "out_probabilities"
+     }
+    ],
+    "params": {},
+    "instruction": "Score the student.",
+    "explanation": "Compare it with the teacher on the same held-out questions."
+   }
+  ]
+ },
+ {
+  "id": "inference_serving",
+  "title": "Serve an open model behind an API",
+  "keywords": [
+   "serving",
+   "inference",
+   "vllm",
+   "endpoint",
+   "api",
+   "deploy",
+   "production"
+  ],
+  "summary": "You have trained weights and need an endpoint that applications can call.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "reg",
+    "action": "add",
+    "type_id": "model_registry",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the model registry.",
+    "explanation": "It holds the versioned weights you deploy from."
+   },
+   {
+    "ref": "vllm",
+    "action": "add",
+    "type_id": "inference_server_vllm",
+    "connect_from": [
+     {
+      "ref": "reg",
+      "to_port": "in_hidden_states",
+      "from_port": "out_weights"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a vLLM server.",
+    "explanation": "vLLM loads the weights and generates text fast, using paged attention and continuous batching."
+   },
+   {
+    "ref": "ep",
+    "action": "add",
+    "type_id": "inference_endpoint_api",
+    "connect_from": [
+     {
+      "ref": "vllm",
+      "to_port": "in_logits",
+      "from_port": "out_logits"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the API endpoint.",
+    "explanation": "It exposes the server over HTTP."
+   },
+   {
+    "ref": "gr",
+    "action": "add",
+    "type_id": "bedrock_guardrails",
+    "connect_from": [
+     {
+      "ref": "ep",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a guardrail on the answers.",
+    "explanation": "It blocks unsafe answers before they reach users."
+   },
+   {
+    "action": "note",
+    "instruction": "Pick the GPU from the Hardware palette.",
+    "explanation": "One A100 with 80 GB serves a 7B model in 16-bit with room for a large KV cache."
+   }
+  ]
+ },
+ {
+  "id": "quantized_inference",
+  "title": "A cheaper endpoint with a quantized model",
+  "keywords": [
+   "quantization",
+   "quantized",
+   "int4",
+   "awq",
+   "gptq",
+   "cheap",
+   "memory",
+   "inference"
+  ],
+  "summary": "The model does not fit the GPU you can afford, or you want more users per GPU.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "reg",
+    "action": "add",
+    "type_id": "model_registry",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the model registry.",
+    "explanation": "The full-precision weights."
+   },
+   {
+    "ref": "q",
+    "action": "add",
+    "type_id": "awq",
+    "connect_from": [
+     {
+      "ref": "reg",
+      "to_port": "in_weights",
+      "from_port": "out_weights"
+     }
+    ],
+    "params": {},
+    "instruction": "Add AWQ 4-bit quantization.",
+    "explanation": "It stores the weights in 4 bits, about a quarter of 16-bit, and protects the weights that matter most."
+   },
+   {
+    "ref": "vllm",
+    "action": "add",
+    "type_id": "inference_server_vllm",
+    "connect_from": [
+     {
+      "ref": "q",
+      "to_port": "in_hidden_states",
+      "from_port": "out_weights"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a vLLM server.",
+    "explanation": "vLLM can load AWQ weights directly."
+   },
+   {
+    "ref": "ep",
+    "action": "add",
+    "type_id": "inference_endpoint_api",
+    "connect_from": [
+     {
+      "ref": "vllm",
+      "to_port": "in_logits",
+      "from_port": "out_logits"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the API endpoint.",
+    "explanation": "Clients call this."
+   },
+   {
+    "action": "note",
+    "instruction": "Where the saved memory goes.",
+    "explanation": "The memory freed by quantizing goes to the KV cache, so more requests fit at once. vLLM stores that cache in fixed-size pages (paged attention) and reuses the cached system prompt across requests (prefix caching)."
+   }
+  ]
+ },
+ {
+  "id": "rag_pipeline",
+  "title": "Answer from your own documents (RAG)",
+  "keywords": [
+   "rag",
+   "retrieval",
+   "retrieval-augmented",
+   "documents",
+   "vector",
+   "embeddings",
+   "knowledge base",
+   "search"
+  ],
+  "summary": "Answers must come from your own documents, which the model never saw in training.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "docs",
+    "action": "add",
+    "type_id": "dataset_corpus",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add your documents.",
+    "explanation": "The text the answers must come from."
+   },
+   {
+    "ref": "chunk",
+    "action": "add",
+    "type_id": "context_chunking",
+    "connect_from": [
+     {
+      "ref": "docs",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Split them into chunks.",
+    "explanation": "Short passages, a few hundred tokens each, are easier to match to a question."
+   },
+   {
+    "ref": "embm",
+    "action": "add",
+    "type_id": "embedding_model",
+    "connect_from": [
+     {
+      "ref": "chunk",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add an embedding model.",
+    "explanation": "It turns each chunk, and later each question, into a vector. Similar meaning gives nearby vectors."
+   },
+   {
+    "ref": "vs",
+    "action": "add",
+    "type_id": "vector_store",
+    "connect_from": [
+     {
+      "ref": "embm",
+      "to_port": "in_embeddings",
+      "from_port": "out_embeddings"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a vector store.",
+    "explanation": "It keeps the chunk vectors and finds the nearest ones to a question."
+   },
+   {
+    "ref": "rr",
+    "action": "add",
+    "type_id": "context_ranking_reranker",
+    "connect_from": [
+     {
+      "ref": "vs",
+      "to_port": "in_retrieved_context",
+      "from_port": "out_retrieved_context"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a reranker.",
+    "explanation": "It reorders the top passages by how well each one answers the question."
+   },
+   {
+    "ref": "pt",
+    "action": "add",
+    "type_id": "prompt_template",
+    "connect_from": [
+     {
+      "ref": "rr",
+      "to_port": "in_text",
+      "from_port": "out_retrieved_context"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the prompt template.",
+    "explanation": "It puts the passages and the question into one prompt and tells the model to answer from the passages only."
+   },
+   {
+    "ref": "fm",
+    "action": "add",
+    "type_id": "bedrock_foundation_model",
+    "connect_from": [
+     {
+      "ref": "pt",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the model that writes the answer.",
+    "explanation": "It reads the prompt and writes an answer from the passages."
+   },
+   {
+    "ref": "judge",
+    "action": "add",
+    "type_id": "llm_as_judge",
+    "connect_from": [
+     {
+      "ref": "fm",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a judge to score the answers.",
+    "explanation": "A second model checks whether each answer is supported by the passages."
+   }
+  ]
+ },
+ {
+  "id": "agentic_tool_use",
+  "title": "An agent that uses tools",
+  "keywords": [
+   "agent",
+   "tools",
+   "tool use",
+   "function calling",
+   "react",
+   "agentic",
+   "loop"
+  ],
+  "summary": "The task needs actions or fresh data, such as searching, calling an API or running code.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "fm",
+    "action": "add",
+    "type_id": "bedrock_foundation_model",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the model.",
+    "explanation": "It decides what to do next."
+   },
+   {
+    "ref": "ag",
+    "action": "add",
+    "type_id": "agent",
+    "connect_from": [
+     {
+      "ref": "fm",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the agent.",
+    "explanation": "It runs the loop: think, pick a tool, read the result, think again."
+   },
+   {
+    "ref": "tool",
+    "action": "add",
+    "type_id": "tool_function_calling",
+    "connect_from": [
+     {
+      "ref": "ag",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a tool.",
+    "explanation": "A function the agent can call, such as a search or an API."
+   },
+   {
+    "ref": "mem",
+    "action": "add",
+    "type_id": "memory_store_agent",
+    "connect_from": [
+     {
+      "ref": "ag",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add memory.",
+    "explanation": "The agent saves and reads facts across steps."
+   },
+   {
+    "ref": "gr",
+    "action": "add",
+    "type_id": "guardrail_policy",
+    "connect_from": [
+     {
+      "ref": "ag",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a guardrail.",
+    "explanation": "It checks the agent's answers before they leave the system."
+   },
+   {
+    "action": "connect",
+    "from": "tool",
+    "to": "ag",
+    "from_port": "out_text",
+    "to_port": "in_text",
+    "instruction": "Connect Tool / Function Calling to Agent.",
+    "explanation": "This closes the loop: the next round samples from the model this round trained."
+   }
+  ]
+ },
+ {
+  "id": "safety_pipeline",
+  "title": "Guardrails on both sides of a model",
+  "keywords": [
+   "safety",
+   "guardrails",
+   "moderation",
+   "pii",
+   "toxicity",
+   "filter",
+   "jailbreak"
+  ],
+  "summary": "Users type free text, and personal data or harmful answers must never get through.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "inp",
+    "action": "add",
+    "type_id": "prompt_template",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the user prompt.",
+    "explanation": "Where the user's text enters."
+   },
+   {
+    "ref": "pii",
+    "action": "add",
+    "type_id": "pii_redaction",
+    "connect_from": [
+     {
+      "ref": "inp",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add PII redaction.",
+    "explanation": "It removes names, emails and similar data before the model sees them."
+   },
+   {
+    "ref": "jb",
+    "action": "add",
+    "type_id": "jailbreak_detector",
+    "connect_from": [
+     {
+      "ref": "pii",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a jailbreak check.",
+    "explanation": "It flags prompts that try to talk the model out of its rules."
+   },
+   {
+    "ref": "fm",
+    "action": "add",
+    "type_id": "bedrock_foundation_model",
+    "connect_from": [
+     {
+      "ref": "pii",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the model.",
+    "explanation": "It answers the cleaned prompt."
+   },
+   {
+    "ref": "mod",
+    "action": "add",
+    "type_id": "content_moderation",
+    "connect_from": [
+     {
+      "ref": "fm",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add moderation on the answer.",
+    "explanation": "It screens the answer for policy violations."
+   },
+   {
+    "ref": "tox",
+    "action": "add",
+    "type_id": "toxicity_filter",
+    "connect_from": [
+     {
+      "ref": "mod",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a toxicity filter.",
+    "explanation": "A last check before the answer is returned."
+   },
+   {
+    "ref": "red",
+    "action": "add",
+    "type_id": "red_teaming_harness",
+    "connect_from": [
+     {
+      "ref": "fm",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a red-team test set.",
+    "explanation": "Attack prompts you run before every release to measure what slips through."
+   }
+  ]
+ },
+ {
+  "id": "llm_evaluation",
+  "title": "Evaluate a model several ways at once",
+  "keywords": [
+   "evaluation",
+   "eval",
+   "benchmark",
+   "metrics",
+   "judge",
+   "perplexity",
+   "accuracy",
+   "bias"
+  ],
+  "summary": "You must compare models or check a new version before shipping it.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "ds",
+    "action": "add",
+    "type_id": "dataset_corpus",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the test set.",
+    "explanation": "Questions the model never saw in training."
+   },
+   {
+    "ref": "tok",
+    "action": "add",
+    "type_id": "tokenizer_bpe",
+    "connect_from": [
+     {
+      "ref": "ds",
+      "to_port": "in_text",
+      "from_port": "out_text"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a tokenizer.",
+    "explanation": "Test text becomes tokens."
+   },
+   {
+    "ref": "emb",
+    "action": "add",
+    "type_id": "input_embedding_lookup",
+    "connect_from": [
+     {
+      "ref": "tok",
+      "to_port": "in_tokens",
+      "from_port": "out_tokens"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the embedding lookup.",
+    "explanation": "Tokens become vectors."
+   },
+   {
+    "ref": "head",
+    "action": "add",
+    "type_id": "output_projection_lm_head",
+    "connect_from": [
+     {
+      "ref": "emb",
+      "to_port": "in_hidden_states",
+      "from_port": "out_embeddings"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the LM head.",
+    "explanation": "It stands in for the model under test."
+   },
+   {
+    "ref": "soft",
+    "action": "add",
+    "type_id": "output_softmax_logits",
+    "connect_from": [
+     {
+      "ref": "head",
+      "to_port": "in_logits",
+      "from_port": "out_logits"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the softmax.",
+    "explanation": "The outputs every scorer reads."
+   },
+   {
+    "ref": "acc",
+    "action": "add",
+    "type_id": "metric_accuracy_f1",
+    "connect_from": [
+     {
+      "ref": "soft",
+      "to_port": "in_probabilities",
+      "from_port": "out_probabilities"
+     }
+    ],
+    "params": {},
+    "instruction": "Add accuracy and F1.",
+    "explanation": "Exact scores where there is one right answer."
+   },
+   {
+    "ref": "ppl",
+    "action": "add",
+    "type_id": "metric_perplexity",
+    "connect_from": [
+     {
+      "ref": "soft",
+      "to_port": "in_probabilities",
+      "from_port": "out_probabilities"
+     }
+    ],
+    "params": {},
+    "instruction": "Add perplexity.",
+    "explanation": "How surprised the model is by the real text."
+   },
+   {
+    "ref": "bias",
+    "action": "add",
+    "type_id": "bias_evaluation",
+    "connect_from": [
+     {
+      "ref": "soft",
+      "to_port": "in_probabilities",
+      "from_port": "out_probabilities"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a bias check.",
+    "explanation": "Compares answers across groups of people."
+   },
+   {
+    "ref": "mon",
+    "action": "add",
+    "type_id": "monitoring_dashboards",
+    "connect_from": [
+     {
+      "ref": "acc",
+      "to_port": "in_metric",
+      "from_port": "out_metric"
+     },
+     {
+      "ref": "ppl",
+      "to_port": "in_metric",
+      "from_port": "out_metric"
+     },
+     {
+      "ref": "bias",
+      "to_port": "in_metric",
+      "from_port": "out_metric"
+     }
+    ],
+    "params": {},
+    "instruction": "Send every score to one dashboard.",
+    "explanation": "All the scores side by side, for each model version."
    }
   ]
  }

@@ -1855,6 +1855,58 @@
   "stage": "training"
  },
  {
+  "id": "lora",
+  "display_name": "Parameter-Efficient Fine-Tuning (LoRA)",
+  "category": "Training",
+  "description": "Freezes the base model and trains small low-rank adapter matrices, cutting fine-tuning cost dramatically.",
+  "icon": "icons/lora.svg",
+  "ports": [
+   {
+    "name": "in_weights",
+    "direction": "in",
+    "port_type": "weights"
+   },
+   {
+    "name": "out_weights",
+    "direction": "out",
+    "port_type": "weights"
+   }
+  ],
+  "related": [
+   "qlora",
+   "adapter_prefix_tuning"
+  ],
+  "is_container": false,
+  "general": true,
+  "stage": "training"
+ },
+ {
+  "id": "qlora",
+  "display_name": "QLoRA",
+  "category": "Training",
+  "description": "Combines 4-bit quantization of the frozen base with LoRA adapters to fine-tune large models on a single GPU.",
+  "icon": "icons/qlora.svg",
+  "ports": [
+   {
+    "name": "in_weights",
+    "direction": "in",
+    "port_type": "weights"
+   },
+   {
+    "name": "out_weights",
+    "direction": "out",
+    "port_type": "weights"
+   }
+  ],
+  "related": [
+   "lora",
+   "bitsandbytes"
+  ],
+  "is_container": false,
+  "general": true,
+  "stage": "training"
+ },
+ {
   "id": "adapter_prefix_tuning",
   "display_name": "Adapter / Prefix Tuning",
   "category": "Training",
@@ -1872,7 +1924,9 @@
     "port_type": "weights"
    }
   ],
-  "related": [],
+  "related": [
+   "lora"
+  ],
   "is_container": true,
   "general": true,
   "stage": "training"
@@ -2301,7 +2355,9 @@
     "port_type": "weights"
    }
   ],
-  "related": [],
+  "related": [
+   "qlora"
+  ],
   "is_container": false,
   "general": true,
   "stage": "efficiency"
@@ -2559,7 +2615,7 @@
   ],
   "is_container": true,
   "general": true,
-  "stage": "efficiency"
+  "stage": "training"
  },
  {
   "id": "weight_pruning",

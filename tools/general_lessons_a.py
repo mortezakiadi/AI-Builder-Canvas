@@ -255,6 +255,13 @@ G["pretraining_loop"] = {"tex": [r"[[L]] = -\frac{1}{T}\sum_{t=1}^{T} [[log]]\, 
 G["adapter_prefix_tuning"] = {"tex": [r"\operatorname{Attention}\big(Q,\; [P_K; K],\; [P_V; V]\big)"],
                               "plain": "Keep the whole model frozen. Learn a few extra key and value vectors (P_K, P_V) that are placed in front of every layer's real keys and values, steering the model without changing its weights.",
                               "role": "Wraps a frozen model; open the box to see what is trainable."}
+G["lora"] = {"tex": [r"W' = W + \frac{\alpha}{r}\,B A, \qquad B \in \mathbb{R}^{d \times r},\; A \in \mathbb{R}^{r \times k}"],
+            "plain": "Keep the weight matrix W frozen and learn two thin matrices B and A beside it. Their product BA has the same shape as W but only r columns of freedom, so a rank r of 8 to 64 trains about 1% of the weights. The scale α / r sets how strongly the change is applied.",
+            "example": "A 4096 × 4096 matrix has 16.8 million weights. With r = 16, B and A together have 2 × 4096 × 16 = 131,072, which is 0.8%.",
+            "role": "Wraps the weights of a frozen model during fine-tuning."}
+G["qlora"] = {"plain": "LoRA on top of a model loaded in 4 bits. The frozen weights are stored in the 4-bit NF4 format and turned back into 16-bit only for each multiplication, while the LoRA matrices stay in 16-bit and are the only part that trains.",
+             "example": "A 7B model needs about 14 GB in 16-bit but about 4 GB in 4-bit, so QLoRA fine-tunes it on a 16 GB GPU.",
+             "role": "Wraps the weights of a frozen, 4-bit model during fine-tuning."}
 
 # --------------------------------------------------------------------------- Training Optimization
 G["data_parallelism"] = {"tex": [r"g = \frac{1}{[[Ncnt]]}\sum_{i=1}^{[[Ncnt]]} g_i"],

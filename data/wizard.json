@@ -1,3 +1,213 @@
 {
- "questions": []
+ "title": "Which design?",
+ "lead": "Answer three questions. The canvas picks the ready-made design that fits, and says why.",
+ "questions": [
+  {
+   "id": "goal",
+   "text": "What do you want to do?",
+   "options": [
+    {
+     "id": "learn",
+     "label": "Understand how a model is built"
+    },
+    {
+     "id": "train",
+     "label": "Train or fine-tune a model"
+    },
+    {
+     "id": "serve",
+     "label": "Serve a model to users"
+    },
+    {
+     "id": "app",
+     "label": "Build an app on top of a model"
+    }
+   ]
+  },
+  {
+   "id": "data",
+   "text": "What do you start from?",
+   "options": [
+    {
+     "id": "text",
+     "label": "Text"
+    },
+    {
+     "id": "images",
+     "label": "Pictures"
+    },
+    {
+     "id": "docs",
+     "label": "My own documents"
+    },
+    {
+     "id": "model",
+     "label": "A model that already works"
+    }
+   ]
+  },
+  {
+   "id": "compute",
+   "text": "How much compute?",
+   "options": [
+    {
+     "id": "one",
+     "label": "One GPU or none"
+    },
+    {
+     "id": "node",
+     "label": "One machine with up to 8 GPUs"
+    },
+    {
+     "id": "cluster",
+     "label": "A cluster"
+    }
+   ]
+  }
+ ],
+ "rules": [
+  {
+   "if": {
+    "goal": "learn",
+    "data": "images"
+   },
+   "pick": "multimodal_vlm",
+   "why": "Pictures and text together: a vision-language model shows where the two paths meet.",
+   "also": [
+    "cnn_image_classifier"
+   ]
+  },
+  {
+   "if": {
+    "goal": "learn",
+    "compute": "cluster"
+   },
+   "pick": "moe",
+   "why": "With a cluster, the shape most large models use now is mixture of experts.",
+   "also": [
+    "llama_architecture"
+   ]
+  },
+  {
+   "if": {
+    "goal": "learn"
+   },
+   "pick": "llama_architecture",
+   "why": "Start with the decoder-only shape every chat model shares.",
+   "also": [
+    "transformer_basics",
+    "moe"
+   ]
+  },
+  {
+   "if": {
+    "goal": "train",
+    "data": "images"
+   },
+   "pick": "cnn_image_classifier",
+   "why": "Labelled pictures: a CNN classifier is the simplest model to train well.",
+   "also": [
+    "multimodal_vlm"
+   ]
+  },
+  {
+   "if": {
+    "goal": "train",
+    "compute": "cluster"
+   },
+   "pick": "distributed_training",
+   "why": "On a cluster, the hard part is fitting the model in memory and keeping the GPUs busy.",
+   "also": [
+    "training_loop"
+   ]
+  },
+  {
+   "if": {
+    "goal": "train",
+    "data": "model"
+   },
+   "pick": "lora_finetune",
+   "why": "Start from the working model and fine-tune it with LoRA: about 1% of the weights train, so it is cheap.",
+   "also": [
+    "distillation"
+   ]
+  },
+  {
+   "if": {
+    "goal": "train",
+    "compute": "one"
+   },
+   "pick": "lora_finetune",
+   "why": "On one GPU, fine-tune an open model with LoRA instead of training from scratch.",
+   "also": [
+    "training_loop"
+   ]
+  },
+  {
+   "if": {
+    "goal": "train"
+   },
+   "pick": "training_loop",
+   "why": "See the full loop first: forward pass, loss, gradients and the weight update.",
+   "also": [
+    "lora_finetune",
+    "distributed_training"
+   ]
+  },
+  {
+   "if": {
+    "goal": "serve",
+    "compute": "one"
+   },
+   "pick": "quantized_inference",
+   "why": "On one GPU, quantize to 4 bits so the model fits and more users share the GPU.",
+   "also": [
+    "inference_serving"
+   ]
+  },
+  {
+   "if": {
+    "goal": "serve"
+   },
+   "pick": "inference_serving",
+   "why": "A vLLM server behind an API, with a guardrail on the answers.",
+   "also": [
+    "quantized_inference",
+    "distillation"
+   ]
+  },
+  {
+   "if": {
+    "goal": "app",
+    "data": "docs"
+   },
+   "pick": "rag_pipeline",
+   "why": "Your own documents: retrieve the right passages and let the model answer from them.",
+   "also": [
+    "agentic_tool_use"
+   ]
+  },
+  {
+   "if": {
+    "goal": "app",
+    "data": "model"
+   },
+   "pick": "llm_evaluation",
+   "why": "You already have a model: measure it several ways before you build on it.",
+   "also": [
+    "safety_pipeline"
+   ]
+  },
+  {
+   "if": {
+    "goal": "app"
+   },
+   "pick": "agentic_tool_use",
+   "why": "An agent that calls tools can act and fetch fresh data, not only answer.",
+   "also": [
+    "rag_pipeline",
+    "safety_pipeline"
+   ]
+  }
+ ]
 }

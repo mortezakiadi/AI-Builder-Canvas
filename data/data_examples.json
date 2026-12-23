@@ -145,6 +145,16 @@
   "out": "BF16/FP16 compute, FP32 accumulate",
   "note": "~2× faster & half the activation memory; a stable FP32 copy is kept for updates."
  },
+ "lora": {
+  "in": "frozen W [d×d]",
+  "out": "W + B·A, with A[d×r], B[r×d], r≈8–64",
+  "note": "Trains only the tiny low-rank A,B (e.g. 0.1% of params) instead of all of W."
+ },
+ "qlora": {
+  "in": "base weights",
+  "out": "4-bit frozen base + LoRA adapters",
+  "note": "4-bit base + LoRA lets you fine-tune a big model on a single GPU."
+ },
  "backprop_autograd": {
   "in": "loss (scalar)",
   "out": "gradients dL/dW for every W",

@@ -63,9 +63,7 @@
     "multi_head_attention",
     "gqa",
     "mqa",
-    "self_attention",
-    "decoder_block",
-    "encoder_block"
+    "self_attention"
    ]
   },
   "requires_present": {
