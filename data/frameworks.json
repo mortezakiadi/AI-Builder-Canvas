@@ -9,7 +9,9 @@
    "dpo",
    "ipo",
    "kto",
-   "spin"
+   "spin",
+   "modpo",
+   "soup"
   ],
   "experimental": [
    "ppo",

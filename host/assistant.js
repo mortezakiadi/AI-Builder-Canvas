@@ -10,7 +10,7 @@
   "use strict";
 
   const ONLINE = new Set(["ppo", "grpo", "rloo", "reinforce_pp", "online_dpo"]);
-  const OFFLINE_PREF = new Set(["dpo", "ipo", "simpo", "orpo", "kto", "spin"]);
+  const OFFLINE_PREF = new Set(["dpo", "ipo", "simpo", "orpo", "kto", "spin", "modpo"]);
   const NEEDS_GROUP = new Set(["grpo", "rloo"]);
   const GPU_GB = { "L4 24GB": 24, "A10G 24GB": 24, "L40S 48GB": 48, "A100 80GB": 80, "H100 80GB": 80, "H200 141GB": 141 };
 
@@ -514,6 +514,7 @@
     rloo: "RLOO (online RL, leave-one-out baseline)", reinforce_pp: "REINFORCE++", dpo: "DPO (offline preferences)", ipo: "IPO", simpo: "SimPO (reference-free preferences)",
     orpo: "ORPO (single-stage SFT + preferences)", kto: "KTO (thumbs up/down)", online_dpo: "Online DPO (on-policy pairs judged live)",
     spin: "SPIN (self-play: real answers against the model's own)",
+    modpo: "MODPO (multi-objective DPO with a margin from the other objectives)", soup: "a model soup (weight average of models trained for different goals)",
   };
   function stageOrder(v) {
     // trainers in data-flow order

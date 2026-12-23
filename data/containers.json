@@ -2290,6 +2290,61 @@
    }
   ]
  },
+ "modpo_trainer": {
+  "display_name": "MODPO Trainer (multi-objective DPO)",
+  "rl": true,
+  "title": "One GPU job holds:",
+  "children": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "allowed": [
+     "policy_slot"
+    ],
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "allowed": [
+     "reference_model",
+     "ref_precomputed",
+     "ref_checkpoint",
+     "ref_refreshed"
+    ],
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "dx": 0,
+    "dy": 40
+   }
+  ],
+  "edges": [],
+  "relations": [
+   {
+    "from": "policy",
+    "to": "ref",
+    "kind": "copy",
+    "label": "frozen copy at the start"
+   }
+  ],
+  "port_slots": {
+   "in_ref": "ref"
+  },
+  "slots": [
+   {
+    "name": "ref",
+    "allowed_types": [
+     "reference_model",
+     "ref_precomputed",
+     "ref_checkpoint",
+     "ref_refreshed"
+    ]
+   }
+  ]
+ },
  "spin_trainer": {
   "display_name": "SPIN Trainer (self-play)",
   "rl": true,

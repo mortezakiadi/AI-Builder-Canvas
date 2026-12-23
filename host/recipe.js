@@ -17,7 +17,7 @@
     orpo: ["ORPOConfig", "ORPOTrainer"], online_dpo: ["OnlineDPOConfig", "OnlineDPOTrainer"], simpo: ["CPOConfig", "CPOTrainer"],
   };
   const DATA_PORT = { sft: "in_demos", reward: "in_pairs", grpo: "in_prompts", rloo: "in_prompts", dpo: "in_pairs", ipo: "in_pairs", kto: "in_labels",
-    ppo: "in_prompts", orpo: "in_pairs", online_dpo: "in_prompts", simpo: "in_pairs", reinforce_pp: "in_prompts", spin: "in_demos" };
+    ppo: "in_prompts", orpo: "in_pairs", online_dpo: "in_prompts", simpo: "in_pairs", reinforce_pp: "in_prompts", spin: "in_demos", modpo: "in_pairs" };
 
   function build(graph, cat) {
     const A = (typeof RLAssistant !== "undefined") ? RLAssistant : require("./assistant.js");
@@ -34,11 +34,13 @@
     function datasetOf(t, port) {
       let n = up(t.id, port), guard = 0;
       const chain = [];
+      let ric = null;
       while (n && guard++ < 30) {
         chain.push(n);
         const ct = v.comp(n);
+        if (n.type_id === "ric_data" && !ric) ric = { rewards: allRewards(n, "in_rewards"), names: String(P(n, "names") || "").split(",").map(x => x.trim()).filter(Boolean), decimals: Number(P(n, "decimals") ?? 2) };
         const ds = (ct.params || []).find(p => p.key === "dataset");
-        if (ds) return { dataset: P(n, "dataset"), prompt_builder: (ct.params || []).some(p => p.key === "prompt_builder") ? (P(n, "prompt_builder") || "") : "", via: chain.map(x => v.comp(x).display_name) };
+        if (ds) return { dataset: P(n, "dataset"), prompt_builder: (ct.params || []).some(p => p.key === "prompt_builder") ? (P(n, "prompt_builder") || "") : "", via: chain.map(x => v.comp(x).display_name), ...(ric ? { ric } : {}) };
         const inPort = (ct.ports || []).find(p => p.direction === "in" && ["prompts", "demos", "pref_pairs", "labels", "rollouts"].includes(p.port_type));
         if (!inPort) return { dataset: null, generated: ct.display_name, via: chain.map(x => v.comp(x).display_name) };
         n = up(n.id, inPort.name);
@@ -59,12 +61,19 @@
     }
     function defaults(n) { const o = {}; (v.comp(n).params || []).forEach(p => { o[p.key] = p.default; }); return o; }
     function evalModel(n) { const m = up(n.id, "in_model"); return m && outDir[m.id] ? outDir[m.id] : (m ? P(m, "model_id") || null : null); }
-    function rewardsOf(t, port) {
-      const r = up(t.id, port); if (!r) return [];
-      if (r.type_id === "reward_combiner" || r.type_id === "reward_normalizer") return v.inEdges(r.id).map(e => v.byId[e.source.node]).filter(Boolean).flatMap(x => x.type_id === "reward_combiner" ? rewardsOf({ id: x.id }, "in_rewards") : [{ ...x, params: { ...defaults(x), ...(x.params || {}) } }]);
+    function rewardsOf(t, port, direct) {
+      const r = direct || up(t.id, port); if (!r) return [];
+      if (r.type_id === "reward_combiner" || r.type_id === "reward_normalizer") return v.inEdges(r.id).map(e => v.byId[e.source.node]).filter(Boolean).flatMap(x => ["reward_combiner", "reward_normalizer", "lagrangian_reward", "reward_trainer"].includes(x.type_id) ? rewardsOf(null, null, x) : [{ ...x, params: { ...defaults(x), ...(x.params || {}) } }]);
       if (r.type_id === "reward_trainer" && outDir[r.id]) return [{ type_id: "__stage_rm", dir: outDir[r.id] }];
+      if (r.type_id === "lagrangian_reward") {
+        const constraints = v.inEdges(r.id, "in_constraints").map(e => v.byId[e.source.node]).filter(Boolean)
+          .map(c => ({ id: c.id, params: { ...defaults(c), ...(c.params || {}) }, cost: rewardsOf({ id: c.id }, "in_cost") }));
+        return [{ type_id: "lagrangian_reward", id: r.id, params: { ...defaults(r), ...(r.params || {}) }, objective: rewardsOf({ id: r.id }, "in_objective"), constraints }];
+      }
       return [{ ...r, params: { ...defaults(r), ...(r.params || {}) } }];
     }
+    // every reward wired into a port that takes several (RiC objectives, MODPO margins), each flattened
+    function allRewards(n, port) { return v.inEdges(n.id, port).map(e => v.byId[e.source.node]).filter(Boolean).flatMap(x => rewardsOf({ id: "__one" }, null, x)); }
     const stages = trainers.map(t => {
       const ct = v.comp(t), m = ct.method;
       const args = {};
@@ -104,13 +113,23 @@
       const spin = m === "spin" ? { rounds: Number(P(t, "rounds")), gen_max_tokens: Number(P(t, "gen_max_tokens")), keep_previous: !!P(t, "keep_previous") } : null;
       if (spin) args.loss_type = [String(args.loss_type)];
       const fw = v.inEdges(t.id, "in_addons").map(e => v.byId[e.source.node]).find(n => n && (cat.frameworks || {})[n.type_id]);
+      // Model soup: a weight average of the models wired in, in connection order
+      const soup = m === "soup" ? {
+        models: v.inEdges(t.id, "in_models").map(e => v.byId[e.source.node]).filter(Boolean).map(x => outDir[x.id] ? { id: outDir[x.id], fromStage: true } : { id: P(x, "model_id") || "MODEL_ID" }),
+        mix: String(P(t, "mix") || "").split(",").map(Number).filter(x => Number.isFinite(x)), dtype: P(t, "dtype") || "bfloat16" } : null;
+      // MODPO: DPO on the main objective's pairs, with a margin from the other objectives' rewards
+      const modpo = m === "modpo" ? { margins: allRewards(t, "in_margins"), w: Number(P(t, "w")), beta: Number(P(t, "beta")), epochs: Number(P(t, "epochs")), max_length: Number(P(t, "max_length")),
+        batch: Number(P(t, "per_device_train_batch_size")), accum: Number(P(t, "gradient_accumulation_steps")) } : null;
+      // Pareto sweep: one run per weighting of the first objective
+      const sw = v.inEdges(t.id, "in_addons").map(e => v.byId[e.source.node]).find(n => n && n.type_id === "pareto_sweep");
+      const sweep = sw ? String(P(sw, "weights") || "").split(",").map(Number).filter(x => Number.isFinite(x) && x >= 0 && x <= 1) : null;
       return {
         node_id: t.id, method: m, name: ct.display_name, output_dir: outDir[t.id], framework: fw ? cat.frameworks[fw.type_id].name : "TRL",
         model: modelOf(t), data: datasetOf(t, DATA_PORT[m]), args,
         rewards: ["grpo", "rloo", "reinforce_pp", "ppo"].includes(m) ? rewardsOf(t, "in_reward") : (m === "online_dpo" ? rewardsOf(t, "in_judge") : []),
         has_ref: !!up(t.id, "in_ref"), has_critic: !!up(t.id, "in_critic"), ref_checkpoint: refCheckpoint,
         ...(groupFilter ? { verl_filter_groups: groupFilter } : {}),
-        ...(spin ? { spin } : {}),
+        ...(spin ? { spin } : {}), ...(soup ? { soup } : {}), ...(modpo ? { modpo } : {}), ...(sweep && sweep.length ? { sweep } : {}),
       };
     });
     const evals = v.nodes.filter(n => ["benchmark_eval", "win_rate_eval", "safety_eval", "human_eval", "final_checker", "custom_eval"].includes(n.type_id)).map(n => ({ name: v.comp(n).display_name, type_id: n.type_id, node_id: n.id, params: { ...defaults(n), ...(n.params || {}) }, model: evalModel(n) }));
@@ -134,10 +153,12 @@
     return JSON.stringify(String(x));
   };
 
-  function rewardFunctions(stage) {
+  function rewardFunctions(stage) { return rewardDefs(stage.rewards || []); }
+  // Python for a list of reward descriptors: definitions, the names to call, and their weights.
+  function rewardDefs(list) {
     const defs = [], names = [], weights = [];
     const imports = new Set();
-    stage.rewards.forEach((r, i) => {
+    list.forEach((r, i) => {
       const w = Number((r.params || {}).weight ?? 1.0);
       if (r.type_id === "answer_verifier") {
         const match = (r.params || {}).match || "math-equivalence";
@@ -184,6 +205,21 @@
       else if (r.type_id === "__stage_rm") { names.push(py(r.dir)); weights.push(1.0); }
       else if (r.type_id === "tool_environment") { defs.push("# Agent environment: pass environment_factory=... to GRPOTrainer; see the TRL GRPO docs."); }
       else if (r.type_id === "process_reward_model") { defs.push("# PRM: TRL 1.20 has no PRM trainer; wrap your PRM as a reward function that returns one score per completion."); }
+      else if (r.type_id === "lagrangian_reward") {
+        const obj = rewardDefs(r.objective || []);
+        obj.imports.forEach(x => imports.add(x)); defs.push(...obj.defs);
+        const cons = (r.constraints || []).map(c => {
+          const cd = rewardDefs(c.cost || []); cd.imports.forEach(x => imports.add(x)); defs.push(...cd.defs);
+          const p = c.params;
+          if (cd.names.length !== 1) defs.push(`# The constraint "${p.name}" needs exactly one cost signal; it has ${cd.names.length}.`);
+          return `dict(name=${py(p.name || "cost")}, fn=${cd.names[0] || "None"}, sense=${py(p.sense || "at most")}, limit=${py(Number(p.limit))}, lambda_init=${py(Number(p.lambda_init))}, lambda_lr=${py(Number(p.lambda_lr))}, lambda_max=${py(Number(p.lambda_max))})`;
+        });
+        const strs = obj.names.filter(n => /^"/.test(n));
+        if (strs.length) defs.push(`# ${strs.join(", ")}: a reward model id cannot be called inside the Constrained Reward; use a scorer or judge part.`);
+        const fn = `constrained_reward_${slugPy(r.id)}`;
+        defs.push(`${fn} = rlc_lagrangian([${obj.names.filter(n => !/^"/.test(n)).join(", ")}], rlc_weights(${py(obj.weights.filter((w, k) => !/^"/.test(obj.names[k])))}), [\n    ${cons.join(",\n    ")}],\n    update=${py((r.params || {}).update !== "fixed (never update)")}, name=${py(fn)})`);
+        names.push(fn); weights.push(1.0);
+      }
     });
     return { defs, names, weights, imports: [...imports] };
   }
@@ -199,6 +235,7 @@ const HELPERS = `
 #   RLC_METRICS_FILE   where the metrics the canvas draws are appended (JSON lines)
 #   RLC_STAGE=N        run only stage N (one Kubernetes Job per stage); unset runs every stage
 #   RLC_VLLM_SERVER    URL of a separate vLLM server; switches generation to vllm_mode="server"
+#   RLC_WEIGHTS, RLC_TAG  one Pareto Sweep point: objective weights (JSON list) and an output-folder suffix
 import json, os, time
 from transformers import TrainerCallback
 
@@ -325,7 +362,19 @@ def rlc_data(ds):
     return ds.select(range(min(RLC_TRAIN_ROWS, len(ds)))) if RLC_TRAIN_ROWS else ds
 
 
+def rlc_weights(default):
+    """The objective weights: the canvas's values, or one Pareto Sweep point from RLC_WEIGHTS (a JSON list)."""
+    w = os.environ.get("RLC_WEIGHTS", "")
+    return json.loads(w) if w else default
+
+
+def rlc_out(path):
+    """Output folder; a Pareto Sweep run adds its own suffix (RLC_TAG) so the runs do not overwrite each other."""
+    return path + os.environ.get("RLC_TAG", "")
+
+
 def rlc_args(config_class, **kw):
+    kw["output_dir"] = rlc_out(kw["output_dir"])
     if RLC_VLLM_SERVER and kw.get("use_vllm"):
         kw.update(vllm_mode="server", vllm_server_base_url=RLC_VLLM_SERVER)
         kw.pop("vllm_gpu_memory_utilization", None)
@@ -363,6 +412,174 @@ class CanvasMetrics(TrainerCallback):
 
     def on_train_end(self, args, state, control, **kw):
         self._write({"stage": self.stage, "node_id": self.node_id, "event": "end", "step": state.global_step, "time": time.time()})
+`;
+
+const MO_HELPERS = `
+# ---------------------------------------------------------------- multi-objective helpers
+def rlc_text(c):
+    return c[0]["content"] if isinstance(c, list) else c
+
+
+def rlc_call(fn, prompts, completions, **cols):
+    """Calls a TRL-style reward function outside a trainer. Answers are passed in chat form, with a
+    rough token count (about 4 characters per token) for rewards that read completion_ids."""
+    comps = [[{"role": "assistant", "content": rlc_text(c)}] for c in completions]
+    ids = [[0] * max(1, len(rlc_text(c)) // 4) for c in completions]
+    out = fn(prompts=prompts, completions=comps, completion_ids=ids, **cols)
+    return [0.0 if v is None else float(v) for v in out]
+
+
+def rlc_lagrangian(objective, weights, constraints, update=True, name="constrained_reward"):
+    """Lagrangian relaxation (as in Safe RLHF): reward = objective - sum_i lambda_i * (cost_i - limit_i).
+    After each batch, lambda_i <- clip(lambda_i + lambda_lr * (mean cost_i - limit_i), 0, lambda_max),
+    so the penalty grows while a limit is broken and shrinks when it is kept.
+    Each GPU process keeps its own lambda, updated from its own batches."""
+    lams = [float(c["lambda_init"]) for c in constraints]
+
+    def reward(prompts, completions, **kw):
+        n = len(completions)
+        parts = [[0.0 if v is None else float(v) for v in f(prompts=prompts, completions=completions, **kw)] for f in objective]
+        obj = [sum(w * p[k] for w, p in zip(weights, parts)) for k in range(n)]
+        total = list(obj)
+        log = kw.get("log_metric")
+        for j, c in enumerate(constraints):
+            cost = [0.0 if v is None else float(v) for v in c["fn"](prompts=prompts, completions=completions, **kw)]
+            sign = 1.0 if c["sense"] == "at most" else -1.0
+            excess = [sign * (x - c["limit"]) for x in cost]
+            total = [t - lams[j] * e for t, e in zip(total, excess)]
+            if log:
+                log(f"lagrange/{c['name']}/lambda", lams[j])
+                log(f"lagrange/{c['name']}/cost", sum(cost) / n)
+            if update:
+                lams[j] = min(c["lambda_max"], max(0.0, lams[j] + c["lambda_lr"] * sum(excess) / n))
+        if log:
+            log("lagrange/objective", sum(obj) / n)
+        return total
+    reward.__name__ = name
+    return reward
+
+
+def rlc_split(row):
+    """(prompt messages, answer text) from a chat 'messages' row or a prompt/completion row."""
+    if "messages" in row:
+        msgs = row["messages"]
+        last = max(i for i, m in enumerate(msgs) if m["role"] == "assistant")
+        return msgs[:last], msgs[last]["content"]
+    prompt = row["prompt"] if isinstance(row["prompt"], list) else [{"role": "user", "content": row["prompt"]}]
+    return prompt, rlc_text(row["completion"])
+
+
+def rlc_ric(ds, fns, names, decimals=2, batch=32):
+    """Rewards-in-Context (Yang et al. 2024): score every demonstration with each objective and write
+    the scores in front of the prompt, e.g. '<helpful>0.82 <harmless>0.40 ...'. SFT then learns which
+    answer fits which scores; at answer time, write the scores you want."""
+    from datasets import Dataset
+    rows = list(ds)
+    split = [rlc_split(r) for r in rows]
+    cols = [k for k in rows[0] if k not in ("messages", "prompt", "completion")] if rows else []
+    scores = [[] for _ in rows]
+    for s in range(0, len(rows), batch):
+        part = slice(s, s + batch)
+        extra = {k: [r[k] for r in rows[part]] for k in cols}
+        for fn in fns:
+            vals = rlc_call(fn, [p for p, _ in split[part]], [a for _, a in split[part]], **extra)
+            for k, v in enumerate(vals):
+                scores[s + k].append(v)
+    out = []
+    for (prompt, answer), sc in zip(split, scores):
+        tags = " ".join(f"<{n}>{v:.{decimals}f}" for n, v in zip(names, sc))
+        msgs = [dict(m) for m in prompt]
+        u = max(i for i, m in enumerate(msgs) if m["role"] == "user")
+        msgs[u]["content"] = tags + " " + msgs[u]["content"]
+        out.append({"messages": msgs + [{"role": "assistant", "content": answer}]})
+    return Dataset.from_list(out)
+
+
+def rlc_soup(models, mix, out, dtype="bfloat16"):
+    """Rewarded soups (Rame et al. 2023): a weighted average of models fine-tuned from the same start."""
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    total = float(sum(mix))
+    mix = [m / total for m in mix]
+    soup = AutoModelForCausalLM.from_pretrained(models[0], torch_dtype=torch.float32)
+    state = {k: v.clone() * mix[0] if v.is_floating_point() else v.clone() for k, v in soup.state_dict().items()}
+    for path, share in zip(models[1:], mix[1:]):
+        other = AutoModelForCausalLM.from_pretrained(path, torch_dtype=torch.float32).state_dict()
+        for k, v in other.items():
+            if v.is_floating_point():
+                state[k] += share * v
+        del other
+    soup.load_state_dict(state)
+    soup.to(getattr(torch, dtype)).save_pretrained(out)
+    AutoTokenizer.from_pretrained(models[0]).save_pretrained(out)
+    print(f"model soup of {len(models)} models with mix {mix} saved to {out}")
+
+
+def rlc_modpo(model, args, train_dataset, margins, w=0.5, beta=0.1, max_length=1024, ref=None, callbacks=None):
+    """MODPO (Zhou et al. 2024), following github.com/ZHZisZZ/modpo: DPO on the main objective's pairs,
+    minus a margin from the other objectives' rewards, all divided by w (the main objective's weight):
+      loss = -log sigmoid( (1/w) * [ beta*(chosen log-ratio - rejected log-ratio) - w_rest*(r(chosen) - r(rejected)) ] )
+    The other objectives share 1 - w equally. Margins are computed once, before training."""
+    import torch
+    import torch.nn.functional as F
+    from datasets import Dataset
+    from transformers import AutoModelForCausalLM, AutoTokenizer, Trainer
+    tok = AutoTokenizer.from_pretrained(model)
+    if tok.pad_token is None:
+        tok.pad_token = tok.eos_token
+    policy = AutoModelForCausalLM.from_pretrained(model, torch_dtype="auto")
+    refm = AutoModelForCausalLM.from_pretrained(ref or model, torch_dtype="auto").eval()
+    refm.requires_grad_(False)
+    rows = list(train_dataset)
+    prompts = [r["prompt"] if isinstance(r["prompt"], list) else [{"role": "user", "content": r["prompt"]}] for r in rows]
+    chosen = [rlc_text(r["chosen"]) for r in rows]
+    rejected = [rlc_text(r["rejected"]) for r in rows]
+    cols = {k: [r[k] for r in rows] for k in (rows[0] if rows else {}) if k not in ("prompt", "chosen", "rejected")}
+    w_rest = (1.0 - w) / len(margins) if margins else 0.0
+    margin = [0.0] * len(rows)
+    for fn in margins:
+        rc, rr = rlc_call(fn, prompts, chosen, **cols), rlc_call(fn, prompts, rejected, **cols)
+        margin = [m + w_rest * (a - b) for m, a, b in zip(margin, rc, rr)]
+
+    def encode(p, a):
+        head = tok(tok.apply_chat_template(p, tokenize=False, add_generation_prompt=True), add_special_tokens=False)["input_ids"]
+        body = tok(a + (tok.eos_token or ""), add_special_tokens=False)["input_ids"]
+        ids = (head + body)[:max_length]
+        return ids, ([0] * len(head) + [1] * len(body))[:max_length]
+    data = []
+    for p, c, r, m in zip(prompts, chosen, rejected, margin):
+        ci, cm = encode(p, c)
+        ri, rm = encode(p, r)
+        data.append({"c_ids": ci, "c_mask": cm, "r_ids": ri, "r_mask": rm, "margin": m})
+
+    def collate(batch):
+        seqs = [b["c_ids"] for b in batch] + [b["r_ids"] for b in batch]
+        masks = [b["c_mask"] for b in batch] + [b["r_mask"] for b in batch]
+        n = max(len(x) for x in seqs)
+        pad = lambda x, v: x + [v] * (n - len(x))
+        return {"input_ids": torch.tensor([pad(x, tok.pad_token_id) for x in seqs]),
+                "attention_mask": torch.tensor([pad([1] * len(x), 0) for x in seqs]),
+                "loss_mask": torch.tensor([pad(x, 0) for x in masks], dtype=torch.float32),
+                "margin": torch.tensor([b["margin"] for b in batch], dtype=torch.float32)}
+
+    def seq_logp(m, inputs):
+        logits = m(input_ids=inputs["input_ids"], attention_mask=inputs["attention_mask"]).logits[:, :-1]
+        lp = torch.log_softmax(logits.float(), dim=-1).gather(-1, inputs["input_ids"][:, 1:, None]).squeeze(-1)
+        return (lp * inputs["loss_mask"][:, 1:]).sum(-1)
+
+    class ModpoTrainer(Trainer):
+        def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+            if next(refm.parameters()).device != inputs["input_ids"].device:
+                refm.to(inputs["input_ids"].device)
+            pc, pr = seq_logp(model, inputs).chunk(2)
+            with torch.no_grad():
+                rc, rr = seq_logp(refm, inputs).chunk(2)
+            z = (beta * ((pc - rc) - (pr - rr)) - inputs["margin"]) / w
+            loss = -F.logsigmoid(z).mean()
+            return (loss, None) if return_outputs else loss
+
+    return ModpoTrainer(model=policy, args=args, train_dataset=Dataset.from_list(data), data_collator=collate,
+                        processing_class=tok, callbacks=callbacks)
 `;
 
 const SPIN_HELPERS = `
@@ -432,15 +649,39 @@ def spin_pairs(model_id, demos, max_new_tokens):
     if (recipe.stages.some(s => s.method === "ppo" || s.method === "kto" || s.method === "orpo" || s.method === "online_dpo" || s.method === "simpo" || s.ref_checkpoint))
       lines.push("from transformers import AutoModelForCausalLM, AutoModelForSequenceClassification, AutoTokenizer");
     const rf = recipe.stages.map(rewardFunctions);
-    [...new Set(rf.flatMap(x => x.imports))].forEach(i => lines.push(i));
+    // rewards used outside the trainer's reward input: MODPO margins and Rewards-in-Context scores
+    const xf = recipe.stages.map(s => ({ modpo: s.modpo ? rewardDefs(s.modpo.margins) : null, ric: s.data && s.data.ric ? rewardDefs(s.data.ric.rewards) : null }));
+    const allRf = [...rf, ...xf.flatMap(x => [x.modpo, x.ric].filter(Boolean))];
+    [...new Set(allRf.flatMap(x => x.imports))].forEach(i => lines.push(i));
+    if (recipe.stages.some(s => s.method === "modpo")) lines.push("from transformers import TrainingArguments");
     lines.push(HELPERS);
+    if (recipe.stages.some(s => s.method === "modpo" || s.method === "soup" || (s.data && s.data.ric) || (s.rewards || []).some(r => r.type_id === "lagrangian_reward"))) lines.push(MO_HELPERS);
     if (recipe.stages.some(s => s.method === "spin" && s.framework === "TRL")) lines.push(SPIN_HELPERS);
     const seenDefs = new Set();
-    rf.forEach(x => x.defs.forEach(d => { if (!seenDefs.has(d)) { seenDefs.add(d); lines.push(d, ""); } }));
+    allRf.forEach(x => x.defs.forEach(d => { if (!seenDefs.has(d)) { seenDefs.add(d); lines.push(d, ""); } }));
     recipe.stages.forEach((s, i) => {
       lines.push(`# ---------------------------------------------------------------- stage ${i + 1}: ${s.name}`);
       const stageStart = lines.length;
       if (s.framework !== "TRL") { lines.push(`# This stage is set to run on ${s.framework}. Use recipe.json with ${s.framework}'s own launcher; no TRL code is generated for it.`, ""); return; }
+      const wrap = () => { const body = lines.splice(stageStart).map(l => l ? "    " + l : l); lines.push(`if rlc_stage(${i + 1}):`, ...body, ""); };
+      if (s.method === "soup") {
+        const ms = s.soup.models.map(x => x.fromStage ? py(x.id) : `rlc_model(${py(x.id)})`);
+        if (ms.length < 2) lines.push("# A model soup needs two or more models wired into it.");
+        lines.push(`rlc_soup([${ms.join(", ")}], ${py(s.soup.mix.length ? s.soup.mix : ms.map(() => 1))}, rlc_out(${py(s.output_dir)}), dtype=${py(s.soup.dtype)})`);
+        wrap(); return;
+      }
+      if (s.method === "modpo") {
+        const n = i + 1, mo = s.modpo, md = xf[i].modpo;
+        const ds = s.data.dataset ? py(s.data.dataset) : '"YOUR_DATASET"';
+        const model = s.model.fromStage ? py(s.model.id) : `rlc_model(${py(s.model.id)})`;
+        lines.push(`train_dataset_${n} = rlc_data(rlc_load(${ds}))`);
+        lines.push(`args_${n} = rlc_args(TrainingArguments,`, `    output_dir=${py(s.output_dir)},`, `    learning_rate=${py(Number(s.args.learning_rate))},`,
+          `    num_train_epochs=${py(mo.epochs)},`, `    per_device_train_batch_size=${py(mo.batch)},`, `    gradient_accumulation_steps=${py(mo.accum)},`,
+          `    remove_unused_columns=False,`, `    report_to="none",`, `)`);
+        lines.push(`trainer_${n} = rlc_modpo(${model}, args_${n}, train_dataset_${n}, margins=[${md.names.join(", ")}], w=rlc_weights([${py(mo.w)}])[0], beta=${py(mo.beta)}, max_length=${py(mo.max_length)}${s.ref_checkpoint ? `, ref=${py(s.ref_checkpoint)}` : ""}, callbacks=[CanvasMetrics(${n}, ${py(s.node_id)})])`);
+        lines.push(`trainer_${n}.train()`, `trainer_${n}.save_model(args_${n}.output_dir)`);
+        wrap(); return;
+      }
       if (!CLASS[s.method]) { lines.push(`# ${s.name} is not a TRL trainer. Use OpenRLHF or veRL with recipe.json.`, ""); return; }
       const [Cfg, Tr] = CLASS[s.method];
       const ds = s.data.dataset ? py(s.data.dataset) : '"YOUR_DATASET"';
@@ -449,11 +690,12 @@ def spin_pairs(model_id, demos, max_new_tokens):
         `# In veRL it is algorithm.filter_groups: enable=True, metric=${s.verl_filter_groups.metric}, max_num_gen_batches=${s.verl_filter_groups.max_num_gen_batches} (see recipe.json).`);
       if (s.method === "spin") { spinStage(lines, s, i, ds); const body = lines.splice(stageStart).map(l => l ? "    " + l : l); lines.push(`if rlc_stage(${i + 1}):`, ...body, ""); return; }
       lines.push(`train_dataset_${i + 1} = rlc_data(rlc_load(${ds}${s.data.prompt_builder ? ", " + py(s.data.prompt_builder) : ""}))`);
+      if (s.data.ric) lines.push(`train_dataset_${i + 1} = rlc_ric(train_dataset_${i + 1}, [${xf[i].ric.names.join(", ")}], ${py(s.data.ric.names)}, decimals=${py(s.data.ric.decimals)})  # Rewards-in-Context: scores written into each prompt`);
       const args = Object.entries(s.args).filter(([k]) => k !== "temperature" || ["grpo", "rloo", "online_dpo", "ppo"].includes(s.method));
       lines.push(`args_${i + 1} = rlc_args(${Cfg},`);
       lines.push(`    output_dir=${py(s.output_dir)},`);
       args.forEach(([k, val]) => lines.push(`    ${k}=${py(val)},`));
-      if (rf[i].weights.length > 1 && (s.method === "grpo" || s.method === "rloo")) lines.push(`    reward_weights=${py(rf[i].weights)},`);
+      if (rf[i].weights.length > 1 && (s.method === "grpo" || s.method === "rloo")) lines.push(`    reward_weights=rlc_weights(${py(rf[i].weights)}),`);
       lines.push(")");
       let peft = "";
       if (s.model.lora || s.model.qlora) {
@@ -489,7 +731,7 @@ def spin_pairs(model_id, demos, max_new_tokens):
         lines.push(`trainer_${i + 1} = ${Tr}(args=args_${i + 1}, processing_class=tok_${i + 1}, model=policy_${i + 1}, ref_model=ref_${i + 1}, reward_model=reward_${i + 1}, value_model=value_${i + 1}, train_dataset=train_dataset_${i + 1}${cb})`);
       }
       lines.push(`trainer_${i + 1}.train()`);
-      lines.push(`trainer_${i + 1}.save_model(${py(s.output_dir)})`);
+      lines.push(`trainer_${i + 1}.save_model(args_${i + 1}.output_dir)`);
       // Indent the stage under "if rlc_stage(N):" so one pod can run one stage.
       const body = lines.splice(stageStart).map(l => l ? "    " + l : l);
       lines.push(`if rlc_stage(${i + 1}):`, ...body, "");

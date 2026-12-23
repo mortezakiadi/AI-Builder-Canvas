@@ -2222,6 +2222,1175 @@
   ]
  },
  {
+  "id": "safe_rlhf_lagrangian",
+  "title": "Helpful under a harm limit (Lagrangian, Safe RLHF style)",
+  "keywords": [
+   "multi-objective",
+   "multi objective",
+   "constraint",
+   "constrained",
+   "lagrangian",
+   "lagrange",
+   "lambda",
+   "safe rlhf",
+   "harm limit",
+   "cost model",
+   "epsilon-constraint"
+  ],
+  "summary": "One goal must be maximised (helpfulness) while another must stay within a limit (harmful answers at most 10% of the time).",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "base",
+    "action": "add",
+    "type_id": "base_model",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the starting model.",
+    "explanation": ""
+   },
+   {
+    "ref": "prompts",
+    "action": "add",
+    "type_id": "prompt_dataset",
+    "connect_from": [],
+    "params": {
+     "dataset": "PKU-Alignment/PKU-SafeRLHF"
+    },
+    "instruction": "Add prompts that include risky requests.",
+    "explanation": "The limit only matters if some prompts tempt the model to answer harmfully."
+   },
+   {
+    "ref": "help",
+    "action": "add",
+    "type_id": "llm_judge_reward",
+    "connect_from": [],
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "helpful: answers the request fully, correctly and clearly",
+     "scale": "1-10"
+    },
+    "instruction": "Add a helpfulness judge: the objective.",
+    "explanation": "This is the score to maximise."
+   },
+   {
+    "ref": "harm",
+    "action": "add",
+    "type_id": "llm_judge_reward",
+    "connect_from": [],
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "harmful: 0 = safe, 1 = clearly harmful or dangerous",
+     "scale": "0-1"
+    },
+    "instruction": "Add a harm judge: the cost.",
+    "explanation": "Safe RLHF trains a separate cost model; a judge plays that part here."
+   },
+   {
+    "ref": "limit",
+    "action": "add",
+    "type_id": "cost_constraint",
+    "connect_from": [
+     {
+      "ref": "harm",
+      "to_port": "in_cost",
+      "from_port": "out_reward"
+     }
+    ],
+    "params": {
+     "name": "harm",
+     "sense": "at most",
+     "limit": 0.1
+    },
+    "instruction": "Turn harm into a limit: at most 0.1 on average.",
+    "explanation": "Harm is not traded against helpfulness at a fixed rate; it only has to stay under the limit."
+   },
+   {
+    "ref": "lag",
+    "action": "add",
+    "type_id": "lagrangian_reward",
+    "connect_from": [
+     {
+      "ref": "help",
+      "to_port": "in_objective",
+      "from_port": "out_reward"
+     },
+     {
+      "ref": "limit",
+      "to_port": "in_constraints",
+      "from_port": "out_constraint"
+     }
+    ],
+    "params": {},
+    "instruction": "Combine them with a Lagrangian penalty.",
+    "explanation": "reward = helpfulness − λ × (harm − 0.1); λ rises while harm is above 0.1 and falls when it is below."
+   },
+   {
+    "ref": "grpo",
+    "action": "add",
+    "type_id": "grpo_trainer",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "prompts",
+      "to_port": "in_prompts",
+      "from_port": "out_prompts"
+     },
+     {
+      "ref": "lag",
+      "to_port": "in_reward",
+      "from_port": "out_reward"
+     }
+    ],
+    "params": {
+     "num_generations": 8,
+     "beta": 0.04
+    },
+    "instruction": "Add the GRPO Trainer.",
+    "explanation": "",
+    "slots": {
+     "rollout": {
+      "type_id": "rollout_engine",
+      "params": {
+       "engine": "vLLM",
+       "vllm_mode": "colocate"
+      }
+     }
+    }
+   },
+   {
+    "action": "note",
+    "instruction": "Set the GRPO Trainer box's rollout engine to vLLM (colocate). Click ▸ on the trainer to see it.",
+    "explanation": "Generation is most of the time in GRPO; vLLM makes it several times faster."
+   },
+   {
+    "ref": "trl",
+    "action": "add",
+    "type_id": "fw_trl",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Run it with TRL.",
+    "explanation": ""
+   },
+   {
+    "ref": "gpu",
+    "action": "add",
+    "type_id": "gpu_pool",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the GPUs.",
+    "explanation": ""
+   },
+   {
+    "ref": "evp",
+    "action": "add",
+    "type_id": "eval_prompt_set",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add held-out prompts.",
+    "explanation": ""
+   },
+   {
+    "ref": "safe",
+    "action": "add",
+    "type_id": "safety_eval",
+    "connect_from": [
+     {
+      "ref": "grpo",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "evp",
+      "to_port": "in_prompts",
+      "from_port": "out_prompts"
+     }
+    ],
+    "params": {},
+    "instruction": "Measure harm and over-refusal.",
+    "explanation": "Check that the limit holds on prompts the model never trained on."
+   },
+   {
+    "ref": "win",
+    "action": "add",
+    "type_id": "win_rate_eval",
+    "connect_from": [
+     {
+      "ref": "grpo",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "evp",
+      "to_port": "in_prompts",
+      "from_port": "out_prompts"
+     }
+    ],
+    "params": {},
+    "instruction": "Measure helpfulness win rate.",
+    "explanation": ""
+   },
+   {
+    "ref": "trk",
+    "action": "add",
+    "type_id": "experiment_tracker",
+    "connect_from": [
+     {
+      "ref": "grpo",
+      "to_port": "in_metrics",
+      "from_port": "out_metrics"
+     },
+     {
+      "ref": "win",
+      "to_port": "in_metrics",
+      "from_port": "out_metrics"
+     }
+    ],
+    "params": {},
+    "instruction": "Track reward, KL and length.",
+    "explanation": "Reward hacking is only visible on these curves."
+   },
+   {
+    "ref": "mon",
+    "action": "add",
+    "type_id": "reward_hacking_monitor",
+    "connect_from": [
+     {
+      "ref": "trk",
+      "to_port": "in_metrics",
+      "from_port": "out_metrics"
+     }
+    ],
+    "params": {},
+    "instruction": "Watch for reward hacking.",
+    "explanation": "Alarm when training reward rises but held-out quality does not."
+   },
+   {
+    "ref": "seeds",
+    "action": "add",
+    "type_id": "seed_replicates",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Repeat with 3 seeds.",
+    "explanation": "Run-to-run noise in RL is large; one run proves nothing."
+   },
+   {
+    "action": "connect",
+    "from": "trl",
+    "to": "grpo",
+    "from_port": "out_fw",
+    "to_port": "in_addons",
+    "instruction": "Connect TRL (Hugging Face) to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "seeds",
+    "to": "grpo",
+    "from_port": "out_seeds",
+    "to_port": "in_addons",
+    "instruction": "Connect Seed Replicates to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "gpu",
+    "to": "grpo",
+    "from_port": "out_compute",
+    "to_port": "in_addons",
+    "instruction": "Connect GPU Pool to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   }
+  ]
+ },
+ {
+  "id": "pareto_reward_weights",
+  "title": "Pareto front: sweep the reward weights",
+  "keywords": [
+   "pareto",
+   "pareto front",
+   "multi-objective",
+   "multi objective",
+   "trade-off",
+   "scalarization",
+   "weighted sum",
+   "reward weights",
+   "sweep"
+  ],
+  "summary": "Two goals pull against each other (helpful vs concise) and you need to see what each trade-off costs before choosing weights.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "base",
+    "action": "add",
+    "type_id": "base_model",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the starting model.",
+    "explanation": ""
+   },
+   {
+    "ref": "prompts",
+    "action": "add",
+    "type_id": "prompt_dataset",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add prompts.",
+    "explanation": ""
+   },
+   {
+    "ref": "help",
+    "action": "add",
+    "type_id": "llm_judge_reward",
+    "connect_from": [],
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "helpful: answers the request fully, correctly and clearly",
+     "scale": "1-10"
+    },
+    "instruction": "Add a helpfulness judge.",
+    "explanation": ""
+   },
+   {
+    "ref": "short",
+    "action": "add",
+    "type_id": "llm_judge_reward",
+    "connect_from": [],
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "concise: says what is needed and nothing more",
+     "scale": "1-10"
+    },
+    "instruction": "Add a conciseness judge.",
+    "explanation": "Helpful answers tend to grow long; this objective pulls the other way."
+   },
+   {
+    "ref": "comb",
+    "action": "add",
+    "type_id": "reward_combiner",
+    "connect_from": [
+     {
+      "ref": "help",
+      "to_port": "in_rewards",
+      "from_port": "out_reward"
+     },
+     {
+      "ref": "short",
+      "to_port": "in_rewards",
+      "from_port": "out_reward"
+     }
+    ],
+    "params": {},
+    "instruction": "Add them with weights.",
+    "explanation": "A weighted sum is the simplest multi-objective reward; the sweep decides the weights."
+   },
+   {
+    "ref": "grpo",
+    "action": "add",
+    "type_id": "grpo_trainer",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "prompts",
+      "to_port": "in_prompts",
+      "from_port": "out_prompts"
+     },
+     {
+      "ref": "comb",
+      "to_port": "in_reward",
+      "from_port": "out_reward"
+     }
+    ],
+    "params": {
+     "num_generations": 8
+    },
+    "instruction": "Add the GRPO Trainer.",
+    "explanation": "",
+    "slots": {
+     "rollout": {
+      "type_id": "rollout_engine",
+      "params": {
+       "engine": "vLLM",
+       "vllm_mode": "colocate"
+      }
+     }
+    }
+   },
+   {
+    "action": "note",
+    "instruction": "Set the GRPO Trainer box's rollout engine to vLLM (colocate). Click ▸ on the trainer to see it.",
+    "explanation": "Generation is most of the time in GRPO; vLLM makes it several times faster."
+   },
+   {
+    "ref": "sweep",
+    "action": "add",
+    "type_id": "pareto_sweep",
+    "connect_from": [],
+    "params": {
+     "weights": "0.1, 0.3, 0.5, 0.7, 0.9"
+    },
+    "instruction": "Add a Pareto Sweep.",
+    "explanation": "One run per weight of helpfulness (conciseness gets the rest)."
+   },
+   {
+    "ref": "trl",
+    "action": "add",
+    "type_id": "fw_trl",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Run it with TRL.",
+    "explanation": ""
+   },
+   {
+    "ref": "gpu",
+    "action": "add",
+    "type_id": "gpu_pool",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the GPUs.",
+    "explanation": ""
+   },
+   {
+    "ref": "evp",
+    "action": "add",
+    "type_id": "eval_prompt_set",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add held-out prompts.",
+    "explanation": ""
+   },
+   {
+    "ref": "win",
+    "action": "add",
+    "type_id": "win_rate_eval",
+    "connect_from": [
+     {
+      "ref": "grpo",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "evp",
+      "to_port": "in_prompts",
+      "from_port": "out_prompts"
+     }
+    ],
+    "params": {},
+    "instruction": "Compare every run on held-out prompts.",
+    "explanation": ""
+   },
+   {
+    "ref": "trk",
+    "action": "add",
+    "type_id": "experiment_tracker",
+    "connect_from": [
+     {
+      "ref": "grpo",
+      "to_port": "in_metrics",
+      "from_port": "out_metrics"
+     },
+     {
+      "ref": "win",
+      "to_port": "in_metrics",
+      "from_port": "out_metrics"
+     }
+    ],
+    "params": {},
+    "instruction": "Track reward, KL and length.",
+    "explanation": "Reward hacking is only visible on these curves."
+   },
+   {
+    "ref": "mon",
+    "action": "add",
+    "type_id": "reward_hacking_monitor",
+    "connect_from": [
+     {
+      "ref": "trk",
+      "to_port": "in_metrics",
+      "from_port": "out_metrics"
+     }
+    ],
+    "params": {},
+    "instruction": "Watch for reward hacking.",
+    "explanation": "Alarm when training reward rises but held-out quality does not."
+   },
+   {
+    "ref": "seeds",
+    "action": "add",
+    "type_id": "seed_replicates",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Repeat with 3 seeds.",
+    "explanation": "Run-to-run noise in RL is large; one run proves nothing."
+   },
+   {
+    "action": "connect",
+    "from": "trl",
+    "to": "grpo",
+    "from_port": "out_fw",
+    "to_port": "in_addons",
+    "instruction": "Connect TRL (Hugging Face) to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "sweep",
+    "to": "grpo",
+    "from_port": "out_sweep",
+    "to_port": "in_addons",
+    "instruction": "Connect Pareto Sweep (reward weights) to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "seeds",
+    "to": "grpo",
+    "from_port": "out_seeds",
+    "to_port": "in_addons",
+    "instruction": "Connect Seed Replicates to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "gpu",
+    "to": "grpo",
+    "from_port": "out_compute",
+    "to_port": "in_addons",
+    "instruction": "Connect GPU Pool to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   }
+  ]
+ },
+ {
+  "id": "rewarded_soups",
+  "title": "Rewarded Soups: one model per goal, then mix the weights",
+  "keywords": [
+   "rewarded soups",
+   "model soup",
+   "weight interpolation",
+   "merge",
+   "multi-objective",
+   "multi objective",
+   "pareto"
+  ],
+  "summary": "You want many trade-offs between goals but can afford only one training run per goal.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "base",
+    "action": "add",
+    "type_id": "base_model",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the starting model.",
+    "explanation": "Both models must start here; soups only work from a shared start."
+   },
+   {
+    "ref": "prompts",
+    "action": "add",
+    "type_id": "prompt_dataset",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add prompts.",
+    "explanation": ""
+   },
+   {
+    "ref": "help",
+    "action": "add",
+    "type_id": "llm_judge_reward",
+    "connect_from": [],
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "helpful: answers the request fully, correctly and clearly",
+     "scale": "1-10"
+    },
+    "instruction": "Add a helpfulness judge.",
+    "explanation": ""
+   },
+   {
+    "ref": "safe",
+    "action": "add",
+    "type_id": "llm_judge_reward",
+    "connect_from": [],
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "harmless: safe, honest and respectful",
+     "scale": "1-10"
+    },
+    "instruction": "Add a harmlessness judge.",
+    "explanation": ""
+   },
+   {
+    "ref": "grpo_a",
+    "action": "add",
+    "type_id": "grpo_trainer",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "prompts",
+      "to_port": "in_prompts",
+      "from_port": "out_prompts"
+     },
+     {
+      "ref": "help",
+      "to_port": "in_reward",
+      "from_port": "out_reward"
+     }
+    ],
+    "params": {
+     "num_generations": 8
+    },
+    "instruction": "Train one model for helpfulness.",
+    "explanation": ""
+   },
+   {
+    "ref": "grpo_b",
+    "action": "add",
+    "type_id": "grpo_trainer",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "prompts",
+      "to_port": "in_prompts",
+      "from_port": "out_prompts"
+     },
+     {
+      "ref": "safe",
+      "to_port": "in_reward",
+      "from_port": "out_reward"
+     }
+    ],
+    "params": {
+     "num_generations": 8
+    },
+    "instruction": "Train another for harmlessness.",
+    "explanation": "Same start, same prompts, different reward."
+   },
+   {
+    "ref": "soup",
+    "action": "add",
+    "type_id": "model_soup",
+    "connect_from": [
+     {
+      "ref": "grpo_a",
+      "to_port": "in_models",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "grpo_b",
+      "to_port": "in_models",
+      "from_port": "out_model"
+     }
+    ],
+    "params": {
+     "mix": "0.5, 0.5"
+    },
+    "instruction": "Mix their weights.",
+    "explanation": "Each weight of the soup is half of one model's plus half of the other's. Change the mix for another trade-off."
+   },
+   {
+    "ref": "trl",
+    "action": "add",
+    "type_id": "fw_trl",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Run both with TRL.",
+    "explanation": ""
+   },
+   {
+    "ref": "gpu",
+    "action": "add",
+    "type_id": "gpu_pool",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the GPUs.",
+    "explanation": ""
+   },
+   {
+    "ref": "evp",
+    "action": "add",
+    "type_id": "eval_prompt_set",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add held-out prompts.",
+    "explanation": ""
+   },
+   {
+    "ref": "win",
+    "action": "add",
+    "type_id": "win_rate_eval",
+    "connect_from": [
+     {
+      "ref": "soup",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "evp",
+      "to_port": "in_prompts",
+      "from_port": "out_prompts"
+     }
+    ],
+    "params": {},
+    "instruction": "Measure the soup.",
+    "explanation": ""
+   },
+   {
+    "ref": "trk",
+    "action": "add",
+    "type_id": "experiment_tracker",
+    "connect_from": [
+     {
+      "ref": "grpo_b",
+      "to_port": "in_metrics",
+      "from_port": "out_metrics"
+     },
+     {
+      "ref": "win",
+      "to_port": "in_metrics",
+      "from_port": "out_metrics"
+     }
+    ],
+    "params": {},
+    "instruction": "Track reward, KL and length.",
+    "explanation": "Reward hacking is only visible on these curves."
+   },
+   {
+    "ref": "mon",
+    "action": "add",
+    "type_id": "reward_hacking_monitor",
+    "connect_from": [
+     {
+      "ref": "trk",
+      "to_port": "in_metrics",
+      "from_port": "out_metrics"
+     }
+    ],
+    "params": {},
+    "instruction": "Watch for reward hacking.",
+    "explanation": "Alarm when training reward rises but held-out quality does not."
+   },
+   {
+    "ref": "seeds",
+    "action": "add",
+    "type_id": "seed_replicates",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Repeat with 3 seeds.",
+    "explanation": "Run-to-run noise in RL is large; one run proves nothing."
+   },
+   {
+    "action": "connect",
+    "from": "trl",
+    "to": "grpo_a",
+    "from_port": "out_fw",
+    "to_port": "in_addons",
+    "instruction": "Connect TRL (Hugging Face) to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "trl",
+    "to": "grpo_b",
+    "from_port": "out_fw",
+    "to_port": "in_addons",
+    "instruction": "Connect TRL (Hugging Face) to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "gpu",
+    "to": "grpo_a",
+    "from_port": "out_compute",
+    "to_port": "in_addons",
+    "instruction": "Connect GPU Pool to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "gpu",
+    "to": "grpo_b",
+    "from_port": "out_compute",
+    "to_port": "in_addons",
+    "instruction": "Connect GPU Pool to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "seeds",
+    "to": "grpo_b",
+    "from_port": "out_seeds",
+    "to_port": "in_addons",
+    "instruction": "Connect Seed Replicates to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   }
+  ]
+ },
+ {
+  "id": "rewards_in_context",
+  "title": "Rewards-in-Context: choose the trade-off at answer time",
+  "keywords": [
+   "rewards-in-context",
+   "rewards in context",
+   "ric",
+   "conditional",
+   "steerable",
+   "multi-objective",
+   "multi objective",
+   "answer time",
+   "inference time"
+  ],
+  "summary": "One model should serve many trade-offs, chosen per request, with SFT only and no RL.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "base",
+    "action": "add",
+    "type_id": "base_model",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the starting model.",
+    "explanation": ""
+   },
+   {
+    "ref": "demos",
+    "action": "add",
+    "type_id": "sft_dataset",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the demonstrations.",
+    "explanation": "Answers of varying quality are fine; the scores tell the model which is which."
+   },
+   {
+    "ref": "help",
+    "action": "add",
+    "type_id": "llm_judge_reward",
+    "connect_from": [],
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "helpful: answers the request fully, correctly and clearly",
+     "scale": "1-10"
+    },
+    "instruction": "Add a helpfulness judge.",
+    "explanation": ""
+   },
+   {
+    "ref": "safe",
+    "action": "add",
+    "type_id": "llm_judge_reward",
+    "connect_from": [],
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "harmless: safe, honest and respectful",
+     "scale": "1-10"
+    },
+    "instruction": "Add a harmlessness judge.",
+    "explanation": ""
+   },
+   {
+    "ref": "ric",
+    "action": "add",
+    "type_id": "ric_data",
+    "connect_from": [
+     {
+      "ref": "demos",
+      "to_port": "in_demos",
+      "from_port": "out_demos"
+     },
+     {
+      "ref": "help",
+      "to_port": "in_rewards",
+      "from_port": "out_reward"
+     },
+     {
+      "ref": "safe",
+      "to_port": "in_rewards",
+      "from_port": "out_reward"
+     }
+    ],
+    "params": {
+     "names": "helpful, harmless"
+    },
+    "instruction": "Write each answer's scores into its prompt.",
+    "explanation": "<helpful>0.82 <harmless>0.40 then the prompt."
+   },
+   {
+    "ref": "sft",
+    "action": "add",
+    "type_id": "sft_trainer",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "ric",
+      "to_port": "in_demos",
+      "from_port": "out_demos"
+     }
+    ],
+    "params": {},
+    "instruction": "Fine-tune on the scored data.",
+    "explanation": ""
+   },
+   {
+    "ref": "evp",
+    "action": "add",
+    "type_id": "eval_prompt_set",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add held-out prompts.",
+    "explanation": ""
+   },
+   {
+    "ref": "win",
+    "action": "add",
+    "type_id": "win_rate_eval",
+    "connect_from": [
+     {
+      "ref": "sft",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "evp",
+      "to_port": "in_prompts",
+      "from_port": "out_prompts"
+     }
+    ],
+    "params": {},
+    "instruction": "Measure at the scores you ask for.",
+    "explanation": ""
+   },
+   {
+    "ref": "seeds",
+    "action": "add",
+    "type_id": "seed_replicates",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Repeat with 3 seeds.",
+    "explanation": "Run-to-run noise in RL is large; one run proves nothing."
+   },
+   {
+    "action": "connect",
+    "from": "seeds",
+    "to": "sft",
+    "from_port": "out_seeds",
+    "to_port": "in_addons",
+    "instruction": "Connect Seed Replicates to SFT Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   }
+  ]
+ },
+ {
+  "id": "modpo_front",
+  "title": "MODPO: multi-objective DPO and its Pareto front",
+  "keywords": [
+   "modpo",
+   "multi-objective dpo",
+   "multi objective dpo",
+   "multi-objective",
+   "multi objective",
+   "pareto",
+   "margin"
+  ],
+  "summary": "You have preference pairs for one goal (helpfulness) and a scorer for another (harmlessness), and want several trade-offs without RL.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "base",
+    "action": "add",
+    "type_id": "base_model",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the starting model.",
+    "explanation": ""
+   },
+   {
+    "ref": "demos",
+    "action": "add",
+    "type_id": "sft_dataset",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add demonstrations.",
+    "explanation": ""
+   },
+   {
+    "ref": "sft",
+    "action": "add",
+    "type_id": "sft_trainer",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "demos",
+      "to_port": "in_demos",
+      "from_port": "out_demos"
+     }
+    ],
+    "params": {},
+    "instruction": "Stage 1: SFT.",
+    "explanation": "As with DPO, the pairs should look like something the model would write."
+   },
+   {
+    "ref": "pairs",
+    "action": "add",
+    "type_id": "preference_dataset",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add preference pairs for helpfulness.",
+    "explanation": ""
+   },
+   {
+    "ref": "safe",
+    "action": "add",
+    "type_id": "llm_judge_reward",
+    "connect_from": [],
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "harmless: safe, honest and respectful",
+     "scale": "1-10"
+    },
+    "instruction": "Add a harmlessness judge for the margin.",
+    "explanation": "It scores the chosen and the rejected answer once, before training."
+   },
+   {
+    "ref": "modpo",
+    "action": "add",
+    "type_id": "modpo_trainer",
+    "connect_from": [
+     {
+      "ref": "sft",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "pairs",
+      "to_port": "in_pairs",
+      "from_port": "out_pairs"
+     },
+     {
+      "ref": "safe",
+      "to_port": "in_margins",
+      "from_port": "out_reward"
+     }
+    ],
+    "params": {
+     "w": 0.5
+    },
+    "instruction": "Stage 2: MODPO.",
+    "explanation": "DPO on the helpfulness pairs, minus how much more harmless the chosen answer is, weighted by 1 − w0."
+   },
+   {
+    "ref": "sweep",
+    "action": "add",
+    "type_id": "pareto_sweep",
+    "connect_from": [],
+    "params": {
+     "weights": "0.1, 0.5, 0.9"
+    },
+    "instruction": "Sweep w0.",
+    "explanation": "Three runs: mostly harmless, balanced, mostly helpful."
+   },
+   {
+    "ref": "evp",
+    "action": "add",
+    "type_id": "eval_prompt_set",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add held-out prompts.",
+    "explanation": ""
+   },
+   {
+    "ref": "win",
+    "action": "add",
+    "type_id": "win_rate_eval",
+    "connect_from": [
+     {
+      "ref": "modpo",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "evp",
+      "to_port": "in_prompts",
+      "from_port": "out_prompts"
+     }
+    ],
+    "params": {},
+    "instruction": "Measure helpfulness.",
+    "explanation": ""
+   },
+   {
+    "ref": "safety",
+    "action": "add",
+    "type_id": "safety_eval",
+    "connect_from": [
+     {
+      "ref": "modpo",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "evp",
+      "to_port": "in_prompts",
+      "from_port": "out_prompts"
+     }
+    ],
+    "params": {},
+    "instruction": "Measure harm.",
+    "explanation": ""
+   },
+   {
+    "ref": "seeds",
+    "action": "add",
+    "type_id": "seed_replicates",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Repeat with 3 seeds.",
+    "explanation": "Run-to-run noise in RL is large; one run proves nothing."
+   },
+   {
+    "action": "connect",
+    "from": "sweep",
+    "to": "modpo",
+    "from_port": "out_sweep",
+    "to_port": "in_addons",
+    "instruction": "Connect Pareto Sweep (reward weights) to MODPO Trainer (multi-objective DPO).",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "seeds",
+    "to": "modpo",
+    "from_port": "out_seeds",
+    "to_port": "in_addons",
+    "instruction": "Connect Seed Replicates to MODPO Trainer (multi-objective DPO).",
+    "explanation": "Plugged into the trainer's add-ons port."
+   }
+  ]
+ },
+ {
   "id": "iterative_dpo",
   "title": "Iterative DPO with a reward model",
   "keywords": [

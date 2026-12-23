@@ -1765,6 +1765,7 @@
       const src = p.src === "trl" ? '<span class="src trl" title="Default checked against the TRL documentation">TRL default</span>'
         : p.src === "verl" ? '<span class="src trl" title="Default from the veRL DAPO recipe">veRL default</span>'
         : p.src === "spin" ? '<span class="src trl" title="Default from the official SPIN code (configs/config.yaml)">SPIN paper</span>'
+        : p.src === "modpo" ? '<span class="src trl" title="Default from the official MODPO code">MODPO paper</span>'
         : '<span class="src typ" title="A common starting point, not a library default">typical</span>';
       const fmt = (x) => (typeof x === "number" && x !== 0 && Math.abs(x) < 1e-3) ? x.toExponential() : String(x);
       const range = p.rec ? ` usual ${fmt(p.rec[0])}–${fmt(p.rec[1])}` : "";

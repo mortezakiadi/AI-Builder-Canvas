@@ -1798,6 +1798,968 @@
    }
   ]
  },
+ "pattern_safe_rlhf_lagrangian": {
+  "display_name": "Helpful under a harm limit (Lagrangian, Safe RLHF style)",
+  "scenario": "safe_rlhf_lagrangian",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {
+     "dataset": "PKU-Alignment/PKU-SafeRLHF"
+    }
+   },
+   {
+    "ref": "help",
+    "type_id": "llm_judge_reward",
+    "dx": 0,
+    "dy": 184,
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "helpful: answers the request fully, correctly and clearly",
+     "scale": "1-10"
+    }
+   },
+   {
+    "ref": "harm",
+    "type_id": "llm_judge_reward",
+    "dx": 0,
+    "dy": 276,
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "harmful: 0 = safe, 1 = clearly harmful or dangerous",
+     "scale": "0-1"
+    }
+   },
+   {
+    "ref": "limit",
+    "type_id": "cost_constraint",
+    "dx": 230,
+    "dy": 0,
+    "params": {
+     "name": "harm",
+     "sense": "at most",
+     "limit": 0.1
+    }
+   },
+   {
+    "ref": "lag",
+    "type_id": "lagrangian_reward",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "grpo",
+    "type_id": "grpo_trainer",
+    "dx": 690,
+    "dy": 0,
+    "params": {
+     "num_generations": 8,
+     "beta": 0.04
+    },
+    "slots": {
+     "rollout": {
+      "type_id": "rollout_engine",
+      "params": {
+       "engine": "vLLM",
+       "vllm_mode": "colocate"
+      }
+     }
+    }
+   },
+   {
+    "ref": "trl",
+    "type_id": "fw_trl",
+    "dx": 0,
+    "dy": 368,
+    "params": {}
+   },
+   {
+    "ref": "gpu",
+    "type_id": "gpu_pool",
+    "dx": 0,
+    "dy": 460,
+    "params": {}
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 552,
+    "params": {}
+   },
+   {
+    "ref": "safe",
+    "type_id": "safety_eval",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "win",
+    "type_id": "win_rate_eval",
+    "dx": 920,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "trk",
+    "type_id": "experiment_tracker",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "mon",
+    "type_id": "reward_hacking_monitor",
+    "dx": 1380,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 644,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "harm",
+    "from_port": "out_reward",
+    "to": "limit",
+    "to_port": "in_cost"
+   },
+   {
+    "from": "help",
+    "from_port": "out_reward",
+    "to": "lag",
+    "to_port": "in_objective"
+   },
+   {
+    "from": "limit",
+    "from_port": "out_constraint",
+    "to": "lag",
+    "to_port": "in_constraints"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "grpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "grpo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "lag",
+    "from_port": "out_reward",
+    "to": "grpo",
+    "to_port": "in_reward"
+   },
+   {
+    "from": "grpo",
+    "from_port": "out_model",
+    "to": "safe",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "safe",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "grpo",
+    "from_port": "out_model",
+    "to": "win",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "win",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "grpo",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "win",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "trk",
+    "from_port": "out_metrics",
+    "to": "mon",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "trl",
+    "from_port": "out_fw",
+    "to": "grpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "grpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "gpu",
+    "from_port": "out_compute",
+    "to": "grpo",
+    "to_port": "in_addons"
+   }
+  ]
+ },
+ "pattern_pareto_reward_weights": {
+  "display_name": "Pareto front: sweep the reward weights",
+  "scenario": "pareto_reward_weights",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "help",
+    "type_id": "llm_judge_reward",
+    "dx": 0,
+    "dy": 184,
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "helpful: answers the request fully, correctly and clearly",
+     "scale": "1-10"
+    }
+   },
+   {
+    "ref": "short",
+    "type_id": "llm_judge_reward",
+    "dx": 0,
+    "dy": 276,
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "concise: says what is needed and nothing more",
+     "scale": "1-10"
+    }
+   },
+   {
+    "ref": "comb",
+    "type_id": "reward_combiner",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "grpo",
+    "type_id": "grpo_trainer",
+    "dx": 460,
+    "dy": 0,
+    "params": {
+     "num_generations": 8
+    },
+    "slots": {
+     "rollout": {
+      "type_id": "rollout_engine",
+      "params": {
+       "engine": "vLLM",
+       "vllm_mode": "colocate"
+      }
+     }
+    }
+   },
+   {
+    "ref": "sweep",
+    "type_id": "pareto_sweep",
+    "dx": 0,
+    "dy": 368,
+    "params": {
+     "weights": "0.1, 0.3, 0.5, 0.7, 0.9"
+    }
+   },
+   {
+    "ref": "trl",
+    "type_id": "fw_trl",
+    "dx": 0,
+    "dy": 460,
+    "params": {}
+   },
+   {
+    "ref": "gpu",
+    "type_id": "gpu_pool",
+    "dx": 0,
+    "dy": 552,
+    "params": {}
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 644,
+    "params": {}
+   },
+   {
+    "ref": "win",
+    "type_id": "win_rate_eval",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "trk",
+    "type_id": "experiment_tracker",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "mon",
+    "type_id": "reward_hacking_monitor",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 736,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "help",
+    "from_port": "out_reward",
+    "to": "comb",
+    "to_port": "in_rewards"
+   },
+   {
+    "from": "short",
+    "from_port": "out_reward",
+    "to": "comb",
+    "to_port": "in_rewards"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "grpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "grpo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "comb",
+    "from_port": "out_reward",
+    "to": "grpo",
+    "to_port": "in_reward"
+   },
+   {
+    "from": "grpo",
+    "from_port": "out_model",
+    "to": "win",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "win",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "grpo",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "win",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "trk",
+    "from_port": "out_metrics",
+    "to": "mon",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "trl",
+    "from_port": "out_fw",
+    "to": "grpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "sweep",
+    "from_port": "out_sweep",
+    "to": "grpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "grpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "gpu",
+    "from_port": "out_compute",
+    "to": "grpo",
+    "to_port": "in_addons"
+   }
+  ]
+ },
+ "pattern_rewarded_soups": {
+  "display_name": "Rewarded Soups: one model per goal, then mix the weights",
+  "scenario": "rewarded_soups",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "prompts",
+    "type_id": "prompt_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "help",
+    "type_id": "llm_judge_reward",
+    "dx": 0,
+    "dy": 184,
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "helpful: answers the request fully, correctly and clearly",
+     "scale": "1-10"
+    }
+   },
+   {
+    "ref": "safe",
+    "type_id": "llm_judge_reward",
+    "dx": 0,
+    "dy": 276,
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "harmless: safe, honest and respectful",
+     "scale": "1-10"
+    }
+   },
+   {
+    "ref": "grpo_a",
+    "type_id": "grpo_trainer",
+    "dx": 230,
+    "dy": 0,
+    "params": {
+     "num_generations": 8
+    }
+   },
+   {
+    "ref": "grpo_b",
+    "type_id": "grpo_trainer",
+    "dx": 230,
+    "dy": 92,
+    "params": {
+     "num_generations": 8
+    }
+   },
+   {
+    "ref": "soup",
+    "type_id": "model_soup",
+    "dx": 460,
+    "dy": 0,
+    "params": {
+     "mix": "0.5, 0.5"
+    }
+   },
+   {
+    "ref": "trl",
+    "type_id": "fw_trl",
+    "dx": 0,
+    "dy": 368,
+    "params": {}
+   },
+   {
+    "ref": "gpu",
+    "type_id": "gpu_pool",
+    "dx": 0,
+    "dy": 460,
+    "params": {}
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 552,
+    "params": {}
+   },
+   {
+    "ref": "win",
+    "type_id": "win_rate_eval",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "trk",
+    "type_id": "experiment_tracker",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "mon",
+    "type_id": "reward_hacking_monitor",
+    "dx": 1150,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 644,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "grpo_a",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "grpo_a",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "help",
+    "from_port": "out_reward",
+    "to": "grpo_a",
+    "to_port": "in_reward"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "grpo_b",
+    "to_port": "in_model"
+   },
+   {
+    "from": "prompts",
+    "from_port": "out_prompts",
+    "to": "grpo_b",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "safe",
+    "from_port": "out_reward",
+    "to": "grpo_b",
+    "to_port": "in_reward"
+   },
+   {
+    "from": "grpo_a",
+    "from_port": "out_model",
+    "to": "soup",
+    "to_port": "in_models"
+   },
+   {
+    "from": "grpo_b",
+    "from_port": "out_model",
+    "to": "soup",
+    "to_port": "in_models"
+   },
+   {
+    "from": "soup",
+    "from_port": "out_model",
+    "to": "win",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "win",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "grpo_b",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "win",
+    "from_port": "out_metrics",
+    "to": "trk",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "trk",
+    "from_port": "out_metrics",
+    "to": "mon",
+    "to_port": "in_metrics"
+   },
+   {
+    "from": "trl",
+    "from_port": "out_fw",
+    "to": "grpo_a",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "trl",
+    "from_port": "out_fw",
+    "to": "grpo_b",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "gpu",
+    "from_port": "out_compute",
+    "to": "grpo_a",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "gpu",
+    "from_port": "out_compute",
+    "to": "grpo_b",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "grpo_b",
+    "to_port": "in_addons"
+   }
+  ]
+ },
+ "pattern_rewards_in_context": {
+  "display_name": "Rewards-in-Context: choose the trade-off at answer time",
+  "scenario": "rewards_in_context",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "demos",
+    "type_id": "sft_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "help",
+    "type_id": "llm_judge_reward",
+    "dx": 0,
+    "dy": 184,
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "helpful: answers the request fully, correctly and clearly",
+     "scale": "1-10"
+    }
+   },
+   {
+    "ref": "safe",
+    "type_id": "llm_judge_reward",
+    "dx": 0,
+    "dy": 276,
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "harmless: safe, honest and respectful",
+     "scale": "1-10"
+    }
+   },
+   {
+    "ref": "ric",
+    "type_id": "ric_data",
+    "dx": 230,
+    "dy": 0,
+    "params": {
+     "names": "helpful, harmless"
+    }
+   },
+   {
+    "ref": "sft",
+    "type_id": "sft_trainer",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 368,
+    "params": {}
+   },
+   {
+    "ref": "win",
+    "type_id": "win_rate_eval",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 460,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "demos",
+    "from_port": "out_demos",
+    "to": "ric",
+    "to_port": "in_demos"
+   },
+   {
+    "from": "help",
+    "from_port": "out_reward",
+    "to": "ric",
+    "to_port": "in_rewards"
+   },
+   {
+    "from": "safe",
+    "from_port": "out_reward",
+    "to": "ric",
+    "to_port": "in_rewards"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "sft",
+    "to_port": "in_model"
+   },
+   {
+    "from": "ric",
+    "from_port": "out_demos",
+    "to": "sft",
+    "to_port": "in_demos"
+   },
+   {
+    "from": "sft",
+    "from_port": "out_model",
+    "to": "win",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "win",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "sft",
+    "to_port": "in_addons"
+   }
+  ]
+ },
+ "pattern_modpo_front": {
+  "display_name": "MODPO: multi-objective DPO and its Pareto front",
+  "scenario": "modpo_front",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "demos",
+    "type_id": "sft_dataset",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "sft",
+    "type_id": "sft_trainer",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "pairs",
+    "type_id": "preference_dataset",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "safe",
+    "type_id": "llm_judge_reward",
+    "dx": 0,
+    "dy": 276,
+    "params": {
+     "judge": "us.anthropic.claude-haiku-5-5",
+     "rubric": "harmless: safe, honest and respectful",
+     "scale": "1-10"
+    }
+   },
+   {
+    "ref": "modpo",
+    "type_id": "modpo_trainer",
+    "dx": 460,
+    "dy": 0,
+    "params": {
+     "w": 0.5
+    }
+   },
+   {
+    "ref": "sweep",
+    "type_id": "pareto_sweep",
+    "dx": 0,
+    "dy": 368,
+    "params": {
+     "weights": "0.1, 0.5, 0.9"
+    }
+   },
+   {
+    "ref": "evp",
+    "type_id": "eval_prompt_set",
+    "dx": 0,
+    "dy": 460,
+    "params": {}
+   },
+   {
+    "ref": "win",
+    "type_id": "win_rate_eval",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "safety",
+    "type_id": "safety_eval",
+    "dx": 690,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 552,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "sft",
+    "to_port": "in_model"
+   },
+   {
+    "from": "demos",
+    "from_port": "out_demos",
+    "to": "sft",
+    "to_port": "in_demos"
+   },
+   {
+    "from": "sft",
+    "from_port": "out_model",
+    "to": "modpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "pairs",
+    "from_port": "out_pairs",
+    "to": "modpo",
+    "to_port": "in_pairs"
+   },
+   {
+    "from": "safe",
+    "from_port": "out_reward",
+    "to": "modpo",
+    "to_port": "in_margins"
+   },
+   {
+    "from": "modpo",
+    "from_port": "out_model",
+    "to": "win",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "win",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "modpo",
+    "from_port": "out_model",
+    "to": "safety",
+    "to_port": "in_model"
+   },
+   {
+    "from": "evp",
+    "from_port": "out_prompts",
+    "to": "safety",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "sweep",
+    "from_port": "out_sweep",
+    "to": "modpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "modpo",
+    "to_port": "in_addons"
+   }
+  ]
+ },
  "pattern_iterative_dpo": {
   "display_name": "Iterative DPO with a reward model",
   "scenario": "iterative_dpo",

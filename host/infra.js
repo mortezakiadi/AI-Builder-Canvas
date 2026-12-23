@@ -58,6 +58,17 @@
     recipe.stages.forEach((s, i) => {
       const t = v.byId[s.node_id];
       const stage = i + 1, name = `stage${stage}-${slug(s.method)}`;
+      if (s.method === "soup") {
+        const wid = `w${stage}`;
+        nodes.push({ id: wid, kind: "job", label: `Stage ${stage}: ${s.name}`, heading: "A weight average on CPU:", sub: "Job, 1 pod · CPU only",
+          inside: [{ t: `${s.soup.models.length} models mixed ${s.soup.mix.join(" / ")}` }], group: "cpu", stage, placement: ["general-purpose node pool (no GPU)"],
+          mounts: ["models copied from S3", "result copied to S3"] });
+        s.soup.models.filter(x => x.fromStage).forEach(x => { const k = recipe.stages.findIndex(o => o.output_dir === x.id); if (k >= 0) links.push({ from: `w${k + 1}`, to: wid, label: "model to mix", kind: "data" }); });
+        links.push({ from: wid, to: "s3", label: `model → runs/${s.output_dir}/model`, kind: "data" });
+        lastCkpt = wid;
+        files[`k8s/${10 + stage}-stage${stage}-2-train-soup.yaml`] = soupJobYaml(stage, s, name);
+        return;
+      }
       // GPUs: a GPU Pool on the trainer's add-ons, directly or through DeepSpeed/vLLM add-ons
       const addons = up(t.id, "in_addons");
       let gpuNode = addons.find(n => n.type_id === "gpu_pool");
@@ -88,6 +99,7 @@
       if (rw.includes("reward_model_pretrained") || rw.includes("__stage_rm")) inside.push({ t: "reward model (frozen)", note: "can be served as its own pod" });
       const wid = `w${stage}`;
       advice.push(...adviseStage({ stage, s, t, slots, rollout, vllmServer, gpuCount, gpuType, lora, rw, isRay, v, P, cat }));
+      if (s.sweep) inside.push({ t: `Pareto Sweep: ${s.sweep.length} runs, one per weight (${s.sweep.join(", ")})`, note: "one after another" });
       nodes.push({ id: wid, kind: isRay ? "rayjob" : (nodeCount > 1 ? "indexedjob" : "job"), label: `Stage ${stage}: ${s.name}`,
         heading: isRay ? "Ray places each model on its own GPU group:" : `One training process${perNode > 1 ? ` per GPU (${perNode})` : ""}. In its GPU memory:`,
         sub: `${isRay ? "RayJob (KubeRay)" : nodeCount > 1 ? `Indexed Job, ${nodeCount} pods` : "Job, 1 pod"} · ${gpuCount} × ${gpuType.split(" ")[0]} (${g.family})`,
@@ -122,8 +134,12 @@
         if (!nodes.some(n => n.id === "judge")) nodes.push({ id: "judge", kind: "external", label: "Judge model", sub: "Amazon Bedrock", group: "external" });
         links.push({ from: wid, to: "judge", label: "score answers", kind: "data" });
       }
-      files[`k8s/${10 + stage}-stage${stage}-2-train-${slug(s.method)}.yaml`] = isRay ? rayJobYaml(stage, s, name, perNode, nodeCount, g.family)
-        : jobYaml(stage, s, name, perNode, nodeCount, g.family, vllmServer, recipe);
+      variantsOf(s, warnings).forEach(vr => {
+        files[`k8s/${10 + stage}-stage${stage}-2-train-${slug(s.method)}${vr.tag}.yaml`] = isRay ? rayJobYaml(stage, s, name, perNode, nodeCount, g.family)
+          : jobYaml(stage, s, name, perNode, nodeCount, g.family, vllmServer, recipe, vr);
+      });
+      if (s.sweep && recipe.stages.some(o => o !== s && o.model.fromStage && o.model.id === s.output_dir))
+        warnings.push(`${s.name}: a later stage starts from this stage's model, but a Pareto Sweep makes one model per weight. Put the sweep on the last trainer.`);
       if (isRay && s.framework === "OpenRLHF") warnings.push(`${s.name}: the RayJob runs a placeholder entrypoint. Replace it with your OpenRLHF launch command (see recipe.json).`);
       if (isRay && s.framework === "veRL") warnings.push(`${s.name}: the RayJob runs a placeholder entrypoint. Replace it with your veRL launch command and the settings in recipe.json.`);
     });
@@ -144,7 +160,9 @@
       if (!evals.some(e => e.type_id === "custom_eval")) warnings.push("Evaluation: only Your Evaluation (command) runs for real. The other evaluation parts export a job that prints what to run and stops.");
       links.push({ from: "s3", to: "eval", label: "final checkpoint + held-out prompts", kind: "data" });
       links.push({ from: "eval", to: "s3", label: "scores", kind: "data" });
-      files["k8s/90-evaluation.yaml"] = evalYaml(recipe, Object.values(pools)[0] || { family: "g6e" }, v, P);
+      // one evaluation job per Pareto Sweep run when the evaluated stage was swept
+      const swept = recipe.stages.find(st => st.sweep && recipe.evals.some(e => e.type_id === "custom_eval" && (e.model || recipe.stages[recipe.stages.length - 1].output_dir) === st.output_dir));
+      (swept ? variantsOf(swept, []) : [{ tag: "" }]).forEach(vr => { files[`k8s/90-evaluation${vr.tag}.yaml`] = evalYaml(recipe, Object.values(pools)[0] || { family: "g6e" }, v, P, vr.tag); });
     }
     const serve = v.nodes.find(n => n.type_id === "serve_policy");
     if (serve && lastCkpt) {
@@ -232,7 +250,7 @@
       { id: "quota", icon: "k8s/quota.svg", label: "rl-canvas-quota", sub: "ResourceQuota: GPU ceiling" }];
     const poolList = pools.map(p => ({ id: "pool-" + p.family, family: p.family, label: `NodePool gpu-${p.family}`, gpu: true,
       sub: `${p.type} · up to ${p.gpus} GPU per node${p.nodes > 1 ? ` · ${p.nodes} nodes` : ""}`, taint: "taint nvidia.com/gpu: NoSchedule" }));
-    if (nodes.some(n => n.group === "cpu")) poolList.push({ id: "pool-cpu", family: "cpu", label: "NodePool cpu", sub: "m / c instances", taint: "no taint" });
+    if (nodes.some(n => n.group === "cpu")) poolList.push({ id: "pool-cpu", family: "cpu", label: "NodePool general-purpose", sub: "built into Auto Mode · CPU instances", taint: "no taint" });
     const infraLinks = [
       { from: "sa", to: "iam", label: "Pod Identity: pods act as this role", kind: "security" },
       { from: "iam", to: "s3", label: "allows read/write", kind: "security" },
@@ -442,13 +460,59 @@ ${script}
   function stageNeeds(recipe, s) {
     return s.model.fromStage ? [s.model.id] : [];
   }
-  function trainContainer(stage, s, perNode, extraEnv, cmd, recipe) {
+  // One run per Pareto Sweep weight (or a single run without a sweep). The weights are the
+  // first objective's share w and an equal split of the rest; for MODPO only w0.
+  function variantsOf(s, warnings) {
+    if (!s.sweep) return [{ tag: "", weights: null }];
+    const k = s.method === "modpo" ? 1 : ((s.rewards || [])[0] && s.rewards[0].type_id === "lagrangian_reward" ? (s.rewards[0].objective || []).length : (s.rewards || []).length);
+    if (s.method !== "modpo" && k < 2) { warnings.push(`${s.name}: the Pareto Sweep needs two or more objectives in a Reward Combiner; this trainer has ${k}, so it runs once.`); return [{ tag: "", weights: null }]; }
+    const r4 = (x) => Math.round(x * 10000) / 10000;
+    return s.sweep.map(w => ({ tag: `-w${String(w).replace(".", "-")}`, w, weights: s.method === "modpo" ? [w] : [r4(w), ...Array(k - 1).fill(r4((1 - w) / (k - 1)))] }));
+  }
+  function trainContainer(stage, s, perNode, extraEnv, cmd, recipe, vr) {
+    const tag = (vr && vr.tag) || "";
     const env = `
             - name: RLC_STAGE
-              value: "${stage}"           # train_trl.py runs only this stage${extraEnv}`;
-    return container("trainer", TRAIN_IMAGE, perNode, 6 * perNode, `${48 * perNode}Gi`, wrapRun(`stage${stage}`, cmd, stageNeeds(recipe, s), [s.output_dir]), env);
+              value: "${stage}"           # train_trl.py runs only this stage${extraEnv}${vr && vr.weights ? `
+            - name: RLC_WEIGHTS
+              value: '${JSON.stringify(vr.weights)}'   # this run's objective weights (Pareto Sweep)
+            - name: RLC_TAG
+              value: "${tag}"` : ""}`;
+    return container("trainer", TRAIN_IMAGE, perNode, 6 * perNode, `${48 * perNode}Gi`, wrapRun(`stage${stage}${tag}`, cmd, stageNeeds(recipe, s), [s.output_dir + tag]), env);
   }
-  function jobYaml(stage, s, name, perNode, nodeCount, family, vllmServer, recipe) {
+  function soupJobYaml(stage, s, name) {
+    const needs = s.soup.models.filter(x => x.fromStage).map(x => x.id);
+    return header(`Stage ${stage}: ${s.name}, a weight average on CPU (no GPU needed)`) + `apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ${name}
+  namespace: ${NS}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels: { app: rl-canvas, stage: "${stage}" }
+    spec:
+      restartPolicy: Never
+      serviceAccountName: rl-trainer
+      enableServiceLinks: false
+      volumes:
+        - name: work
+          emptyDir: { sizeLimit: 100Gi }
+        - name: script
+          configMap:
+            name: rl-canvas-script
+        - name: shm
+          emptyDir: { medium: Memory, sizeLimit: 1Gi }
+      containers:
+${container("trainer", TRAIN_IMAGE, 0, 4, "32Gi", wrapRun(`stage${stage}`, "python3 /app/train_trl.py", needs, [s.output_dir]), `
+            - name: RLC_STAGE
+              value: "${stage}"`).replace("\n            limits:\n              nvidia.com/gpu: 0", "")}
+`;
+  }
+  function jobYaml(stage, s, name, perNode, nodeCount, family, vllmServer, recipe, vr) {
+    name = name + ((vr && vr.tag) || "");
     const extra = vllmServer ? `
             - name: RLC_VLLM_SERVER
               value: http://vllm-${stage}:8000    # the trainer sets vllm_server_base_url to this` : "";
@@ -468,7 +532,7 @@ spec:
       restartPolicy: Never
 ${podCommon(perNode, family)}
       containers:
-${trainContainer(stage, s, perNode, extra, `accelerate launch --num_processes ${perNode} /app/train_trl.py`, recipe)}
+${trainContainer(stage, s, perNode, extra, `accelerate launch --num_processes ${perNode} /app/train_trl.py`, recipe, vr)}
 `;
     }
     return header(`Stage ${stage}: ${s.name}, ${nodeCount} pods × ${perNode} GPUs with torchrun (Indexed Job + headless Service)`) + `apiVersion: v1
@@ -504,7 +568,7 @@ spec:
               topologyKey: kubernetes.io/hostname
 ${podCommon(perNode, family)}
       containers:
-${trainContainer(stage, s, perNode, extra, `torchrun --nnodes ${nodeCount} --nproc_per_node ${perNode} --node_rank $JOB_COMPLETION_INDEX --master_addr ${name}-0.${name} --master_port 29500 /app/train_trl.py`, recipe)}
+${trainContainer(stage, s, perNode, extra, `torchrun --nnodes ${nodeCount} --nproc_per_node ${perNode} --node_rank $JOB_COMPLETION_INDEX --master_addr ${name}-0.${name} --master_port 29500 /app/train_trl.py`, recipe, vr)}
 `;
   }
   function rayJobYaml(stage, s, name, perNode, nodeCount, family) {
@@ -701,20 +765,22 @@ spec:
   ports: [{ port: 5000 }]
 `;
   }
-  function evalYaml(recipe, pool, v, P) {
+  function evalYaml(recipe, pool, v, P, tag) {
+    tag = tag || "";
     const last = recipe.stages[recipe.stages.length - 1];
     const custom = recipe.evals.filter(e => e.type_id === "custom_eval");
-    const model = (e) => e.model || (last ? last.output_dir : "MODEL");
-    const needs = [...new Set(custom.map(model).filter(m => recipe.stages.some(s => s.output_dir === m)))];
+    const model = (e) => (e.model || (last ? last.output_dir : "MODEL")) + (recipe.stages.some(s => s.output_dir === (e.model || (last && last.output_dir)) && s.sweep) ? tag : "");
+    const isStage = (m) => recipe.stages.some(s => m.startsWith(s.output_dir));
+    const needs = [...new Set(custom.map(model).filter(isStage))];
     const cmd = custom.length
-      ? custom.map(e => String(e.params.command || "").replace(/\{model\}/g, recipe.stages.some(s => s.output_dir === model(e)) ? `/work/${model(e)}` : model(e))).join(" && ")
+      ? custom.map(e => String(e.params.command || "").replace(/\{model\}/g, isStage(model(e)) ? `/work/${model(e)}` : model(e))).join(" && ")
       : `echo 'Run your evaluation of the model in s3://$BUCKET/runs/${last ? last.output_dir : "MODEL"}/model here, or use Your Evaluation (command) on the canvas' && exit 1`;
     const env = Object.entries(Object.assign({}, ...custom.map(e => { const o = {}; String(e.params.env || "").trim().split(/\s+/).filter(Boolean).forEach(kv => { const i = kv.indexOf("="); if (i > 0) o[kv.slice(0, i)] = kv.slice(i + 1); }); return o; })))
       .map(([k, val]) => `\n            - name: ${k}\n              value: ${JSON.stringify(val)}`).join("");
-    return header(`Evaluation of the trained model${custom.length ? ": " + custom.map(e => e.name).join(", ") : ""}`) + `apiVersion: batch/v1
+    return header(`Evaluation of the trained model${tag ? " from Pareto Sweep run " + tag.slice(1) : ""}${custom.length ? ": " + custom.map(e => e.name).join(", ") : ""}`) + `apiVersion: batch/v1
 kind: Job
 metadata:
-  name: evaluation
+  name: evaluation${tag}
   namespace: ${NS}
 spec:
   backoffLimit: 0
@@ -726,7 +792,7 @@ spec:
       restartPolicy: Never
 ${podCommon(1, pool.family)}
       containers:
-${container("eval", TRAIN_IMAGE, 1, 6, "48Gi", wrapRun("evaluation", cmd, needs, []), env)}
+${container("eval", TRAIN_IMAGE, 1, 6, "48Gi", wrapRun("evaluation" + tag, cmd, needs, []), env)}
 `;
   }
   function serveYaml(recipe, engine, replicas, pool) {
@@ -1013,7 +1079,7 @@ fi
 aws s3 cp "$TMP/code.tgz" "s3://$BUCKET/code/$TAG.tgz" --quiet
 echo "$TAG"
 `;
-    const stageRuns = stages.map(st => `run_stage ${st.n} "${st.file}" "${st.job}"`).join("\n");
+    const stageRuns = stages.map(st => `run_stage ${st.n} "${st.file}"`).join("\n");
     F["deploy/run.sh"] = `#!/usr/bin/env bash
 # Runs the pipeline on the cluster made by setup.sh.
 #   bash deploy/run.sh trial    every stage for a few steps (TRIAL_MAX_STEPS, TRIAL_TRAIN_ROWS)
@@ -1052,20 +1118,23 @@ wait_job() {  # prints progress every 30 seconds; returns 0 when the job succeed
     sleep 30
   done
 }
-run_stage() {  # number, file prefix, job name
-  local n=$1 pre=$2 job=$3
-  step "Stage $n ($job)"
-  for f in "$OUT"/$pre-1-*.yaml; do [ -e "$f" ] || continue; kubectl apply -f "$f"; kubectl -n ${NS} rollout status deploy/vllm-$n --timeout=40m; done
+job_of() { awk '/^kind: Job/{j=1} j && /^  name:/{print $2; exit}' "$1"; }
+run_job_file() {  # applies one Job file and waits for it
+  local f=$1 job; job=$(job_of "$f")
   kubectl -n ${NS} delete job "$job" --ignore-not-found >/dev/null
-  kubectl apply -f "$OUT"/$pre-2-*.yaml
-  wait_job "$job" || exit 1
+  kubectl apply -f "$f"
+  wait_job "$job"
+}
+run_stage() {  # number, file prefix; a Pareto Sweep stage has one Job file per weight, run one after another
+  local n=$1 pre=$2
+  step "Stage $n"
+  for f in "$OUT"/$pre-1-*.yaml; do [ -e "$f" ] || continue; kubectl apply -f "$f"; kubectl -n ${NS} rollout status deploy/vllm-$n --timeout=40m; done
+  for f in "$OUT"/$pre-2-*.yaml; do run_job_file "$f" || exit 1; done
   for f in "$OUT"/$pre-1-*.yaml; do [ -e "$f" ] && kubectl delete -f "$f" --ignore-not-found; done
 }
 ${stageRuns}
 ${hasEval ? `step "Evaluation"
-kubectl -n ${NS} delete job evaluation --ignore-not-found >/dev/null
-kubectl apply -f "$OUT/90-evaluation.yaml"
-wait_job evaluation || exit 1
+for f in "$OUT"/90-evaluation*.yaml; do run_job_file "$f" || exit 1; done
 ` : ""}${hasServe ? `step "Serving"
 kubectl apply -f "$OUT/95-serving.yaml"
 echo "  kubectl -n ${NS} port-forward svc/serve-policy 8000:8000   then call http://localhost:8000/v1/chat/completions"
@@ -1074,6 +1143,32 @@ step "Results"
 mkdir -p "$ROOT/results"
 aws s3 cp "s3://$BUCKET/runs/" "$ROOT/results/" --recursive --quiet --exclude "*/model/*"
 echo "logs, metrics and scores are in $ROOT/results; models stay in s3://$BUCKET/runs/<stage>/model"
+${recipe.stages.some(s => s.sweep) ? 'python3 "$HERE/pareto.py" "$ROOT/results"\n' : ""}`;
+    if (recipe.stages.some(s => s.sweep)) F["deploy/pareto.py"] = `"""Pareto front of the sweep runs: python3 deploy/pareto.py results
+Reads each run's metrics (results/stage<N>-w<weight>/out/metrics.jsonl) and averages the last
+10 logged values of every per-objective reward. A run is on the front when no other run is at
+least as good on every objective and better on one. These are TRAINING rewards; confirm the
+chosen point with the evaluation on held-out prompts (results/evaluation-w<weight>/out)."""
+import glob, json, os, re, sys
+
+root = sys.argv[1] if len(sys.argv) > 1 else "results"
+runs = {}
+for path in sorted(glob.glob(os.path.join(root, "stage*-w*", "out", "metrics.jsonl"))):
+    run = path.split(os.sep)[-3]
+    rows = [json.loads(l) for l in open(path) if l.strip()]
+    keys = sorted({k for r in rows for k in r if re.match(r"^(rewards/[^/]+/mean|lagrange/[^/]+/cost|lagrange/objective)$", k)})
+    vals = {k: [r[k] for r in rows if k in r][-10:] for k in keys}
+    runs[run] = {k: sum(v) / len(v) for k, v in vals.items() if v}
+if not runs:
+    sys.exit("No sweep runs found under " + root)
+objs = sorted({k for r in runs.values() for k in r})
+lower = lambda k: k.startswith("lagrange/") and k.endswith("/cost")   # a cost: lower is better
+better = lambda a, b, k: (a <= b) if lower(k) else (a >= b)
+front = [r for r in runs if not any(all(better(runs[o].get(k, 0), runs[r].get(k, 0), k) for k in objs)
+                                    and any(runs[o].get(k, 0) != runs[r].get(k, 0) for k in objs) for o in runs if o != r)]
+print("run".ljust(24) + "".join(k.split("/")[1][-15:].rjust(16) for k in objs) + "   on the front")
+for r in runs:
+    print(r.ljust(24) + "".join(f"{runs[r].get(k, float('nan')):16.3f}" for k in objs) + ("   yes" if r in front else ""))
 `;
     F["deploy/teardown.sh"] = `#!/usr/bin/env bash
 # Deletes everything setup.sh created, then checks each service directly.

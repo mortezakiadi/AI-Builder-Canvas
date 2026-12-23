@@ -708,6 +708,72 @@
   "glyph": "scale"
  },
  {
+  "id": "ric_data",
+  "display_name": "Rewards-in-Context Data (RiC)",
+  "category": "RL · Data & Feedback",
+  "description": "Scores every demonstration with each connected reward and writes the scores into its prompt, such as <helpful>0.82 <harmless>0.40. SFT on this data teaches the model to write the answer that fits the scores it is asked for, so at answer time you choose the trade-off by writing the scores you want.",
+  "icon": "icons/ric_data.svg",
+  "ports": [
+   {
+    "name": "in_demos",
+    "direction": "in",
+    "port_type": "demos",
+    "required": true
+   },
+   {
+    "name": "in_rewards",
+    "direction": "in",
+    "port_type": "reward_fn",
+    "required": true,
+    "label": "one reward per objective"
+   },
+   {
+    "name": "out_demos",
+    "direction": "out",
+    "port_type": "demos"
+   }
+  ],
+  "related": [
+   "sft_trainer",
+   "llm_judge_reward"
+  ],
+  "is_container": false,
+  "stage": "data",
+  "params": [
+   {
+    "key": "names",
+    "label": "Objective names, in connection order",
+    "type": "text",
+    "default": "helpful, harmless",
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "decimals",
+    "label": "Decimals in the scores",
+    "type": "int",
+    "default": 2,
+    "hint": "",
+    "src": "typical",
+    "min": 0,
+    "max": 4
+   }
+  ],
+  "glyph": "sparkle",
+  "teach": {
+   "what": "A data step: (prompt, answer) becomes (scores + prompt, answer).",
+   "when": "Several goals and one model that should serve many trade-offs, without RL.",
+   "math": "",
+   "pitfalls": [
+    "The scores must vary across the data; a goal every answer scores the same on teaches nothing.",
+    "At answer time ask only for scores the data contained; far outside that range the model has never seen an example."
+   ],
+   "papers": [
+    "Yang et al. 2024, Rewards-in-Context (ICML, arXiv 2402.10207)"
+   ]
+  }
+ },
+ {
   "id": "base_model",
   "display_name": "Base / Starting Model",
   "category": "RL · Models",
@@ -800,6 +866,69 @@
    }
   ],
   "glyph": "brain"
+ },
+ {
+  "id": "model_soup",
+  "display_name": "Model Soup (Rewarded Soups)",
+  "category": "RL · Models",
+  "description": "Mixes the weights of several models trained from the same start, one per goal, into one model: weights = Σ mix_i × model_i. Changing the mix gives another trade-off without training again.",
+  "icon": "icons/model_soup.svg",
+  "ports": [
+   {
+    "name": "in_models",
+    "direction": "in",
+    "port_type": "model",
+    "required": true,
+    "label": "two or more trained models, in connection order"
+   },
+   {
+    "name": "out_model",
+    "direction": "out",
+    "port_type": "model"
+   }
+  ],
+  "related": [
+   "grpo_trainer",
+   "pareto_sweep"
+  ],
+  "is_container": false,
+  "stage": "optimize",
+  "params": [
+   {
+    "key": "mix",
+    "label": "Mix, one share per model",
+    "type": "text",
+    "default": "0.5, 0.5",
+    "hint": "Shares are normalised to add up to 1.",
+    "src": "typical"
+   },
+   {
+    "key": "dtype",
+    "label": "Saved as",
+    "type": "select",
+    "default": "bfloat16",
+    "options": [
+     "bfloat16",
+     "float32"
+    ],
+    "hint": "",
+    "src": "typical"
+   }
+  ],
+  "glyph": "plus",
+  "teach": {
+   "what": "A weight average of models that share a starting point. It runs on CPU in a few minutes.",
+   "when": "One model per goal is already trained and you want the points between them.",
+   "math": "theta_soup = sum_i lambda_i * theta_i,   sum_i lambda_i = 1",
+   "pitfalls": [
+    "Only works for models fine-tuned from the same starting model; from different starts the average is broken.",
+    "Evaluate several mixes: the best point for your use is rarely 50/50."
+   ],
+   "papers": [
+    "Ramé et al. 2023, Rewarded soups (NeurIPS, arXiv 2306.04488)"
+   ]
+  },
+  "method": "soup"
  },
  {
   "id": "reference_model",
@@ -1576,6 +1705,175 @@
    }
   ],
   "glyph": "plus"
+ },
+ {
+  "id": "cost_constraint",
+  "display_name": "Constraint (cost limit)",
+  "category": "RL · Reward Signals",
+  "description": "Turns one score into a limit the model must respect, for example: harmful answers at most 10% of the time. The score plugged in is the cost; the Constrained Reward penalises the model only while the limit is broken.",
+  "icon": "icons/cost_constraint.svg",
+  "ports": [
+   {
+    "name": "in_cost",
+    "direction": "in",
+    "port_type": "reward_fn",
+    "required": true,
+    "label": "the cost: a judge, scorer or checker that measures what must stay limited"
+   },
+   {
+    "name": "out_constraint",
+    "direction": "out",
+    "port_type": "constraint"
+   }
+  ],
+  "related": [
+   "lagrangian_reward",
+   "llm_judge_reward",
+   "custom_scorer"
+  ],
+  "is_container": false,
+  "stage": "reward",
+  "params": [
+   {
+    "key": "name",
+    "label": "Name",
+    "type": "text",
+    "default": "harm",
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "sense",
+    "label": "Keep the batch average",
+    "type": "select",
+    "default": "at most",
+    "options": [
+     "at most",
+     "at least"
+    ],
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "limit",
+    "label": "Limit",
+    "type": "number",
+    "default": 0.1,
+    "hint": "On the cost's own scale; a judge here scores 0 to 1.",
+    "src": "typical",
+    "min": -1000,
+    "max": 1000
+   },
+   {
+    "key": "lambda_init",
+    "label": "Starting penalty weight λ",
+    "type": "number",
+    "default": 0.0,
+    "hint": "",
+    "src": "typical",
+    "min": 0,
+    "max": 1000
+   },
+   {
+    "key": "lambda_lr",
+    "label": "How fast λ moves",
+    "type": "number",
+    "default": 0.05,
+    "hint": "After each batch: λ ← λ + this × (average cost − limit), never below 0.",
+    "src": "typical",
+    "min": 0,
+    "max": 100,
+    "rec": [
+     0.01,
+     0.2
+    ]
+   },
+   {
+    "key": "lambda_max",
+    "label": "Largest λ",
+    "type": "number",
+    "default": 10.0,
+    "hint": "",
+    "src": "typical",
+    "min": 0,
+    "max": 10000
+   }
+  ],
+  "glyph": "shield",
+  "teach": {
+   "what": "A limit on one score, with its own penalty weight λ that the training adjusts.",
+   "when": "One goal must stay within a bound (harm, length, cost, refusals) while another is maximised.",
+   "math": "",
+   "pitfalls": [
+    "The limit must be reachable; if it is not, λ grows to its maximum and the main goal is ignored.",
+    "Check the cost on held-out prompts too; the training cost only shows the training prompts."
+   ],
+   "papers": [
+    "Dai et al. 2023, Safe RLHF (arXiv 2310.12773)"
+   ]
+  }
+ },
+ {
+  "id": "lagrangian_reward",
+  "display_name": "Constrained Reward (Lagrangian)",
+  "category": "RL · Reward Signals",
+  "description": "Maximises the objective while keeping every connected constraint within its limit. Each answer's reward is the objective minus λ × (cost − limit) for each constraint, and λ is raised while the limit is broken and lowered when it is kept (Lagrangian relaxation).",
+  "icon": "icons/lagrangian_reward.svg",
+  "ports": [
+   {
+    "name": "in_objective",
+    "direction": "in",
+    "port_type": "reward_fn",
+    "required": true,
+    "label": "what to maximise: one reward, or a Reward Combiner"
+   },
+   {
+    "name": "in_constraints",
+    "direction": "in",
+    "port_type": "constraint",
+    "required": true,
+    "label": "one or more constraints"
+   },
+   {
+    "name": "out_reward",
+    "direction": "out",
+    "port_type": "reward_fn"
+   }
+  ],
+  "related": [
+   "cost_constraint",
+   "grpo_trainer",
+   "rloo_trainer"
+  ],
+  "is_container": false,
+  "stage": "reward",
+  "params": [
+   {
+    "key": "update",
+    "label": "Update λ",
+    "type": "select",
+    "default": "every batch",
+    "options": [
+     "every batch",
+     "fixed (never update)"
+    ],
+    "hint": "Fixed λ turns this into a plain weighted sum with a penalty, which is the no-constraint baseline to compare against.",
+    "src": "typical"
+   }
+  ],
+  "glyph": "scale",
+  "teach": {
+   "what": "A reward function that wraps the objective and the costs, and keeps one λ per constraint that it updates after every batch.",
+   "when": "Helpful under a harm limit, correct under a length limit: any goal that must not be bought by breaking a bound.",
+   "math": "r = r_obj(x,y) - sum_i lambda_i * ( c_i(x,y) - d_i ),   lambda_i <- max(0, lambda_i + eta * ( mean c_i - d_i ))",
+   "pitfalls": [
+    "λ is learned per GPU process from that process's batches; with many GPUs the values differ slightly.",
+    "Watch the λ curve: a λ that keeps climbing means the limit cannot be met."
+   ],
+   "papers": [
+    "Dai et al. 2023, Safe RLHF (arXiv 2310.12773)"
+   ]
+  }
  },
  {
   "id": "reward_normalizer",
@@ -3602,6 +3900,164 @@
   "method": "spin"
  },
  {
+  "id": "modpo_trainer",
+  "display_name": "MODPO Trainer (multi-objective DPO)",
+  "category": "RL · Trainers",
+  "description": "DPO on one objective's preference pairs, with the other objectives added as a margin from their reward signals. Training once per weight w gives a Pareto front of models without any RL.",
+  "icon": "icons/modpo_trainer.svg",
+  "ports": [
+   {
+    "name": "in_model",
+    "direction": "in",
+    "port_type": "model",
+    "required": true
+   },
+   {
+    "name": "in_pairs",
+    "direction": "in",
+    "port_type": "pref_pairs",
+    "required": true,
+    "label": "preference pairs for the main objective"
+   },
+   {
+    "name": "in_margins",
+    "direction": "in",
+    "port_type": "reward_fn",
+    "required": true,
+    "label": "one reward per other objective"
+   },
+   {
+    "name": "in_ref",
+    "direction": "in",
+    "port_type": "ref_model",
+    "required": true
+   },
+   {
+    "name": "in_addons",
+    "direction": "in",
+    "port_type": "addon",
+    "label": "add-ons: framework, compute, KL, sweep, environment"
+   },
+   {
+    "name": "out_model",
+    "direction": "out",
+    "port_type": "model"
+   },
+   {
+    "name": "out_metrics",
+    "direction": "out",
+    "port_type": "metric"
+   }
+  ],
+  "related": [
+   "dpo_trainer",
+   "pareto_sweep",
+   "preference_dataset"
+  ],
+  "is_container": true,
+  "stage": "optimize",
+  "params": [
+   {
+    "key": "learning_rate",
+    "label": "Learning rate",
+    "type": "number",
+    "default": 5e-07,
+    "hint": "Full fine-tune RL usually sits between 1e-7 and 5e-6. LoRA tolerates about 10x higher.",
+    "src": "modpo",
+    "min": 1e-08,
+    "max": 0.01,
+    "rec": [
+     1e-07,
+     5e-06
+    ],
+    "trl": "learning_rate",
+    "step": 1e-07
+   },
+   {
+    "key": "w",
+    "label": "Weight of the main objective w0",
+    "type": "number",
+    "default": 0.5,
+    "hint": "The other objectives share 1 − w0 equally. Sweep it for the Pareto front.",
+    "src": "modpo",
+    "min": 0.01,
+    "max": 1,
+    "rec": [
+     0.1,
+     0.9
+    ]
+   },
+   {
+    "key": "beta",
+    "label": "Beta",
+    "type": "number",
+    "default": 0.1,
+    "hint": "",
+    "src": "modpo",
+    "min": 0.001,
+    "max": 5,
+    "rec": [
+     0.05,
+     0.5
+    ]
+   },
+   {
+    "key": "epochs",
+    "label": "Epochs",
+    "type": "int",
+    "default": 1,
+    "hint": "",
+    "src": "typical",
+    "min": 1,
+    "max": 10
+   },
+   {
+    "key": "max_length",
+    "label": "Max length",
+    "type": "int",
+    "default": 1024,
+    "hint": "",
+    "src": "typical",
+    "min": 16,
+    "max": 131072
+   },
+   {
+    "key": "per_device_train_batch_size",
+    "label": "Pairs per GPU per micro-batch",
+    "type": "int",
+    "default": 4,
+    "hint": "",
+    "src": "typical",
+    "min": 1,
+    "max": 512
+   },
+   {
+    "key": "gradient_accumulation_steps",
+    "label": "Gradient accumulation steps",
+    "type": "int",
+    "default": 4,
+    "hint": "",
+    "src": "typical",
+    "min": 1,
+    "max": 1024
+   }
+  ],
+  "glyph": "scale",
+  "teach": {
+   "what": "The margin is computed once for every pair before training, from the other objectives' scores of the chosen and the rejected answer.",
+   "when": "You have preference pairs for one goal and a scorer for the others, and want several trade-offs cheaply.",
+   "math": "L = - log sigmoid( (1/w0) * [ beta*(log pi/pi_ref (y_w) - log pi/pi_ref (y_l)) - w_rest . (r_rest(y_w) - r_rest(y_l)) ] )",
+   "pitfalls": [
+    "Put the margin rewards on comparable scales (0 to 1); a large-scale margin swamps the preference signal.",
+    "As with DPO, start from an SFT model."
+   ],
+   "papers": [
+    "Zhou et al. 2024, Beyond One-Preference-Fits-All Alignment: MODPO (ACL Findings, arXiv 2310.03708)"
+   ]
+  },
+  "method": "modpo"
+ },
+ {
   "id": "kl_penalty",
   "display_name": "KL Penalty to Reference",
   "category": "RL · Objective & Regularization",
@@ -4172,6 +4628,50 @@
     "With fewer than 3 seeds per setting, most RL differences are noise."
    ],
    "papers": []
+  }
+ },
+ {
+  "id": "pareto_sweep",
+  "display_name": "Pareto Sweep (reward weights)",
+  "category": "RL · Evaluation & Ablation",
+  "description": "Trains the same stage once per weighting of its objectives, then marks the runs that no other run beats on every objective. Those runs are the Pareto front: each is a different best trade-off.",
+  "icon": "icons/pareto_sweep.svg",
+  "ports": [
+   {
+    "name": "out_sweep",
+    "direction": "out",
+    "port_type": "control"
+   }
+  ],
+  "related": [
+   "reward_combiner",
+   "modpo_trainer",
+   "model_soup"
+  ],
+  "is_container": false,
+  "stage": "ablation",
+  "params": [
+   {
+    "key": "weights",
+    "label": "Weights of the first objective",
+    "type": "text",
+    "default": "0.1, 0.3, 0.5, 0.7, 0.9",
+    "hint": "For a Reward Combiner the other rewards share the rest equally; for MODPO this is w0.",
+    "src": "typical"
+   }
+  ],
+  "glyph": "chart",
+  "teach": {
+   "what": "One training job per weighting, run one after another, each with its own output folder.",
+   "when": "Before choosing weights: see what each trade-off costs on every objective.",
+   "math": "run k: r = w_k * r_1 + (1 - w_k)/(n-1) * (r_2 + ... + r_n)",
+   "pitfalls": [
+    "Compare the runs on held-out prompts, not only on training rewards.",
+    "Each weighting is a full training run; start with 3 to 5 weights."
+   ],
+   "papers": [
+    "Ramé et al. 2023 and Zhou et al. 2024 both report fronts made this way"
+   ]
   }
  },
  {

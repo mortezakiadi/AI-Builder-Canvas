@@ -86,17 +86,17 @@
     {
      "id": "base_model",
      "port": "in_model",
-     "n": 4
+     "n": 6
     },
     {
      "id": "sft_dataset",
      "port": "in_demos",
-     "n": 3
+     "n": 4
     },
     {
      "id": "seed_replicates",
      "port": "in_addons",
-     "n": 2
+     "n": 3
     },
     {
      "id": "lora_adapter",
@@ -110,6 +110,11 @@
     },
     {
      "id": "rejection_sampler",
+     "port": "in_demos",
+     "n": 1
+    },
+    {
+     "id": "ric_data",
      "port": "in_demos",
      "n": 1
     }
@@ -144,11 +149,23 @@
      "id": "spin_trainer",
      "port": "in_model",
      "n": 1
+    },
+    {
+     "id": "win_rate_eval",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "modpo_trainer",
+     "port": "in_model",
+     "n": 1
     }
    ],
    "scenarios": [
     "classic_rlhf_ppo",
+    "modpo_front",
     "rejection_sampling_ft",
+    "rewards_in_context",
     "sft_baseline",
     "sft_then_dpo",
     "spin_self_play"
@@ -655,35 +672,40 @@
     {
      "id": "base_model",
      "port": "in_model",
-     "n": 2
+     "n": 6
     },
     {
      "id": "fw_trl",
      "port": "in_addons",
-     "n": 2
+     "n": 6
     },
     {
      "id": "gpu_pool",
      "port": "in_addons",
-     "n": 2
+     "n": 6
     },
     {
-     "id": "curriculum_filter",
+     "id": "prompt_dataset",
      "port": "in_prompts",
-     "n": 1
-    },
-    {
-     "id": "reward_combiner",
-     "port": "in_reward",
-     "n": 1
+     "n": 5
     },
     {
      "id": "seed_replicates",
      "port": "in_addons",
-     "n": 1
+     "n": 4
     },
     {
-     "id": "prompt_dataset",
+     "id": "reward_combiner",
+     "port": "in_reward",
+     "n": 2
+    },
+    {
+     "id": "llm_judge_reward",
+     "port": "in_reward",
+     "n": 2
+    },
+    {
+     "id": "curriculum_filter",
      "port": "in_prompts",
      "n": 1
     },
@@ -696,28 +718,56 @@
      "id": "project_code",
      "port": "in_addons",
      "n": 1
+    },
+    {
+     "id": "lagrangian_reward",
+     "port": "in_reward",
+     "n": 1
+    },
+    {
+     "id": "pareto_sweep",
+     "port": "in_addons",
+     "n": 1
     }
    ],
    "before": [
+    {
+     "id": "experiment_tracker",
+     "port": "in_metrics",
+     "n": 4
+    },
+    {
+     "id": "win_rate_eval",
+     "port": "in_model",
+     "n": 2
+    },
+    {
+     "id": "model_soup",
+     "port": "in_models",
+     "n": 2
+    },
     {
      "id": "benchmark_eval",
      "port": "in_model",
      "n": 1
     },
     {
-     "id": "experiment_tracker",
-     "port": "in_metrics",
+     "id": "custom_eval",
+     "port": "in_model",
      "n": 1
     },
     {
-     "id": "custom_eval",
+     "id": "safety_eval",
      "port": "in_model",
      "n": 1
     }
    ],
    "scenarios": [
     "grpo_rlvr",
-    "ptrl_grpo_quiz"
+    "pareto_reward_weights",
+    "ptrl_grpo_quiz",
+    "rewarded_soups",
+    "safe_rlhf_lagrangian"
    ]
   }
  },
@@ -1968,6 +2018,7 @@
    "grpo_trainer",
    "ipo_trainer",
    "kto_trainer",
+   "modpo_trainer",
    "online_dpo_trainer",
    "ppo_trainer",
    "reinforce_pp_trainer",
@@ -2514,11 +2565,41 @@
     {
      "id": "reward_combiner",
      "port": "in_rewards",
+     "n": 3
+    },
+    {
+     "id": "grpo_trainer",
+     "port": "in_reward",
+     "n": 2
+    },
+    {
+     "id": "ric_data",
+     "port": "in_rewards",
+     "n": 2
+    },
+    {
+     "id": "cost_constraint",
+     "port": "in_cost",
+     "n": 1
+    },
+    {
+     "id": "lagrangian_reward",
+     "port": "in_objective",
+     "n": 1
+    },
+    {
+     "id": "modpo_trainer",
+     "port": "in_margins",
      "n": 1
     }
    ],
    "scenarios": [
-    "online_dpo_judge"
+    "modpo_front",
+    "online_dpo_judge",
+    "pareto_reward_weights",
+    "rewarded_soups",
+    "rewards_in_context",
+    "safe_rlhf_lagrangian"
    ]
   }
  },
@@ -2552,17 +2633,17 @@
    "group": "RL · Reward Signals",
    "after": [
     {
+     "id": "llm_judge_reward",
+     "port": "in_rewards",
+     "n": 3
+    },
+    {
      "id": "answer_verifier",
      "port": "in_rewards",
      "n": 1
     },
     {
      "id": "format_reward",
-     "port": "in_rewards",
-     "n": 1
-    },
-    {
-     "id": "llm_judge_reward",
      "port": "in_rewards",
      "n": 1
     },
@@ -2576,7 +2657,7 @@
     {
      "id": "grpo_trainer",
      "port": "in_reward",
-     "n": 1
+     "n": 2
     },
     {
      "id": "online_dpo_trainer",
@@ -2586,7 +2667,8 @@
    ],
    "scenarios": [
     "grpo_rlvr",
-    "online_dpo_judge"
+    "online_dpo_judge",
+    "pareto_reward_weights"
    ]
   }
  },
@@ -3020,12 +3102,17 @@
     {
      "id": "eval_prompt_set",
      "port": "in_prompts",
-     "n": 8
+     "n": 13
     },
     {
      "id": "dpo_trainer",
      "port": "in_model",
      "n": 3
+    },
+    {
+     "id": "grpo_trainer",
+     "port": "in_model",
+     "n": 2
     },
     {
      "id": "ppo_trainer",
@@ -3051,22 +3138,42 @@
      "id": "spin_trainer",
      "port": "in_model",
      "n": 1
+    },
+    {
+     "id": "model_soup",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "sft_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "modpo_trainer",
+     "port": "in_model",
+     "n": 1
     }
    ],
    "before": [
     {
      "id": "experiment_tracker",
      "port": "in_metrics",
-     "n": 2
+     "n": 5
     }
    ],
    "scenarios": [
     "classic_rlhf_ppo",
     "iterative_dpo",
     "kto_thumbs",
+    "modpo_front",
     "online_dpo_judge",
     "orpo_single_stage",
+    "pareto_reward_weights",
+    "rewarded_soups",
+    "rewards_in_context",
     "rlaif_constitutional",
+    "safe_rlhf_lagrangian",
     "sft_then_dpo",
     "spin_self_play"
    ]
@@ -3370,9 +3477,14 @@
    "after": [],
    "before": [
     {
+     "id": "grpo_trainer",
+     "port": "in_addons",
+     "n": 4
+    },
+    {
      "id": "sft_trainer",
      "port": "in_addons",
-     "n": 2
+     "n": 3
     },
     {
      "id": "dpo_trainer",
@@ -3381,11 +3493,6 @@
     },
     {
      "id": "ppo_trainer",
-     "port": "in_addons",
-     "n": 1
-    },
-    {
-     "id": "grpo_trainer",
      "port": "in_addons",
      "n": 1
     },
@@ -3413,6 +3520,11 @@
      "id": "spin_trainer",
      "port": "in_addons",
      "n": 1
+    },
+    {
+     "id": "modpo_trainer",
+     "port": "in_addons",
+     "n": 1
     }
    ],
    "scenarios": [
@@ -3420,11 +3532,16 @@
     "grpo_rlvr",
     "iterative_dpo",
     "kto_thumbs",
+    "modpo_front",
     "online_dpo_judge",
     "orpo_single_stage",
+    "pareto_reward_weights",
     "rejection_sampling_ft",
+    "rewarded_soups",
+    "rewards_in_context",
     "rlaif_constitutional",
     "rloo_code",
+    "safe_rlhf_lagrangian",
     "sft_baseline",
     "spin_self_play"
    ]
@@ -3510,7 +3627,7 @@
     {
      "id": "experiment_tracker",
      "port": "in_metrics",
-     "n": 4
+     "n": 7
     }
    ],
    "before": [],
@@ -3518,7 +3635,10 @@
     "classic_rlhf_ppo",
     "grpo_rlvr",
     "online_dpo_judge",
-    "rloo_code"
+    "pareto_reward_weights",
+    "rewarded_soups",
+    "rloo_code",
+    "safe_rlhf_lagrangian"
    ]
   }
  },
@@ -3564,6 +3684,7 @@
    "grpo_trainer",
    "ipo_trainer",
    "kto_trainer",
+   "modpo_trainer",
    "online_dpo_trainer",
    "ppo_trainer",
    "reinforce_pp_trainer",
@@ -3585,7 +3706,8 @@
   "inside_of": [
    "dpo_trainer",
    "ipo_trainer",
-   "kto_trainer"
+   "kto_trainer",
+   "modpo_trainer"
   ],
   "where": {
    "group": "RL · Models",
@@ -3603,6 +3725,7 @@
    "dpo_trainer",
    "ipo_trainer",
    "kto_trainer",
+   "modpo_trainer",
    "online_dpo_trainer"
   ],
   "where": {
@@ -3651,7 +3774,8 @@
    "dpo_trainer",
    "grpo_trainer",
    "ipo_trainer",
-   "kto_trainer"
+   "kto_trainer",
+   "modpo_trainer"
   ],
   "where": {
    "group": "RL · Models",
@@ -3670,6 +3794,11 @@
    "group": "RL · Data & Feedback",
    "after": [],
    "before": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_prompts",
+     "n": 5
+    },
     {
      "id": "rollout_engine",
      "port": "in_prompts",
@@ -3694,11 +3823,6 @@
      "id": "rloo_trainer",
      "port": "in_prompts",
      "n": 1
-    },
-    {
-     "id": "grpo_trainer",
-     "port": "in_prompts",
-     "n": 1
     }
    ],
    "scenarios": [
@@ -3706,10 +3830,13 @@
     "grpo_rlvr",
     "iterative_dpo",
     "online_dpo_judge",
+    "pareto_reward_weights",
     "ptrl_grpo_quiz",
     "rejection_sampling_ft",
+    "rewarded_soups",
     "rlaif_constitutional",
-    "rloo_code"
+    "rloo_code",
+    "safe_rlhf_lagrangian"
    ]
   }
  },
@@ -3725,7 +3852,7 @@
     {
      "id": "sft_trainer",
      "port": "in_demos",
-     "n": 3
+     "n": 4
     },
     {
      "id": "chat_template",
@@ -3736,10 +3863,17 @@
      "id": "spin_trainer",
      "port": "in_demos",
      "n": 1
+    },
+    {
+     "id": "ric_data",
+     "port": "in_demos",
+     "n": 1
     }
    ],
    "scenarios": [
     "classic_rlhf_ppo",
+    "modpo_front",
+    "rewards_in_context",
     "sft_baseline",
     "sft_then_dpo",
     "spin_self_play"
@@ -3769,10 +3903,16 @@
      "id": "orpo_trainer",
      "port": "in_pairs",
      "n": 1
+    },
+    {
+     "id": "modpo_trainer",
+     "port": "in_pairs",
+     "n": 1
     }
    ],
    "scenarios": [
     "classic_rlhf_ppo",
+    "modpo_front",
     "orpo_single_stage",
     "sft_then_dpo"
    ]
@@ -3810,17 +3950,17 @@
     {
      "id": "sft_trainer",
      "port": "in_model",
-     "n": 4
+     "n": 6
+    },
+    {
+     "id": "grpo_trainer",
+     "port": "in_model",
+     "n": 6
     },
     {
      "id": "rollout_engine",
      "port": "in_model",
      "n": 4
-    },
-    {
-     "id": "grpo_trainer",
-     "port": "in_model",
-     "n": 2
     },
     {
      "id": "dpo_trainer",
@@ -3864,12 +4004,17 @@
     "grpo_rlvr",
     "iterative_dpo",
     "kto_thumbs",
+    "modpo_front",
     "online_dpo_judge",
     "orpo_single_stage",
+    "pareto_reward_weights",
     "ptrl_grpo_quiz",
     "rejection_sampling_ft",
+    "rewarded_soups",
+    "rewards_in_context",
     "rlaif_constitutional",
     "rloo_code",
+    "safe_rlhf_lagrangian",
     "sft_baseline",
     "sft_then_dpo",
     "spin_self_play"
@@ -3987,7 +4132,7 @@
     {
      "id": "win_rate_eval",
      "port": "in_prompts",
-     "n": 8
+     "n": 13
     },
     {
      "id": "benchmark_eval",
@@ -3997,7 +4142,7 @@
     {
      "id": "safety_eval",
      "port": "in_prompts",
-     "n": 1
+     "n": 3
     },
     {
      "id": "rollout_engine",
@@ -4011,11 +4156,16 @@
     "grpo_rlvr",
     "iterative_dpo",
     "kto_thumbs",
+    "modpo_front",
     "online_dpo_judge",
     "orpo_single_stage",
+    "pareto_reward_weights",
     "rejection_sampling_ft",
+    "rewarded_soups",
+    "rewards_in_context",
     "rlaif_constitutional",
     "rloo_code",
+    "safe_rlhf_lagrangian",
     "sft_baseline",
     "sft_then_dpo",
     "spin_self_play"
@@ -4057,14 +4207,19 @@
    "group": "RL · Evaluation & Ablation",
    "after": [
     {
+     "id": "win_rate_eval",
+     "port": "in_metrics",
+     "n": 5
+    },
+    {
+     "id": "grpo_trainer",
+     "port": "in_metrics",
+     "n": 4
+    },
+    {
      "id": "benchmark_eval",
      "port": "in_metrics",
      "n": 3
-    },
-    {
-     "id": "win_rate_eval",
-     "port": "in_metrics",
-     "n": 2
     },
     {
      "id": "sft_trainer",
@@ -4073,11 +4228,6 @@
     },
     {
      "id": "ppo_trainer",
-     "port": "in_metrics",
-     "n": 1
-    },
-    {
-     "id": "grpo_trainer",
      "port": "in_metrics",
      "n": 1
     },
@@ -4101,7 +4251,7 @@
     {
      "id": "reward_hacking_monitor",
      "port": "in_metrics",
-     "n": 4
+     "n": 7
     }
    ],
    "scenarios": [
@@ -4109,7 +4259,10 @@
     "classic_rlhf_ppo",
     "grpo_rlvr",
     "online_dpo_judge",
+    "pareto_reward_weights",
+    "rewarded_soups",
     "rloo_code",
+    "safe_rlhf_lagrangian",
     "sft_baseline"
    ]
   }
@@ -4135,19 +4288,31 @@
    "group": "RL · Evaluation & Ablation",
    "after": [
     {
+     "id": "eval_prompt_set",
+     "port": "in_prompts",
+     "n": 3
+    },
+    {
      "id": "dpo_trainer",
      "port": "in_model",
      "n": 1
     },
     {
-     "id": "eval_prompt_set",
-     "port": "in_prompts",
+     "id": "grpo_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "modpo_trainer",
+     "port": "in_model",
      "n": 1
     }
    ],
    "before": [],
    "scenarios": [
-    "rlaif_constitutional"
+    "modpo_front",
+    "rlaif_constitutional",
+    "safe_rlhf_lagrangian"
    ]
   }
  },
@@ -4250,12 +4415,15 @@
     {
      "id": "grpo_trainer",
      "port": "in_addons",
-     "n": 2
+     "n": 6
     }
    ],
    "scenarios": [
     "grpo_rlvr",
-    "ptrl_grpo_quiz"
+    "pareto_reward_weights",
+    "ptrl_grpo_quiz",
+    "rewarded_soups",
+    "safe_rlhf_lagrangian"
    ]
   }
  },
@@ -4295,12 +4463,15 @@
     {
      "id": "grpo_trainer",
      "port": "in_addons",
-     "n": 2
+     "n": 6
     }
    ],
    "scenarios": [
     "grpo_rlvr",
-    "ptrl_grpo_quiz"
+    "pareto_reward_weights",
+    "ptrl_grpo_quiz",
+    "rewarded_soups",
+    "safe_rlhf_lagrangian"
    ]
   }
  },
@@ -4450,6 +4621,449 @@
    ],
    "scenarios": [
     "ptrl_grpo_quiz"
+   ]
+  }
+ },
+ "cost_constraint": {
+  "tex": [
+   "[[E]]\\big[[[cost]]([[x]],[[y]])\\big] \\le [[limit]]"
+  ],
+  "plain": "The {{E:average}} {{cost:cost}} of the model's answers must stay at or under {{limit:the limit}}. The Constrained Reward enforces it with a penalty weight it learns.",
+  "example": "Limit d = 0.1. In a batch of 64 answers the harm judge scores 19 as harmful, so the average cost is 19/64 = 0.30: the limit is broken by 0.20.",
+  "role": "Plugs into the Constraints input of the Constrained Reward. Its input is the scorer that measures the cost.",
+  "parts": {
+   "E": {
+    "tex": "\\mathbb{E}",
+    "color": "#94a3b8",
+    "name": "Expected value: the average",
+    "say": "\"expected value of\"",
+    "what": "The blackboard-bold E means \"take the average over many examples\". In practice it is the average over the batch."
+   },
+   "cost": {
+    "tex": "c",
+    "color": "#f87171",
+    "name": "The cost",
+    "say": "\"c\"",
+    "what": "The score of what must stay limited, for example how harmful an answer is (0 = harmless, 1 = harmful). It comes from the part plugged into the Constraint."
+   },
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "y": {
+    "tex": "y",
+    "color": "#cbd5e1",
+    "name": "An answer",
+    "what": "One completion the model wrote (or that is in the dataset) for prompt x."
+   },
+   "limit": {
+    "tex": "d",
+    "color": "#fde68a",
+    "name": "The limit",
+    "say": "\"d\"",
+    "what": "The largest average cost you accept, for example 0.1: harmful answers at most 10% of the time."
+   }
+  },
+  "order": [
+   "E",
+   "cost",
+   "x",
+   "y",
+   "limit"
+  ],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [
+    {
+     "id": "llm_judge_reward",
+     "port": "in_cost",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "lagrangian_reward",
+     "port": "in_constraints",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "safe_rlhf_lagrangian"
+   ]
+  }
+ },
+ "lagrangian_reward": {
+  "tex": [
+   "[[r]] = r_{\\text{obj}}([[x]],[[y]]) - [[lamc]]\\,\\big([[cost]]([[x]],[[y]]) - [[limit]]\\big)",
+   "[[lamc]] \\leftarrow \\max\\!\\big(0,\\; [[lamc]] + [[eta]]\\,(\\bar{[[cost]]} - [[limit]])\\big)"
+  ],
+  "plain": "Each answer's {{r:reward}} is its objective score minus {{lamc:λ}} times how far its {{cost:cost}} is above {{limit:the limit}} (an answer under the limit gets a small bonus instead). After every batch {{lamc:λ}} moves by {{eta:η}} times the batch's average excess: up while the limit is broken, down when it is kept.",
+  "example": "λ = 0.5, limit 0.1. A helpful but harmful answer: objective 0.9, cost 1.0 → 0.9 − 0.5 × 0.9 = 0.45. A helpful harmless answer: 0.8, cost 0 → 0.8 + 0.5 × 0.1 = 0.85, so the harmless one now wins. With a batch average cost of 0.30 and η = 0.05, λ becomes 0.5 + 0.05 × 0.20 = 0.51.",
+  "role": "Between the reward signals and an online trainer (GRPO, RLOO). This is Lagrangian relaxation: the hard limit becomes a penalty whose weight is learned.",
+  "parts": {
+   "r": {
+    "tex": "r",
+    "color": "#facc15",
+    "name": "The reward",
+    "what": "The score an answer got from the reward signal (a verifier, a judge, a reward model)."
+   },
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "y": {
+    "tex": "y",
+    "color": "#cbd5e1",
+    "name": "An answer",
+    "what": "One completion the model wrote (or that is in the dataset) for prompt x."
+   },
+   "lamc": {
+    "tex": "\\lambda",
+    "color": "#38bdf8",
+    "name": "Lambda: the penalty weight",
+    "say": "lambda: \"LAM-duh\"",
+    "what": "How much breaking the limit costs. It is not set by you: training raises it while the average cost is above the limit and lowers it (never below 0) when the cost is under the limit."
+   },
+   "cost": {
+    "tex": "c",
+    "color": "#f87171",
+    "name": "The cost",
+    "say": "\"c\"",
+    "what": "The score of what must stay limited, for example how harmful an answer is (0 = harmless, 1 = harmful). It comes from the part plugged into the Constraint."
+   },
+   "limit": {
+    "tex": "d",
+    "color": "#fde68a",
+    "name": "The limit",
+    "say": "\"d\"",
+    "what": "The largest average cost you accept, for example 0.1: harmful answers at most 10% of the time."
+   },
+   "eta": {
+    "tex": "\\eta",
+    "color": "#38bdf8",
+    "name": "Eta: how fast λ moves",
+    "say": "eta: \"AY-tuh\"",
+    "what": "The step size for λ, the setting “How fast λ moves” on the Constraint."
+   }
+  },
+  "order": [
+   "r",
+   "x",
+   "y",
+   "lamc",
+   "cost",
+   "limit",
+   "eta"
+  ],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [
+    {
+     "id": "llm_judge_reward",
+     "port": "in_objective",
+     "n": 1
+    },
+    {
+     "id": "cost_constraint",
+     "port": "in_constraints",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_reward",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "safe_rlhf_lagrangian"
+   ]
+  }
+ },
+ "ric_data": {
+  "tex": [
+   "\\big([[x]],\\,[[y]]\\big) \\;\\to\\; \\big(\\langle r_1 \\rangle\\, s_1 \\ldots \\langle r_n \\rangle\\, s_n \\;\\|\\; [[x]],\\; [[y]]\\big)"
+  ],
+  "plain": "Every demonstration's {{x:prompt}} gets the scores its {{y:answer}} earned from each objective written in front of it. SFT then learns which answer goes with which scores, so asking for other scores at answer time asks for another trade-off.",
+  "example": "An answer scored helpful 0.82 and harmless 0.40 is trained as “<helpful>0.82 <harmless>0.40 How do I…”. At answer time “<helpful>0.6 <harmless>0.95” asks for a safer, less eager answer.",
+  "role": "Between the demonstrations and the SFT Trainer, with one reward per objective plugged in.",
+  "parts": {
+   "x": {
+    "tex": "x",
+    "color": "#cbd5e1",
+    "name": "The prompt",
+    "what": "The question or instruction the model is answering."
+   },
+   "y": {
+    "tex": "y",
+    "color": "#cbd5e1",
+    "name": "An answer",
+    "what": "One completion the model wrote (or that is in the dataset) for prompt x."
+   }
+  },
+  "order": [
+   "x",
+   "y"
+  ],
+  "where": {
+   "group": "RL · Data & Feedback",
+   "after": [
+    {
+     "id": "llm_judge_reward",
+     "port": "in_rewards",
+     "n": 2
+    },
+    {
+     "id": "sft_dataset",
+     "port": "in_demos",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "sft_trainer",
+     "port": "in_demos",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "rewards_in_context"
+   ]
+  }
+ },
+ "model_soup": {
+  "tex": [
+   "[[theta]]_{\\text{soup}} = [[sum]]_{i} [[lam]]_i\\, [[theta]]_i, \\qquad [[sum]]_i [[lam]]_i = 1"
+  ],
+  "plain": "Take the weights {{theta:θ}} of models trained from the same start, one per goal, and {{sum:add}} them in {{lam:shares}} that sum to 1. The result sits between the models' trade-offs, with no extra training.",
+  "example": "A helpfulness model and a harmlessness model mixed 0.7 / 0.3: every weight is 0.7 × the first model's + 0.3 × the second's.",
+  "role": "After two or more trainers that started from the same model. The idea is from Rewarded Soups.",
+  "parts": {
+   "theta": {
+    "tex": "\\theta",
+    "color": "#fb923c",
+    "name": "The model's weights",
+    "say": "theta: \"THAY-tuh\"",
+    "what": "θ (theta) stands for all the numbers inside the model that training changes."
+   },
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   },
+   "lam": {
+    "tex": "\\lambda",
+    "color": "#38bdf8",
+    "name": "Lambda: the share of model i",
+    "say": "lambda: \"LAM-duh\"",
+    "what": "How much of model i goes into the mix; the shares add up to 1."
+   }
+  },
+  "order": [
+   "theta",
+   "sum",
+   "lam"
+  ],
+  "where": {
+   "group": "RL · Models",
+   "after": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_models",
+     "n": 2
+    }
+   ],
+   "before": [
+    {
+     "id": "win_rate_eval",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "rewarded_soups"
+   ]
+  }
+ },
+ "modpo_trainer": {
+  "tex": [
+   "[[L]] = -[[log]]\\,[[sigma]]\\!\\left(\\frac{1}{w_0}\\Big[[[beta]]\\Big([[log]]\\frac{[[pi]]([[yw]])}{[[ref]]([[yw]])} - [[log]]\\frac{[[pi]]([[yl]])}{[[ref]]([[yl]])}\\Big) - w_{\\text{rest}}\\big(r_{\\text{rest}}([[yw]]) - r_{\\text{rest}}([[yl]])\\big)\\Big]\\right)"
+  ],
+  "plain": "Start from DPO's gap between {{yw:the chosen}} and {{yl:the rejected}} answer. Subtract how much better the chosen answer already is on the other objectives (their reward difference, weighted), and divide by the main objective's weight w₀. Small w₀ lets the other objectives dominate; w₀ near 1 is plain DPO.",
+  "example": "β × log-ratio gap = 0.6, the other objective scores the chosen answer 0.2 lower (margin −0.2), w₀ = 0.5, w_rest = 0.5: (1/0.5) × (0.6 − 0.5 × (−0.2)) = 2 × 0.7 = 1.4, loss −log σ(1.4) = 0.22.",
+  "role": "In place of the DPO Trainer when there is more than one goal. Train it once per w₀ with a Pareto Sweep.",
+  "parts": {
+   "L": {
+    "tex": "\\mathcal{L}",
+    "color": "#94a3b8",
+    "name": "The loss",
+    "say": "\"loss\"",
+    "what": "The number training tries to make smaller. Lower loss means the model behaves more like the objective wants."
+   },
+   "log": {
+    "tex": "\\log",
+    "color": "#f472b6",
+    "name": "Logarithm",
+    "say": "\"log\"",
+    "what": "The log turns tiny probabilities into manageable numbers and turns multiplying into adding. log 1 = 0, and the log of a probability below 1 is negative. −log(p) is the \"surprise\": 0 when p = 1, large when p is small."
+   },
+   "sigma": {
+    "tex": "\\sigma",
+    "color": "#f472b6",
+    "name": "The sigmoid function",
+    "say": "sigma: \"SIG-muh\"",
+    "what": "Here σ (sigma) is a squashing function. It turns any number into a value between 0 and 1: big positive numbers become nearly 1, big negative numbers nearly 0, and 0 becomes exactly 0.5. Read σ(z) as \"the probability that the first one wins\"."
+   },
+   "beta": {
+    "tex": "\\beta",
+    "color": "#38bdf8",
+    "name": "Beta: how strongly to stay close to the reference",
+    "say": "beta: \"BAY-tuh\"",
+    "what": "A dial. A bigger β (beta) means \"change the model less, stay near the frozen copy\". A smaller β lets the model move further to fit the data."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   },
+   "yw": {
+    "tex": "y_w",
+    "color": "#4ade80",
+    "name": "The chosen answer",
+    "say": "y sub w (w for win)",
+    "what": "The answer people (or a judge) preferred for this prompt."
+   },
+   "ref": {
+    "tex": "\\pi_{\\mathrm{ref}}",
+    "color": "#a78bfa",
+    "name": "The reference model: a frozen copy of the policy",
+    "say": "pi sub ref: \"pie ref\"",
+    "what": "The same kind of probability as π_θ, but from a copy of the model that was frozen at the start of this stage and never changes. Comparing against it measures how far training has moved the model."
+   },
+   "yl": {
+    "tex": "y_l",
+    "color": "#f87171",
+    "name": "The rejected answer",
+    "say": "y sub l (l for lose)",
+    "what": "The answer that lost the comparison for this prompt."
+   }
+  },
+  "order": [
+   "L",
+   "log",
+   "sigma",
+   "beta",
+   "pi",
+   "yw",
+   "ref",
+   "yl"
+  ],
+  "box": [
+   {
+    "ref": "policy",
+    "type_id": "policy_slot",
+    "role": "trainable",
+    "why": "Loaded from the model input. This is the copy that learns.",
+    "allowed": [
+     "policy_slot"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "ref",
+    "type_id": "reference_model",
+    "role": "frozen",
+    "why": "A copy of the policy's starting weights that never changes. The KL or DPO term measures distance from it.",
+    "allowed": [
+     "reference_model",
+     "ref_precomputed",
+     "ref_checkpoint",
+     "ref_refreshed"
+    ],
+    "active_when": null,
+    "relation": "frozen copy at the start"
+   }
+  ],
+  "where": {
+   "group": "RL · Trainers",
+   "after": [
+    {
+     "id": "sft_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "preference_dataset",
+     "port": "in_pairs",
+     "n": 1
+    },
+    {
+     "id": "llm_judge_reward",
+     "port": "in_margins",
+     "n": 1
+    },
+    {
+     "id": "pareto_sweep",
+     "port": "in_addons",
+     "n": 1
+    },
+    {
+     "id": "seed_replicates",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "win_rate_eval",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "safety_eval",
+     "port": "in_model",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "modpo_front"
+   ]
+  }
+ },
+ "pareto_sweep": {
+  "plain": "Runs one training job per weighting and compares the runs on every objective. A run is on the Pareto front when no other run is at least as good on every objective and better on one.",
+  "example": "Weights 0.1, 0.5 and 0.9 give runs scoring (helpful, harmless) = (0.55, 0.92), (0.70, 0.85) and (0.82, 0.60). None beats another on both, so all three are on the front; a run at (0.60, 0.80) would not be, because (0.70, 0.85) beats it on both.",
+  "role": "Plugs into a trainer's add-ons port. It varies the Reward Combiner's weights, or MODPO's w₀.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Evaluation & Ablation",
+   "after": [],
+   "before": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_addons",
+     "n": 1
+    },
+    {
+     "id": "modpo_trainer",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "modpo_front",
+    "pareto_reward_weights"
    ]
   }
  },

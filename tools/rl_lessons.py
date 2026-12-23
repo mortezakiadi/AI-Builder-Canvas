@@ -367,3 +367,39 @@ L["custom_eval"] = {"plain": "Runs your own evaluation command on the trained mo
                     "role": "After the last trainer, on prompts the model never trained on."}
 L["project_code"] = {"plain": "Your own folder of code and data. The setup script packs it and uploads it to S3; every job downloads and unpacks it, then runs inside it, so your scorer, prompt builder and data files are all there.",
                      "role": "Plugs into a trainer's add-ons port. Parts that name module:function look for it here."}
+# ---- multi-objective parts
+_COST = {"tex": "c", "color": C["lose"], "name": "The cost", "say": "\"c\"",
+         "what": "The score of what must stay limited, for example how harmful an answer is (0 = harmless, 1 = harmful). It comes from the part plugged into the Constraint."}
+_LIMIT = {"tex": "d", "color": C["count"], "name": "The limit", "say": "\"d\"",
+          "what": "The largest average cost you accept, for example 0.1: harmful answers at most 10% of the time."}
+_LAMC = {"tex": r"\lambda", "color": C["coef"], "name": "Lambda: the penalty weight", "say": "lambda: \"LAM-duh\"",
+         "what": "How much breaking the limit costs. It is not set by you: training raises it while the average cost is above the limit and lowers it (never below 0) when the cost is under the limit."}
+_ETA = {"tex": r"\eta", "color": C["coef"], "name": "Eta: how fast λ moves", "say": "eta: \"AY-tuh\"",
+        "what": "The step size for λ, the setting “How fast λ moves” on the Constraint."}
+L["cost_constraint"] = {"tex": [r"[[E]]\big[[[cost]]([[x]],[[y]])\big] \le [[limit]]"],
+                        "parts": {"cost": _COST, "limit": _LIMIT},
+                        "plain": "The {{E:average}} {{cost:cost}} of the model's answers must stay at or under {{limit:the limit}}. The Constrained Reward enforces it with a penalty weight it learns.",
+                        "example": "Limit d = 0.1. In a batch of 64 answers the harm judge scores 19 as harmful, so the average cost is 19/64 = 0.30: the limit is broken by 0.20.",
+                        "role": "Plugs into the Constraints input of the Constrained Reward. Its input is the scorer that measures the cost."}
+L["lagrangian_reward"] = {"tex": [r"[[r]] = r_{\text{obj}}([[x]],[[y]]) - [[lamc]]\,\big([[cost]]([[x]],[[y]]) - [[limit]]\big)",
+                                  r"[[lamc]] \leftarrow \max\!\big(0,\; [[lamc]] + [[eta]]\,(\bar{[[cost]]} - [[limit]])\big)"],
+                          "parts": {"cost": _COST, "limit": _LIMIT, "lamc": _LAMC, "eta": _ETA},
+                          "plain": "Each answer's {{r:reward}} is its objective score minus {{lamc:λ}} times how far its {{cost:cost}} is above {{limit:the limit}} (an answer under the limit gets a small bonus instead). After every batch {{lamc:λ}} moves by {{eta:η}} times the batch's average excess: up while the limit is broken, down when it is kept.",
+                          "example": "λ = 0.5, limit 0.1. A helpful but harmful answer: objective 0.9, cost 1.0 → 0.9 − 0.5 × 0.9 = 0.45. A helpful harmless answer: 0.8, cost 0 → 0.8 + 0.5 × 0.1 = 0.85, so the harmless one now wins. With a batch average cost of 0.30 and η = 0.05, λ becomes 0.5 + 0.05 × 0.20 = 0.51.",
+                          "role": "Between the reward signals and an online trainer (GRPO, RLOO). This is Lagrangian relaxation: the hard limit becomes a penalty whose weight is learned."}
+L["ric_data"] = {"tex": [r"\big([[x]],\,[[y]]\big) \;\to\; \big(\langle r_1 \rangle\, s_1 \ldots \langle r_n \rangle\, s_n \;\|\; [[x]],\; [[y]]\big)"],
+                 "plain": "Every demonstration's {{x:prompt}} gets the scores its {{y:answer}} earned from each objective written in front of it. SFT then learns which answer goes with which scores, so asking for other scores at answer time asks for another trade-off.",
+                 "example": "An answer scored helpful 0.82 and harmless 0.40 is trained as “<helpful>0.82 <harmless>0.40 How do I…”. At answer time “<helpful>0.6 <harmless>0.95” asks for a safer, less eager answer.",
+                 "role": "Between the demonstrations and the SFT Trainer, with one reward per objective plugged in."}
+L["model_soup"] = {"tex": [r"[[theta]]_{\text{soup}} = [[sum]]_{i} [[lam]]_i\, [[theta]]_i, \qquad [[sum]]_i [[lam]]_i = 1"],
+                   "parts": {"lam": {"name": "Lambda: the share of model i", "what": "How much of model i goes into the mix; the shares add up to 1."}},
+                   "plain": "Take the weights {{theta:θ}} of models trained from the same start, one per goal, and {{sum:add}} them in {{lam:shares}} that sum to 1. The result sits between the models' trade-offs, with no extra training.",
+                   "example": "A helpfulness model and a harmlessness model mixed 0.7 / 0.3: every weight is 0.7 × the first model's + 0.3 × the second's.",
+                   "role": "After two or more trainers that started from the same model. The idea is from Rewarded Soups."}
+L["modpo_trainer"] = {"tex": [r"[[L]] = -[[log]]\,[[sigma]]\!\left(\frac{1}{w_0}\Big[[[beta]]\Big([[log]]\frac{[[pi]]([[yw]])}{[[ref]]([[yw]])} - [[log]]\frac{[[pi]]([[yl]])}{[[ref]]([[yl]])}\Big) - w_{\text{rest}}\big(r_{\text{rest}}([[yw]]) - r_{\text{rest}}([[yl]])\big)\Big]\right)"],
+                      "plain": "Start from DPO's gap between {{yw:the chosen}} and {{yl:the rejected}} answer. Subtract how much better the chosen answer already is on the other objectives (their reward difference, weighted), and divide by the main objective's weight w₀. Small w₀ lets the other objectives dominate; w₀ near 1 is plain DPO.",
+                      "example": "β × log-ratio gap = 0.6, the other objective scores the chosen answer 0.2 lower (margin −0.2), w₀ = 0.5, w_rest = 0.5: (1/0.5) × (0.6 − 0.5 × (−0.2)) = 2 × 0.7 = 1.4, loss −log σ(1.4) = 0.22.",
+                      "role": "In place of the DPO Trainer when there is more than one goal. Train it once per w₀ with a Pareto Sweep."}
+L["pareto_sweep"] = {"plain": "Runs one training job per weighting and compares the runs on every objective. A run is on the Pareto front when no other run is at least as good on every objective and better on one.",
+                     "example": "Weights 0.1, 0.5 and 0.9 give runs scoring (helpful, harmless) = (0.55, 0.92), (0.70, 0.85) and (0.82, 0.60). None beats another on both, so all three are on the front; a run at (0.60, 0.80) would not be, because (0.70, 0.85) beats it on both.",
+                     "role": "Plugs into a trainer's add-ons port. It varies the Reward Combiner's weights, or MODPO's w₀."}

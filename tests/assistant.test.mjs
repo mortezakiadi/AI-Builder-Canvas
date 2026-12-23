@@ -202,7 +202,7 @@ test("TRL export uses the documented classes and arguments", () => {
   assert.match(grpo, /num_generations=8/);
   assert.match(grpo, /use_vllm=True/);
   assert.match(grpo, /reward_funcs=\[accuracy_reward, format_reward\]/);
-  assert.match(grpo, /reward_weights=\[1, 0.2\]/);
+  assert.match(grpo, /reward_weights=rlc_weights\(\[1, 0.2\]\)/);
   const dpo = R.trlScript(R.build(fromPattern("pattern_sft_then_dpo"), cat));
   assert.match(dpo, /from trl import SFTConfig, SFTTrainer/);
   assert.match(dpo, /model="stage1-sft"/);
@@ -380,4 +380,22 @@ test("the Post-Training-with-RL pattern in the palette exports the same run as t
   assert.match(script, /rlc_scorer\("task\.reward:batch_rewards", "outcome", name="scorer_n\d+", mode="hybrid"\)/);
   assert.match(script, /use_vllm=True,\n\s+vllm_mode="colocate",\n\s+vllm_gpu_memory_utilization=0.25/);
   assert.match(script, /per_device_train_batch_size=4,\n\s+gradient_accumulation_steps=16,\n\s+num_train_epochs=2/);
+});
+test("multi-objective parts export: Lagrangian constraint, Pareto sweep jobs, soups, RiC and MODPO", () => {
+  const I = require("../host/infra.js");
+  const lag = R.trlScript(R.build(fromPattern("pattern_safe_rlhf_lagrangian"), cat));
+  assert.match(lag, /rlc_lagrangian\(\[judge_reward_n\d+\], rlc_weights\(\[1\]\), \[\n\s+dict\(name="harm", fn=judge_reward_n\d+, sense="at most", limit=0.1/);
+  assert.match(lag, /reward_funcs=constrained_reward_n\d+/);
+  const pf = I.build(fromPattern("pattern_pareto_reward_weights"), cat).files;
+  const sweep = Object.keys(pf).filter(f => /11-stage1-2-train-grpo-w/.test(f));
+  assert.equal(sweep.length, 5);
+  assert.match(pf["k8s/11-stage1-2-train-grpo-w0-3.yaml"], /RLC_WEIGHTS\n\s+value: '\[0.3,0.7\]'/);
+  assert.ok(pf["deploy/pareto.py"]);
+  const soup = R.trlScript(R.build(fromPattern("pattern_rewarded_soups"), cat));
+  assert.match(soup, /rlc_soup\(\["stage1-grpo", "stage2-grpo"\], \[0.5, 0.5\]/);
+  const sf = I.build(fromPattern("pattern_rewarded_soups"), cat).files["k8s/13-stage3-2-train-soup.yaml"];
+  assert.ok(!/nvidia.com\/gpu: /.test(sf.replace(/tolerations[\s\S]*?effect: NoSchedule/g, "")), "the soup runs on CPU");
+  assert.match(R.trlScript(R.build(fromPattern("pattern_rewards_in_context"), cat)), /rlc_ric\(train_dataset_1, \[judge_reward_n\d+, judge_reward_n\d+\], \["helpful", "harmless"\]/);
+  const mo = R.trlScript(R.build(fromPattern("pattern_modpo_front"), cat));
+  assert.match(mo, /rlc_modpo\("stage1-sft", args_2, train_dataset_2, margins=\[judge_reward_n\d+\], w=rlc_weights\(\[0.5\]\)\[0\], beta=0.1/);
 });

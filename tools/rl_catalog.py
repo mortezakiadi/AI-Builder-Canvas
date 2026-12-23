@@ -29,7 +29,7 @@ RL_GROUPS = [
 # New port types used by the RL palettes.
 RL_PORT_TYPES = [
     "prompts", "demos", "pref_pairs", "labels", "model", "ref_model", "critic",
-    "reward_fn", "rollouts", "regularizer", "framework", "env", "addon",
+    "reward_fn", "rollouts", "regularizer", "framework", "env", "addon", "constraint",
 ]
 
 RL_ALLOW = {
@@ -41,6 +41,7 @@ RL_ALLOW = {
     "ref_model": ["ref_model"],
     "critic": ["critic"],
     "reward_fn": ["reward_fn"],
+    "constraint": ["constraint"],
     "rollouts": ["rollouts"],
     "regularizer": ["regularizer", "addon"],
     "framework": ["framework", "addon"],
@@ -252,6 +253,18 @@ comp("pair_builder", "Pair Builder (best vs worst)", D,
      [integer("pairs_per_prompt", "Pairs per prompt", 1, 1, 8), num("min_margin", "Minimum score gap", 0.1, 0, 10)],
      ["dpo_trainer"], glyph="scale")
 
+comp("ric_data", "Rewards-in-Context Data (RiC)", D,
+     "Scores every demonstration with each connected reward and writes the scores into its prompt, such as <helpful>0.82 <harmless>0.40. SFT on this data teaches the model to write the answer that fits the scores it is asked for, so at answer time you choose the trade-off by writing the scores you want.",
+     [pin("demos", "demos", True), pin("rewards", "reward_fn", True, label="one reward per objective"), pout("demos", "demos")], "data",
+     [text("names", "Objective names, in connection order", "helpful, harmless"),
+      integer("decimals", "Decimals in the scores", 2, 0, 4)],
+     ["sft_trainer", "llm_judge_reward"],
+     lesson("A data step: (prompt, answer) becomes (scores + prompt, answer).",
+            "Several goals and one model that should serve many trade-offs, without RL.",
+            pitfalls=["The scores must vary across the data; a goal every answer scores the same on teaches nothing.",
+                      "At answer time ask only for scores the data contained; far outside that range the model has never seen an example."],
+            papers=["Yang et al. 2024, Rewards-in-Context (ICML, arXiv 2402.10207)"]), glyph="sparkle")
+
 # ---------------------------------------------------------------------------
 # RL · Models
 # ---------------------------------------------------------------------------
@@ -269,6 +282,19 @@ comp("teacher_model", "Teacher Model", M,
      "A stronger model used to write demonstrations or to judge. It is never trained here.",
      [pout("model", "model")], "base", [text("model_id", "Model id", "a larger open model or an API model")],
      ["synthetic_generator"], glyph="brain")
+
+comp("model_soup", "Model Soup (Rewarded Soups)", M,
+     "Mixes the weights of several models trained from the same start, one per goal, into one model: weights = Σ mix_i × model_i. Changing the mix gives another trade-off without training again.",
+     [pin("models", "model", True, label="two or more trained models, in connection order"), pout("model", "model")], "optimize",
+     [text("mix", "Mix, one share per model", "0.5, 0.5", "Shares are normalised to add up to 1."),
+      choice("dtype", "Saved as", "bfloat16", ["bfloat16", "float32"])],
+     ["grpo_trainer", "pareto_sweep"],
+     lesson("A weight average of models that share a starting point. It runs on CPU in a few minutes.",
+            "One model per goal is already trained and you want the points between them.",
+            math="theta_soup = sum_i lambda_i * theta_i,   sum_i lambda_i = 1",
+            pitfalls=["Only works for models fine-tuned from the same starting model; from different starts the average is broken.",
+                      "Evaluate several mixes: the best point for your use is rarely 50/50."],
+            papers=["Ramé et al. 2023, Rewarded soups (NeurIPS, arXiv 2306.04488)"]), method="soup", glyph="plus")
 
 comp("reference_model", "Reference Model (frozen)", M,
      "A frozen copy of the policy at the start of this stage. The KL term and DPO's loss measure how far the policy has moved away from it.",
@@ -398,6 +424,37 @@ comp("reward_combiner", "Reward Combiner", R,
      [choice("aggregation", "Aggregation", "sum_then_normalize", ["sum_then_normalize", "normalize_then_sum"], src="trl", trl="multi_objective_aggregation",
              hint="TRL GRPO default is sum_then_normalize.")],
      ["answer_verifier", "format_reward"], glyph="plus")
+
+# ---- multi-objective: constraints with a Lagrangian penalty (Safe RLHF, Dai et al. 2023, arXiv 2310.12773)
+comp("cost_constraint", "Constraint (cost limit)", R,
+     "Turns one score into a limit the model must respect, for example: harmful answers at most 10% of the time. The score plugged in is the cost; the Constrained Reward penalises the model only while the limit is broken.",
+     [pin("cost", "reward_fn", True, label="the cost: a judge, scorer or checker that measures what must stay limited"), pout("constraint", "constraint")], "reward",
+     [text("name", "Name", "harm"),
+      choice("sense", "Keep the batch average", "at most", ["at most", "at least"]),
+      num("limit", "Limit", 0.1, -1000, 1000, hint="On the cost's own scale; a judge here scores 0 to 1."),
+      num("lambda_init", "Starting penalty weight λ", 0.0, 0, 1000),
+      num("lambda_lr", "How fast λ moves", 0.05, 0, 100, [0.01, 0.2], "After each batch: λ ← λ + this × (average cost − limit), never below 0."),
+      num("lambda_max", "Largest λ", 10.0, 0, 10000)],
+     ["lagrangian_reward", "llm_judge_reward", "custom_scorer"],
+     lesson("A limit on one score, with its own penalty weight λ that the training adjusts.",
+            "One goal must stay within a bound (harm, length, cost, refusals) while another is maximised.",
+            pitfalls=["The limit must be reachable; if it is not, λ grows to its maximum and the main goal is ignored.",
+                      "Check the cost on held-out prompts too; the training cost only shows the training prompts."],
+            papers=["Dai et al. 2023, Safe RLHF (arXiv 2310.12773)"]), glyph="shield")
+
+comp("lagrangian_reward", "Constrained Reward (Lagrangian)", R,
+     "Maximises the objective while keeping every connected constraint within its limit. Each answer's reward is the objective minus λ × (cost − limit) for each constraint, and λ is raised while the limit is broken and lowered when it is kept (Lagrangian relaxation).",
+     [pin("objective", "reward_fn", True, label="what to maximise: one reward, or a Reward Combiner"),
+      pin("constraints", "constraint", True, label="one or more constraints"), pout("reward", "reward_fn")], "reward",
+     [choice("update", "Update λ", "every batch", ["every batch", "fixed (never update)"],
+             "Fixed λ turns this into a plain weighted sum with a penalty, which is the no-constraint baseline to compare against.")],
+     ["cost_constraint", "grpo_trainer", "rloo_trainer"],
+     lesson("A reward function that wraps the objective and the costs, and keeps one λ per constraint that it updates after every batch.",
+            "Helpful under a harm limit, correct under a length limit: any goal that must not be bought by breaking a bound.",
+            math="r = r_obj(x,y) - sum_i lambda_i * ( c_i(x,y) - d_i ),   lambda_i <- max(0, lambda_i + eta * ( mean c_i - d_i ))",
+            pitfalls=["λ is learned per GPU process from that process's batches; with many GPUs the values differ slightly.",
+                      "Watch the λ curve: a λ that keeps climbing means the limit cannot be met."],
+            papers=["Dai et al. 2023, Safe RLHF (arXiv 2310.12773)"]), glyph="scale")
 
 comp("reward_normalizer", "Reward Normalizer / Clipper", R,
      "Whitens rewards to mean 0 and std 1, and clips outliers. Stabilises PPO with a learned reward model.",
@@ -623,6 +680,29 @@ comp("spin_trainer", "SPIN Trainer (self-play)", T,
             papers=["Chen et al. 2024, Self-Play Fine-Tuning Converts Weak Language Models to Strong Language Models (ICML)"]),
      method="spin", glyph="loop")
 
+# MODPO follows the official code (github.com/ZHZisZZ/modpo, src/trainer/modpo_trainer.py, checked
+# 2026-12-22): the DPO log-ratio gap minus a margin from the other objectives' rewards, divided by w0.
+comp("modpo_trainer", "MODPO Trainer (multi-objective DPO)", T,
+     "DPO on one objective's preference pairs, with the other objectives added as a margin from their reward signals. Training once per weight w gives a Pareto front of models without any RL.",
+     [pin("model", "model", True), pin("pairs", "pref_pairs", True, label="preference pairs for the main objective"),
+      pin("margins", "reward_fn", True, label="one reward per other objective"), pin("ref", "ref_model", True), ADDON,
+      pout("model", "model"), pout("metrics", "metric")], "optimize",
+     [lr(5e-7, src="modpo", rec=(1e-7, 5e-6)),
+      num("w", "Weight of the main objective w0", 0.5, 0.01, 1, [0.1, 0.9], "The other objectives share 1 − w0 equally. Sweep it for the Pareto front.", "modpo"),
+      num("beta", "Beta", 0.1, 0.001, 5, [0.05, 0.5], src="modpo"),
+      integer("epochs", "Epochs", 1, 1, 10),
+      integer("max_length", "Max length", 1024, 16, 131072),
+      integer("per_device_train_batch_size", "Pairs per GPU per micro-batch", 4, 1, 512),
+      integer("gradient_accumulation_steps", "Gradient accumulation steps", 4, 1, 1024)],
+     ["dpo_trainer", "pareto_sweep", "preference_dataset"],
+     lesson("The margin is computed once for every pair before training, from the other objectives' scores of the chosen and the rejected answer.",
+            "You have preference pairs for one goal and a scorer for the others, and want several trade-offs cheaply.",
+            math="L = - log sigmoid( (1/w0) * [ beta*(log pi/pi_ref (y_w) - log pi/pi_ref (y_l)) - w_rest . (r_rest(y_w) - r_rest(y_l)) ] )",
+            pitfalls=["Put the margin rewards on comparable scales (0 to 1); a large-scale margin swamps the preference signal.",
+                      "As with DPO, start from an SFT model."],
+            papers=["Zhou et al. 2024, Beyond One-Preference-Fits-All Alignment: MODPO (ACL Findings, arXiv 2310.03708)"]),
+     method="modpo", glyph="scale")
+
 # ---------------------------------------------------------------------------
 # RL · Objective & Regularization
 # ---------------------------------------------------------------------------
@@ -702,6 +782,18 @@ comp("ablation_sweep", "Ablation Sweep", E,
      ["seed_replicates", "experiment_tracker"],
      lesson("A list of runs that differ in exactly one setting.", "Before claiming any improvement.",
             pitfalls=["Change one variable at a time.", "With fewer than 3 seeds per setting, most RL differences are noise."]), glyph="flask")
+
+comp("pareto_sweep", "Pareto Sweep (reward weights)", E,
+     "Trains the same stage once per weighting of its objectives, then marks the runs that no other run beats on every objective. Those runs are the Pareto front: each is a different best trade-off.",
+     [pout("sweep", "control")], "ablation",
+     [text("weights", "Weights of the first objective", "0.1, 0.3, 0.5, 0.7, 0.9",
+           "For a Reward Combiner the other rewards share the rest equally; for MODPO this is w0.")],
+     ["reward_combiner", "modpo_trainer", "model_soup"],
+     lesson("One training job per weighting, run one after another, each with its own output folder.",
+            "Before choosing weights: see what each trade-off costs on every objective.",
+            math="run k: r = w_k * r_1 + (1 - w_k)/(n-1) * (r_2 + ... + r_n)",
+            pitfalls=["Compare the runs on held-out prompts, not only on training rewards.", "Each weighting is a full training run; start with 3 to 5 weights."],
+            papers=["Ramé et al. 2023 and Zhou et al. 2024 both report fronts made this way"]), glyph="chart")
 
 comp("seed_replicates", "Seed Replicates", E,
      "Repeats one configuration with different random seeds to measure run-to-run variance.",
@@ -837,6 +929,7 @@ TRAINER_BOXES = {
     "dpo_trainer": {"children": [_POLICY, _ref(_REF_ALL)], "relations": [_REL_COPY], "port_slots": {"in_ref": "ref"}},
     "ipo_trainer": {"children": [_POLICY, _ref(_REF_ALL)], "relations": [_REL_COPY], "port_slots": {"in_ref": "ref"}},
     "kto_trainer": {"children": [_POLICY, _ref(_REF_ALL)], "relations": [_REL_COPY], "port_slots": {"in_ref": "ref"}},
+    "modpo_trainer": {"children": [_POLICY, _ref(_REF_ALL)], "relations": [_REL_COPY], "port_slots": {"in_ref": "ref"}},
     "spin_trainer": {"children": [_POLICY,
                                   {"ref": "ref", "type_id": "reference_model", "role": "frozen", "allowed": ["reference_model"],
                                    "why": "Last round's model, frozen. In round 1 it is the starting model. The loss measures how far this round moves away from it."},
@@ -857,7 +950,8 @@ for _cid in TRAINER_BOXES:
 FRAMEWORKS = {
     # TRL has no SPIN trainer; the canvas exports SPIN as rounds of TRL's DPOTrainer,
     # which is what the official SPIN code does with its own copy of the DPO loss.
-    "fw_trl": {"name": "TRL", "methods": ["sft", "reward", "grpo", "rloo", "dpo", "ipo", "kto", "spin"],
+    # MODPO and model soups are written by the canvas itself (a small trainer and a weight average) and run in the TRL image.
+    "fw_trl": {"name": "TRL", "methods": ["sft", "reward", "grpo", "rloo", "dpo", "ipo", "kto", "spin", "modpo", "soup"],
                "experimental": ["ppo", "orpo", "online_dpo", "simpo"],
                "imports": {"sft": "from trl import SFTConfig, SFTTrainer", "reward": "from trl import RewardConfig, RewardTrainer",
                            "grpo": "from trl import GRPOConfig, GRPOTrainer", "rloo": "from trl import RLOOConfig, RLOOTrainer",

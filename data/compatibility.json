@@ -34,7 +34,8 @@
   "regularizer",
   "framework",
   "env",
-  "addon"
+  "addon",
+  "constraint"
  ],
  "allow": {
   "text": [
@@ -168,6 +169,9 @@
   "reward_fn": [
    "reward_fn"
   ],
+  "constraint": [
+   "constraint"
+  ],
   "rollouts": [
    "rollouts"
   ],
@@ -256,6 +260,7 @@
   "ref_model->ref_model": "cached",
   "critic->critic": "data",
   "reward_fn->reward_fn": "feedback",
+  "constraint->constraint": "data",
   "rollouts->rollouts": "data",
   "regularizer->regularizer": "data",
   "regularizer->addon": "control",
