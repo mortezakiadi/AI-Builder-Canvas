@@ -7,60 +7,6 @@
   "patterns": true
  },
  {
-  "name": "RL · Data & Feedback",
-  "color": "#38bdf8",
-  "blurb": "What you learn from: prompts, demonstrations, preference pairs, thumbs up/down.",
-  "rl": true
- },
- {
-  "name": "RL · Models",
-  "color": "#a78bfa",
-  "blurb": "The policy you train and the frozen or helper models around it.",
-  "rl": true
- },
- {
-  "name": "RL · Reward Signals",
-  "color": "#f59e0b",
-  "blurb": "Where the score for a completion comes from.",
-  "rl": true
- },
- {
-  "name": "RL · Rollout & Sampling",
-  "color": "#22d3ee",
-  "blurb": "How completions are generated, filtered and picked.",
-  "rl": true
- },
- {
-  "name": "RL · Trainers",
-  "color": "#34d399",
-  "blurb": "The post-training algorithms: SFT, reward modelling, PPO, GRPO, DPO and friends.",
-  "rl": true
- },
- {
-  "name": "RL · Objective & Regularization",
-  "color": "#f472b6",
-  "blurb": "Pieces that keep the policy close to where it started.",
-  "rl": true
- },
- {
-  "name": "RL · Evaluation & Ablation",
-  "color": "#4ade80",
-  "blurb": "How you prove the change helped, and which part of it helped.",
-  "rl": true
- },
- {
-  "name": "RL · Frameworks & Infra",
-  "color": "#f87171",
-  "blurb": "Which library runs the job and on what hardware.",
-  "rl": true
- },
- {
-  "name": "RL · Deploy",
-  "color": "#60a5fa",
-  "blurb": "Merge, register and serve the trained policy.",
-  "rl": true
- },
- {
   "name": "Data & Tokenization",
   "color": "#38bdf8",
   "blurb": "",

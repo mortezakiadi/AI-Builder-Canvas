@@ -2,7 +2,7 @@ r"""Lessons for the general AI building blocks, part B: inference, serving,
 hardware, memory, networking, context, evaluation, agents, multimodal, safety,
 AWS, and the parts that live inside the new general boxes.
 """
-from rl_lessons import C
+from pieces import C
 
 G = {}
 

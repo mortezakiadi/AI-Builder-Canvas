@@ -47,7 +47,7 @@ CHAT = {"model": os.environ.get("RLC_CHAT_MODEL", "us.anthropic.claude-sonnet-5-
 MAX_CHAT_MESSAGES, MAX_CHAT_TEXT, MAX_CONTEXT = 40, 24_000, 160_000
 # Your designs are saved as files in your home folder, never inside this repository,
 # so they survive restarts, other ports and a cleared browser, and are never pushed.
-HOME = os.environ.get("RLC_HOME") or os.path.join(os.path.expanduser("~"), ".rl-canvas")
+HOME = os.environ.get("RLC_HOME") or os.path.join(os.path.expanduser("~"), ".ai-builder-canvas")
 DESIGNS = os.path.join(HOME, "designs")
 MAX_DESIGN = 2_000_000
 

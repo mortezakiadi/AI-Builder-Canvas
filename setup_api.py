@@ -1,6 +1,6 @@
 """Account and project settings for Deploy, read from this computer (used by serve.py).
 
-Nothing here is written into the repository. Settings live in ~/.rl-canvas (or RLC_HOME):
+Nothing here is written into the repository. Settings live in ~/.ai-builder-canvas (or RLC_HOME):
   account.json   the AWS profile and Region you chose (no secrets)
   secrets.json   tokens you typed into the canvas, readable only by your user (0600)
 Tokens are never sent back to the browser; the API only says whether one is set.
@@ -25,7 +25,7 @@ SKIP_DIRS = {".git", "node_modules", "__pycache__", "results", ".venv", "venv", 
 
 
 def home() -> str:
-    return os.environ.get("RLC_HOME") or os.path.join(os.path.expanduser("~"), ".rl-canvas")
+    return os.environ.get("RLC_HOME") or os.path.join(os.path.expanduser("~"), ".ai-builder-canvas")
 
 
 def _read(name: str) -> dict:

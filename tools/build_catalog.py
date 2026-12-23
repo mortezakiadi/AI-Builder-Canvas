@@ -24,14 +24,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
-import rl_catalog as rc  # noqa: E402
-import rl_scenarios as rs  # noqa: E402
-import rl_lessons as rlz  # noqa: E402
+# The AI Builder Canvas carries the general AI building blocks. The RL palettes live in the
+# RL Builder (github.com/mortezakiadi/RL-Builder-Canvas); the RL hooks below stay empty here.
+from types import SimpleNamespace  # noqa: E402
+import pieces  # noqa: E402
+import general_core as gcore  # noqa: E402
+rc = SimpleNamespace(COMPONENTS=[], RL_PORT_TYPES=[], RL_ALLOW={}, RL_ALLOW_EXTRA={}, RL_FLOW={}, TRAINER_BOXES={},
+                     FRAMEWORKS={}, STAGES=gcore.STAGES, RL_GROUPS=[])
+rs = SimpleNamespace(SCENARIOS=gcore.SCENARIOS, WIZARD=gcore.WIZARD)
+rlz = SimpleNamespace(L={}, PIECES=pieces.PIECES)
 import general_boxes as gbx  # noqa: E402
 import general_lessons_a as gla  # noqa: E402
 import general_lessons_b as glb  # noqa: E402
 import greek as gk  # noqa: E402
-import rl_concepts as rcn  # noqa: E402
+rcn = SimpleNamespace(CONCEPTS=gcore.CONCEPTS)
 import re  # noqa: E402
 
 BASE = os.path.join(HERE, "base")
@@ -355,10 +361,13 @@ def main():
     for c in base_components:
         c["related"] = [r for r in c.get("related", []) if r not in REMOVED]
         c["general"] = True
+        c.setdefault("stage", gcore.STAGE_OF_GROUP.get(c["category"], "model"))
     rl_components = rc.COMPONENTS
     for (gid, name, catg, desc, _role) in gbx.INTERNAL:
         base_components.append({"id": gid, "display_name": name, "category": catg, "description": desc, "icon": f"icons/{gid}.svg",
                                 "ports": [], "related": [], "is_container": False, "general": True, "internal": True, "params": []})
+    for c in base_components:
+        c.setdefault("stage", gcore.STAGE_OF_GROUP.get(c["category"], "model"))
     for gid in gbx.NEW_BOXES:
         next(c for c in base_components if c["id"] == gid)["is_container"] = True
     ids = [c["id"] for c in base_components + rl_components]
@@ -447,7 +456,8 @@ def main():
                        if not ({n["type_id"] for n in v["nodes"]} & REMOVED)}
     base_paths = [p for p in load("guided_paths.json") if not ({s.get("type_id") for s in p["steps"]} & REMOVED)]
     examples = {k: v for k, v in load("data_examples.json").items() if k not in REMOVED}
-    examples.update(RL_EXAMPLES)
+    if rc.COMPONENTS:
+        examples.update(RL_EXAMPLES)
 
     # scenarios -> patterns + guided paths
     patterns, paths, scenarios_out, concept_paths = {}, [], [], {}

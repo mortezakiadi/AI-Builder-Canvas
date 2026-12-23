@@ -2,9 +2,9 @@ r"""Lessons for the general AI building blocks, part A:
 Data & Tokenization, Transformer Architecture, Alternative Architectures,
 Training, Training Optimization, Quantization.
 
-Same format as rl_lessons.py. Pieces in GP are shared by both general files.
+Same format in both files. Pieces in GP are shared by both general files.
 """
-from rl_lessons import C
+from pieces import C
 
 GP = {
     "Wm": {"tex": "W", "color": C["policy"], "name": "A weight matrix", "what": "A grid of learned numbers. Multiplying by it mixes the input's features into new ones."},

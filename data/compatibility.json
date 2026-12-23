@@ -21,21 +21,7 @@
   "image",
   "audio",
   "video",
-  "multimodal_embeddings",
-  "prompts",
-  "demos",
-  "pref_pairs",
-  "labels",
-  "model",
-  "ref_model",
-  "critic",
-  "reward_fn",
-  "rollouts",
-  "regularizer",
-  "framework",
-  "env",
-  "addon",
-  "constraint"
+  "multimodal_embeddings"
  ],
  "allow": {
   "text": [
@@ -103,8 +89,7 @@
   ],
   "compute": [
    "compute",
-   "interconnect",
-   "addon"
+   "interconnect"
   ],
   "interconnect": [
    "interconnect",
@@ -119,8 +104,7 @@
    "control"
   ],
   "control": [
-   "control",
-   "addon"
+   "control"
   ],
   "image": [
    "image",
@@ -144,48 +128,6 @@
    "multimodal_embeddings",
    "hidden_states",
    "embeddings"
-  ],
-  "prompts": [
-   "prompts"
-  ],
-  "demos": [
-   "demos"
-  ],
-  "pref_pairs": [
-   "pref_pairs"
-  ],
-  "labels": [
-   "labels"
-  ],
-  "model": [
-   "model"
-  ],
-  "ref_model": [
-   "ref_model"
-  ],
-  "critic": [
-   "critic"
-  ],
-  "reward_fn": [
-   "reward_fn"
-  ],
-  "constraint": [
-   "constraint"
-  ],
-  "rollouts": [
-   "rollouts"
-  ],
-  "regularizer": [
-   "regularizer",
-   "addon"
-  ],
-  "framework": [
-   "framework",
-   "addon"
-  ],
-  "env": [
-   "env",
-   "addon"
   ]
  },
  "flow": {
@@ -249,24 +191,6 @@
   "video->embeddings": "data",
   "multimodal_embeddings->multimodal_embeddings": "data",
   "multimodal_embeddings->hidden_states": "data",
-  "multimodal_embeddings->embeddings": "data",
-  "compute->addon": "control",
-  "control->addon": "control",
-  "prompts->prompts": "data",
-  "demos->demos": "data",
-  "pref_pairs->pref_pairs": "data",
-  "labels->labels": "data",
-  "model->model": "data",
-  "ref_model->ref_model": "cached",
-  "critic->critic": "data",
-  "reward_fn->reward_fn": "feedback",
-  "constraint->constraint": "data",
-  "rollouts->rollouts": "data",
-  "regularizer->regularizer": "data",
-  "regularizer->addon": "control",
-  "framework->framework": "data",
-  "framework->addon": "control",
-  "env->env": "data",
-  "env->addon": "control"
+  "multimodal_embeddings->embeddings": "data"
  }
 }

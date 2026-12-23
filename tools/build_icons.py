@@ -10,7 +10,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import rl_catalog as rc  # noqa: E402
+from build_catalog import rc  # noqa: E402  (empty here: the RL palettes live in the RL Builder)
 import general_boxes as gbx  # noqa: E402
 from build_catalog import GENERAL_COLORS  # noqa: E402
 

@@ -953,7 +953,7 @@ BUCKET=${Pj.bucket || ""}
 # Your Project Code folder${project ? " (from the Project Code part on the canvas)" : " (none on the canvas)"}.
 PROJECT_DIR=${Pj.project_dir || (project ? project.folder : "")}
 # A Hugging Face token, only for gated models. Leave it empty: setup.sh reads the token you saved in the
-# canvas (~/.rl-canvas/secrets.json) or your huggingface-cli login, so it never sits in this file.
+# canvas (~/.ai-builder-canvas/secrets.json) or your huggingface-cli login, so it never sits in this file.
 HF_TOKEN=
 # A trial run (bash deploy/run.sh trial) stops each stage after this many steps and uses this many rows.
 TRIAL_MAX_STEPS=${Pj.trial_steps || 3}
@@ -997,7 +997,7 @@ ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 BUCKET=\${BUCKET:-rl-canvas-$ACCOUNT-$AWS_REGION}
 # The Hugging Face token: this file, or the one saved in the canvas, or your huggingface-cli login.
 if [ -z "\${HF_TOKEN:-}" ]; then
-  HF_TOKEN=$(python3 -c "import json,os; p=os.path.expanduser('~/.rl-canvas/secrets.json'); t=os.path.expanduser('~/.cache/huggingface/token'); print((json.load(open(p)).get('HF_TOKEN','') if os.path.exists(p) else '') or (open(t).read().strip() if os.path.exists(t) else ''))" 2>/dev/null || true)
+  HF_TOKEN=$(python3 -c "import json,os; p=os.path.expanduser('~/.ai-builder-canvas/secrets.json'); t=os.path.expanduser('~/.cache/huggingface/token'); print((json.load(open(p)).get('HF_TOKEN','') if os.path.exists(p) else '') or (open(t).read().strip() if os.path.exists(t) else ''))" 2>/dev/null || true)
 fi
 REGISTRY="$ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
 IMAGE_TAG=v1

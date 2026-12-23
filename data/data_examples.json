@@ -209,58 +209,5 @@
   "in": "KV cache (variable lengths)",
   "out": "fixed-size pages, no fragmentation",
   "note": "Virtual-memory-style paging → high concurrency without wasted memory."
- },
- "prompt_dataset": {
-  "in": "—",
-  "out": "{\"prompt\": \"What is 17 x 23?\", \"answer\": \"391\"}",
-  "note": "The model sees only the prompt. The answer column is the hidden answer key the verifier checks against."
- },
- "sft_dataset": {
-  "in": "—",
-  "out": "{\"messages\": [{\"role\":\"user\",\"content\":\"Summarise...\"},{\"role\":\"assistant\",\"content\":\"The text says...\"}]}"
- },
- "preference_dataset": {
-  "in": "—",
-  "out": "{\"prompt\": \"Explain DNS\", \"chosen\": \"DNS maps names to IP addresses...\", \"rejected\": \"DNS is a website.\"}"
- },
- "binary_feedback_dataset": {
-  "in": "—",
-  "out": "{\"prompt\": \"...\", \"completion\": \"...\", \"label\": true}"
- },
- "answer_verifier": {
-  "in": "completion \"... <answer>391</answer>\", reference \"391\"",
-  "out": "reward 1.0",
-  "note": "A wrong or missing answer scores 0.0."
- },
- "grpo_trainer": {
-  "in": "1 prompt -> G=4 answers with rewards [1, 0, 0, 1]",
-  "out": "advantages [+0.87, -0.87, -0.87, +0.87]",
-  "note": "Mean 0.5, standard deviation 0.577. Each advantage is (reward - 0.5) / 0.577."
- },
- "rloo_trainer": {
-  "in": "k=4 rewards [1, 0, 0, 1]",
-  "out": "advantages [+0.67, -0.67, -0.67, +0.67]",
-  "note": "Answer 1's baseline is the mean of the other three: (0+0+1)/3 = 0.33, so 1 - 0.33 = 0.67."
- },
- "dpo_trainer": {
-  "in": "log-ratios: chosen +0.4, rejected -0.6 (vs reference), beta 0.1",
-  "out": "loss = -log sigmoid(0.1 x 1.0) = 0.644"
- },
- "reward_trainer": {
-  "in": "scores: chosen 1.2, rejected 0.3",
-  "out": "loss = -log sigmoid(0.9) = 0.341"
- },
- "kto_trainer": {
-  "in": "250 good rows, 750 bad rows",
-  "out": "set desirable_weight 3.0 -> 3.0 x 250 : 1.0 x 750 = 750 : 750 (1:1)"
- },
- "best_of_n": {
-  "in": "16 answers with PRM scores",
-  "out": "1 answer (highest score)"
- },
- "curriculum_filter": {
-  "in": "prompt solved 0/8, 3/8, 8/8",
-  "out": "keeps only the 3/8 prompt",
-  "note": "0/8 and 8/8 give identical rewards to every answer, so no advantage."
  }
 }

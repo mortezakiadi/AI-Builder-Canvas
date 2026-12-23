@@ -293,7 +293,7 @@
   }
 
   // ------------------------------------------------------------ save / open / export
-  // Designs are saved twice: as files on this computer through serve.py (~/.rl-canvas/designs,
+  // Designs are saved twice: as files on this computer through serve.py (~/.ai-builder-canvas/designs,
   // outside the repository) and in this browser as a backup. The browser keeps a separate store
   // per address (127.0.0.1:8765 and localhost:8766 are different), so the files are what make a
   // design open from anywhere.
@@ -655,7 +655,7 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   // ------------------------------------------------------------ Deploy: account, project, files
-  // Account settings are yours (saved once, through serve.py, in ~/.rl-canvas); project settings
+  // Account settings are yours (saved once, through serve.py, in ~/.ai-builder-canvas); project settings
   // belong to one design (saved with it). Both only fill in deploy/config.env; tokens never leave
   // this computer's private settings file.
   const PROJECT_KEY = "rlc_project_settings_v1";
@@ -1059,13 +1059,12 @@
 
   // ------------------------------------------------------------ welcome / help
   function showWelcome() {
-    modal("Welcome to the RL Post-Training Canvas", `<div class="detail">
-      <p>Build an SFT, RLHF, DPO, GRPO or KTO pipeline by dragging parts from the palettes on the left and wiring them together. A part only connects to parts that can feed it: drag from a port and the valid targets light up green.</p>
-      <p>The strip above the canvas shows which pipeline stages you have. Red dashed parts are missing a required input; the red number says how many. <b>What's missing</b>, <b>Validate</b> and <b>Explain my design</b> in the canvas toolbar check the wiring and the hyperparameters.</p>
+    modal("Welcome to the AI Builder Canvas", `<div class="detail">
+      <p>Design an AI system by dragging building blocks from the palettes on the left and wiring them together: the data and tokenizer, the model's layers, training, quantization and inference speed-ups, serving, retrieval and agents, evaluation and the hardware it runs on. A part only connects to parts that can feed it: drag from a port and the valid targets light up green.</p>
+      <p>The strip above the canvas shows which stages your design has. Click <b>Learn</b> on any part for its formula and a plain-English reading, or ask the chat to explain an idea and light it up on your canvas.</p>
       <p>Not sure where to start?</p></div>
-      <div class="sc-actions"><button class="primary" id="w-demo">▶ Watch the GRPO demo</button><button id="w-sc">Browse all scenarios</button><button id="w-wz">Which method fits my data?</button><button class="ghost" id="w-x">Start from an empty canvas</button></div>`);
-    $("w-demo").onclick = () => runScenario("grpo_rlvr", "demo");
-    $("w-sc").onclick = showScenarios; $("w-wz").onclick = openWizard; $("w-x").onclick = closeModal;
+      <div class="sc-actions"><button class="primary" id="w-sc">Browse the ready-made designs</button><button class="ghost" id="w-x">Start from an empty canvas</button></div>`);
+    $("w-sc").onclick = showScenarios; $("w-x").onclick = closeModal;
   }
   function showHelp() {
     modal("How to use the canvas", `<div class="detail"><ul>
@@ -1079,7 +1078,7 @@
       <li><b>Ask:</b> type a question in the box at the top, such as “what is the advantage function?” or “how did chain-of-thought emerge in DeepSeek-R1?”. The answer explains it, shows the formula with clickable pieces, lists the icons to drop, and can build the example on the canvas with you step by step.</li>
       <li><b>Pipeline | Infrastructure</b> (next to the design name): Infrastructure draws how this pipeline runs on Amazon EKS Auto Mode, full size in the canvas area: one GPU job per training stage, the S3 bucket, the node pools, vLLM servers, evaluation and serving. Zoom, move boxes, reroute lines, change colours and export it as SVG or PNG.</li>
       <li><b>Deploy:</b> the scripts and manifests that create the cluster, run the pipeline and delete everything again, coloured like an editor, with Download all (zip).</li>
-      <li><b>Save / Open:</b> designs are saved as files on your computer (in .rl-canvas/designs in your home folder) when the canvas runs through python3 serve.py, so they open from any address and survive restarts; the browser keeps a copy too.</li>
+      <li><b>Save / Open:</b> designs are saved as files on your computer (in .ai-builder-canvas/designs in your home folder) when the canvas runs through python3 serve.py, so they open from any address and survive restarts; the browser keeps a copy too.</li>
       <li><b>Export recipe:</b> a TRL starting script, a framework-neutral recipe, and the design file.</li>
       <li><b>Delete:</b> click a part or a line to select it, then press Delete or Backspace, or use the red Delete button at the top of the Properties panel. Shift + drag selects several parts. To delete a whole pipeline box, click its title tab (or "Select its box" on any part inside) and press Delete: the box goes with all its parts and lines. Undo brings it back.</li>
       <li><b>Move and zoom:</b> drag empty space or scroll to move around; pinch, or hold Ctrl/⌘ and scroll, to zoom; Fit shows everything.</li>

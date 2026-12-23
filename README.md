@@ -1,118 +1,41 @@
-# RL Post-Training Canvas
+# AI Builder Canvas
 
-A drag-and-drop canvas for designing LLM post-training pipelines: SFT, reward modelling, PPO, GRPO, RLOO, REINFORCE++, DPO, IPO, SimPO, ORPO, KTO, Online DPO and SPIN (self-play fine-tuning), plus the data, reward signals, rollouts, evaluation and ablations around them.
+A drag-and-drop canvas for designing AI systems out of general building blocks: data and tokenization, transformer and alternative architectures, training and its optimizations, quantization, inference optimization, serving and runtime, hardware, memory, networking, context management, orchestration and agents, multimodal parts, evaluation, safety, and AWS SageMaker and Bedrock.
 
-It started as a copy of a general "AI Builder Canvas" (a canvas for model architectures). This version puts everything an RL post-training researcher needs into its own palettes and adds the checks a pipeline needs before it is worth running.
-
-![GRPO pipeline built by the demo](docs/img/grpo-pipeline.png)
-
-## What it does
-
-- **RL palettes.** 66 parts in nine groups: Data & Feedback, Models, Reward Signals, Rollout & Sampling, Trainers, Objective & Regularization, Evaluation & Ablation, Frameworks & Infra, Deploy. The general AI building blocks from the original canvas are still there, below, collapsed.
-- **Typed connections.** Every port carries a type such as `prompts`, `pref_pairs`, `reward_fn` or `ref_model`. A connection is refused when the output cannot feed the input, and the message says why. After you drop a part, the parts it can connect to turn green, and a panel offers one-click connections.
-- **Required inputs.** A trainer that is missing an input it needs (PPO without a critic, DPO without a reference model) is drawn dashed with a red count. Some inputs are required only for certain settings: GRPO needs a reference model only when its KL coefficient `beta` is above 0.
-- **Hyperparameters per part**, each labelled with where its default comes from: the TRL documentation (v1.20.0) or a typical starting point from papers and practice. Values outside the usual range are flagged.
-- **Checks.** *What's missing*, *Suggest next*, *Validate* and *Explain my design* run in the browser with no model call, so the same design always gets the same answer. They catch, for example: GRPO with a group size of 1; evaluating on training prompts; using the same judge for training reward and evaluation; DPO on off-policy pairs with no SFT stage; KTO weights outside the 1:1 to 4:3 balance the TRL docs ask for; a framework that does not run the chosen trainer; a rough GPU-memory estimate that does not fit.
-- **Pipeline coverage strip** above the canvas: which stages (data, models, reward, trainer, rollouts, evaluation, ablation, framework, deploy) the design has, with a score.
-- **12 prefabricated scenarios.** Each one can be watched as a narrated demo that builds itself, built step by step, or dropped as a whole wired pipeline in one move (the *Patterns* palette).
-- **Which method?** Four questions about your feedback data, online budget, compute and task, and it recommends a scenario with the reason.
-- **Export recipe.** A TRL starting script with one block per training stage, a framework-neutral `recipe.json`, and the design file.
-- **Trainer boxes.** A training job holds several models at once, so trainers that load more than one (PPO, GRPO, RLOO, REINFORCE++, Online DPO, DPO, IPO, KTO, SPIN) are boxes. Click ▸ on the trainer to open it: each row is one model with its role (trainable, 🔒 frozen, ⟳ synced), and dotted lines show how they relate ("frozen copy at the start", "weights copied after each update"). Every slot comes ready-made and can be swapped: pick another option in the Properties panel, drop a part from the palette onto its row, or wire a part into the trainer's matching input from outside. The reference slot of DPO, IPO and KTO can be a frozen copy, precomputed log-probs, another checkpoint, or a refreshed reference (TR-DPO); each exports to the matching TRL setting.
-- **Boxes for general parts too.** The 20 general parts that were already containers (Decoder Block, MoE, CNN, RNN/LSTM/GRU, Mamba, diffusion, GAN, VAE, GNN, Seq2Seq, RAG retriever, the inference servers, agents) open into the same kind of box, with a role on every row (trainable, 🔒 frozen, no weights, data, service) and the data flowing between rows. Four more became boxes because what is frozen is the point of them: Adapter / Prefix Tuning, Model Distillation, Speculative Decoding and Quantization-Aware Training.
-- **Layout with forks, merges and loops.** Auto-layout (and every pattern drop) arranges parts left to right by data flow. Several inputs to one part fan in from a column on its left; one output used twice fans out. A line that returns to an earlier part, such as iterative DPO sampling again from the model it just trained, is drawn as a loop underneath. Add-ons (framework, GPUs, seeds) hang in a row under the part they plug into. Separate pipelines are stacked.
-- **Difficulty belongs to a prompt and a model together.** The Difficulty Filter takes the prompts, the model, and the check that decides whether an answer is right, and keeps prompts that model solves only sometimes. Inside the GRPO box, a second option drops same-reward groups during training (dynamic sampling, from DAPO). veRL's DAPO recipe supports it as filter_groups; TRL's GRPO does not, so Validate warns and the TRL export leaves it out with a note.
-- **Infrastructure view and deployment kit (Amazon EKS Auto Mode).** The *Pipeline | Infrastructure* switch draws how the pipeline runs on an EKS Auto Mode cluster, full size in the canvas area (zoom, move boxes, reroute lines, colours, SVG/PNG export), and *Deploy* writes everything needed to run it: a namespace, service account and GPU quota, a settings ConfigMap, GPU node pools sized from each stage's GPU Pool, one workload per training stage (a Job for TRL, an Indexed Job with torchrun across several nodes, a KubeRay RayJob for veRL or OpenRLHF), a separate vLLM server when the trainer box uses vLLM server mode, a gVisor code sandbox for unit-test rewards, the tracker, evaluation and serving. Each job copies its code and inputs from S3 to the node's disk, runs, and copies its model, logs and metrics back to S3. *Download all* adds four scripts: setup (bucket, trainer image built by CodeBuild into ECR, the cluster, the pods' IAM role through EKS Pod Identity with Bedrock access when a part calls Bedrock), run (a short trial or the full run, stage by stage, then the evaluation), and teardown (deletes everything and checks each service). The RayJob entrypoint for veRL and OpenRLHF is still a placeholder.
-- **Multi-objective RL.** Parts and ready-made patterns for training against several goals at once: the Reward Combiner (weighted sum); *Constraint* + *Constrained Reward (Lagrangian)*, which maximises one goal while keeping others under a limit with a penalty weight λ the training adjusts (as in Safe RLHF); *Pareto Sweep*, one training job per weighting plus a table of the runs on the Pareto front; *Model Soup*, a weight average of models trained for different goals (Rewarded Soups); *Rewards-in-Context Data*, which writes each answer's scores into its prompt so the trade-off is chosen at answer time; and the *MODPO Trainer*, DPO with a margin from the other objectives. Each exports to code that ran end to end on a tiny model with real judges.
-- **Deploy: account and project settings.** Deploy opens with *Account setup*: pick an AWS profile (read from your ~/.aws files, names only) and a Region, optionally save a Hugging Face token, and *Save and check* signs in read-only to report the identity, the GPU quota against what the pipeline needs, existing clusters, whether the judge models exist in the Region and whether the base model needs a token. *Project settings* suggests a cluster name and bucket, checks the project folder (git state, data files) and shows each dataset of the design in a large data viewer (paged table, search, column choice, full rows with chat turns as a conversation). The settings fill in deploy/config.env. Account settings and tokens stay in ~/.rl-canvas on your computer (tokens in a file only your user can read); project settings are saved with the design. Neither is ever written into the repository or the download.
-- **Saving.** With `python3 serve.py`, Save writes each design as a file under `~/.rl-canvas/designs` (outside the repository, private to your user), and the last autosave too, so designs open from any address and survive restarts; the browser keeps a copy. Designs saved only in a browser are copied to files the first time that address is opened through serve.py.
-- **Your own code.** *Project Code* points at your repository, which the setup packs into S3 for every job. *Your Scorer* turns a function in it into the training reward (it receives the answers and the full dataset rows), the Prompt Dataset can build prompts with your function and load .jsonl, .parquet, .csv or s3:// files, and *Your Evaluation* runs your own evaluation command on the trained model. examples/ holds a design that trains the Post-Training-with-RL quiz writer with GRPO this way.
-- **Chat with a tutor while you build.** The 💬 Chat button opens a conversation beside the canvas, answered by Claude on Amazon Bedrock through the local server. Every message carries a snapshot of the canvas (parts, lines, changed settings, what's inside trainer boxes, what Validate says), so the tutor teaches step by step from what you actually built: "you connected the verifier, good; now add…". Parts it names appear as chips you can drag onto the canvas or click for their lesson; formulas render; suggested changes (add, connect, set a setting, swap a box slot, select a part to show its properties, open a lesson, start a guided build, validate) appear as buttons and nothing happens until you click. The conversation is kept in the browser. Start the server with `python3 serve.py --aws-profile YOUR_PROFILE` (boto3 and Bedrock access needed; model and region via `--chat-model` and `--region`, default Claude Sonnet 5.5 in us-west-2).
-- **Ask a question.** Type a question in the box at the top; with the chat running it goes to the tutor as a conversation, with the prepared lesson linked under your question. Without the chat server it opens the prepared answer: for example "what is the emergence of CoT in DeepSeek?", "what is the GRPO training loop?" or "what is the advantage function?". The answer explains it in plain words, shows the formula with clickable pieces, lists the icons to drop (with Learn, Find in palette and ＋ Add), lists what to try on the canvas, and can build the example with you step by step, play it as a demo, or drop it all at once. 17 concepts are prepared; for other questions it lists the icons whose names match.
-- **Undo and redo** for every change (toolbar buttons, ⌘Z / ⇧⌘Z, Ctrl+Z / Ctrl+Y).
-- **Run.** With the included runner, the *Run* button starts the exported script on your machine and streams its log. A *trial run* (on by default) uses 5 steps per stage, 32 training rows, a small model and no vLLM, to prove the pipeline works before you spend GPU time.
-- **Results on the canvas.** While a run goes, each trainer shows a strip with its main number (reward for online RL, the chosen-vs-rejected margin for DPO-style methods, loss for SFT), a trend arrow and a small chart. Click the trainer for every metric. Warnings appear when most GRPO groups have identical rewards, answers double in length, KL climbs past 10, a value turns NaN, or DPO's chosen and rejected rewards both fall. You can also import results from a run made elsewhere: a Hugging Face `trainer_state.json` or the `metrics.jsonl` the script writes.
-- **Lessons.** The *Learn* button on any RL part (or *Open the full lesson* in its properties) shows the formula in LaTeX, a plain-English reading, and every piece of the formula in its own colour. Click a piece, a coloured word or a chip to highlight it everywhere and read what it means and how to say it (β is "BAY-tuh"). Each concept keeps one colour in every lesson: the policy is always orange, the frozen reference always violet. The lesson also shows where the part sits in a pipeline (what usually feeds it and what it feeds, taken from the scenarios), a worked example with real numbers, and pitfalls. This covers all 282 parts, RL and general: 140 have a formula, and every Greek letter in a formula can be clicked for how to say it and what it means there. The rest have the plain reading and the pipeline position. Formulas are drawn with KaTeX, stored in the repo so it works offline.
-
-| Scenarios | Hyperparameters | Which method? |
-|---|---|---|
-| ![](docs/img/scenarios.png) | ![](docs/img/hyperparameters.png) | ![](docs/img/method-picker.png) |
+The RL post-training palettes (PPO, GRPO, DPO, KTO, SPIN, multi-objective RL and the rest) are in a separate product, the **RL Builder**: github.com/mortezakiadi/RL-Builder-Canvas. Both share the same canvas engine and features.
 
 ## Run it
 
-No build step and no dependencies. Start the included server and open the page:
+    python3 serve.py --aws-profile <your profile>      # http://127.0.0.1:8765/
 
-```bash
-python3 serve.py
-# open http://127.0.0.1:8765/
-```
+`serve.py` uses only the Python standard library, plus boto3 for the chat (Amazon Bedrock). Any static web server can show the canvas, but saving designs as files, the chat and the account checks need `serve.py`.
 
-Any static server also works (`python3 -m http.server 8765`), but then the *Run* button can only import results.
+## What it does
 
-Designs autosave in the browser. *Save* and *Open* keep named designs in the browser; *Open* also imports a design file.
+- **Palettes.** 212 building blocks in 17 groups, plus composites (a decoder block, a mixture of experts and others) that drop as wired designs.
+- **Typed connections.** A part only connects to parts that can feed it; valid targets light up while you drag, and invalid connections are refused with the reason.
+- **Boxes.** Parts that hold other parts (decoder block, MoE, CNN, RNN, Mamba, diffusion, GAN, VAE, GNN, Seq2Seq, RAG retriever, the inference servers, agents) open to show what is inside, with each inner part's role, and their slots can be swapped.
+- **Lessons.** *Learn* on any part shows its formula in LaTeX, a plain-English reading, every piece of the formula in its own colour with how to say it, and where the part sits in a design.
+- **Coverage strip.** Shows which stages a design has: data, model, training, efficiency, serving, context and agents, evaluation and safety, hardware.
+- **Chat tutor.** Talks with you while you build, on Claude in Amazon Bedrock. It can light up an idea on your canvas: the parts glow, the rest fades, and arrows flow along the path. Nothing changes on the canvas until you click a suggestion.
+- **Light up from everywhere.** Lessons, prepared answers and Validate issues can light up the parts they talk about.
+- **Undo and redo, groups, callouts, a light "Diagram look", right-angle lines you can reroute.**
+- **Saving.** With `serve.py`, Save writes each design as a file under `~/.ai-builder-canvas/designs` (outside the repository, private to your user), and the last autosave too; the browser keeps a copy.
 
-## Run a training job
+## Being added
 
-![Trial run results drawn under each trainer](docs/img/run-results.png)
+The RL Builder's design-specific features are being rebuilt for general designs: ready-made designs with guided builds and demos, a "Which design?" helper, checks for general designs, concepts for the Ask box, code export and running, and the Infrastructure view with Deploy (account and project settings, the deployment kit) for serving and training general designs on Amazon EKS.
 
-The runner runs the exported script with the Python you point it at, so that Python needs `torch`, `transformers`, `trl`, `datasets` (and `peft` for LoRA, `math-verify` for the math answer reward):
-
-```bash
-python3 -m venv ~/.venvs/rl-canvas
-~/.venvs/rl-canvas/bin/pip install "trl==1.20.*" transformers datasets peft accelerate math-verify
-python3 serve.py --python ~/.venvs/rl-canvas/bin/python
-```
-
-The *Run* dialog lists which of those packages it found and will not start while one is missing or Validate reports an error. Each run gets its own folder under `runs/` with the script, `log.txt` and `metrics.jsonl`. One run at a time.
-
-The server listens on 127.0.0.1 only, and it refuses any request whose Host or Origin is not itself, so another website open in your browser cannot start a run. It still runs Python code on your machine: read the script in *Export recipe* first.
-
-To run on a GPU machine instead, copy the exported script there and set the same switches yourself: `RLC_SMOKE=1 RLC_MAX_STEPS=5 RLC_TRAIN_ROWS=32 RLC_MODEL=Qwen/Qwen2.5-0.5B-Instruct python train_trl.py` for a trial, or none of them for the full run. Then import its `metrics.jsonl` or `trainer_state.json` with *Run* → *Import results*.
-
-## Layout
+## Files
 
 | Path | What it is |
 |---|---|
-| `index.html`, `host/host.js`, `host/host.css` | The page around the canvas: top bar, coverage strip, scenarios, demo player, method picker, save/open, export. |
-| `host/assistant.js` | Suggest, missing, validate, explain, coverage, goal matching and the method picker. Pure functions, also loaded by the tests. |
-| `host/recipe.js` | Export to recipe JSON and a TRL script (with trial-run switches and a metrics callback). |
-| `host/infra.js` | Builds the Kubernetes (EKS) architecture and manifests from a design. |
-| `host/chat.js`, `host/chat_system.md` | The tutor chat: catalog and canvas snapshot sent to the model, reply rendering, the tutor's instructions. |
-| `host/infra-diagram.js` | Draws the Kubernetes architecture with official icons. |
-| `tools/rl_concepts.py` | Source of truth for the Ask box's concepts. |
-| `vendor/icons/` | AWS Architecture Icons and the Kubernetes icon set (see NOTICE.md). |
-| `serve.py` | Serves the app and runs exported scripts locally (standard library only). |
-| `editor/` | The canvas editor (vanilla JS + SVG), forked from the original and extended with grouped palettes, parameters, required-input marking, drop qualification and demo playback. |
-| `data/` | Generated catalog JSON. Do not edit by hand. |
-| `tools/rl_catalog.py` | Source of truth for the RL parts, ports, hyperparameters, lessons and framework support. |
-| `tools/rl_scenarios.py` | Source of truth for the scenarios and the method picker. |
-| `tools/rl_lessons.py` | Source of truth for the lesson formulas, plain readings and formula pieces. |
-| `tools/general_lessons_a.py`, `tools/general_lessons_b.py` | Lessons for the general AI building blocks. |
-| `tools/general_boxes.py` | Roles inside the general boxes, and the four new general boxes. |
-| `tools/greek.py` | Pronunciation and per-lesson meaning of every Greek letter. |
-| `host/lesson.js` | Turns lesson formulas into coloured, clickable KaTeX. |
-| `vendor/katex/` | KaTeX 0.19.1 (MIT licence), so formulas render without internet. |
-| `tools/build_catalog.py` | Builds `data/` and fails on any illegal connection, unknown part or bad default. |
-| `tools/build_icons.py` | Draws the RL icons. |
-| `tests/assistant.test.mjs` | Every scenario validates clean and covers its stages; each check fires on a crafted bad design; export uses the documented TRL classes and wires the metrics callback. |
-| `tests/test_serve.py` | The runner starts and finishes a run, collects metrics, and refuses other sites and bad input. |
-
-## Change the catalog
-
-```bash
-python3 tools/build_catalog.py   # rebuild data/
-python3 tools/build_icons.py     # redraw RL icons
-node --test tests/assistant.test.mjs
-python3 -m unittest tests/test_serve.py
-```
-
-## Where the facts come from
-
-- Multi-objective methods: Safe RLHF (arXiv 2310.12773), Rewarded soups (arXiv 2306.04488), Rewards-in-Context (arXiv 2402.10207), MODPO (arXiv 2310.03708; loss as in github.com/ZHZisZZ/modpo, src/trainer/modpo_trainer.py), checked on 2026-12-22.
-- SPIN settings (beta 0.1, learning rate 5e-7, 3 epochs per round, greedy answers of up to 256 tokens, previous round's pairs kept): the official SPIN code, github.com/uclaml/SPIN, checked on 2026-12-22. TRL has no SPIN trainer, so the export runs rounds of TRL's DPOTrainer.
-- EKS Auto Mode node pools, NodeClass and labels, and its built-in NVIDIA device plugin and Pod Identity agent: the Amazon EKS User Guide, checked on 2026-12-22.
-- TRL trainer classes, imports, argument names and defaults: the TRL documentation, main branch v1.20.0, checked on 2026-12-21. PPO, ORPO, Online DPO and CPO/SimPO are in `trl.experimental`.
-- OpenRLHF methods (SFT, reward model, PPO, REINFORCE++, GRPO, RLOO, DPO/IPO/cDPO): its README, checked 2026-12-21.
-- veRL methods (SFT, PPO, GRPO, GSPO, ReMax, REINFORCE++, RLOO, PRIME, DAPO, Dr.GRPO): its README, checked 2026-12-21.
-- Values marked "typical" are starting points, not library defaults. The memory estimate is a planning figure, not a measurement.
-
-See `docs/PRODUCT_REVIEW.md` for what is missing, what to build next, and how to position it for AI engineers.
+| `index.html`, `host/` | The page around the canvas: toolbar, coverage strip, lessons, chat, saving. |
+| `editor/` | The canvas editor (vanilla JS + SVG). |
+| `tools/base/` | The general building blocks, their ports, composites and rules. |
+| `tools/general_lessons_a.py`, `tools/general_lessons_b.py`, `tools/pieces.py` | Lessons and the shared formula pieces. |
+| `tools/general_boxes.py` | Roles inside the boxes. |
+| `tools/general_core.py` | Stages, and the hooks for ready-made designs and concepts. |
+| `tools/build_catalog.py` | Builds everything in `data/` and fails on any inconsistency. |
+| `serve.py`, `setup_api.py` | The local server: designs as files, the chat, account and project checks. |
+| `tests/` | `node --test tests/` and `python3 -m unittest discover tests`. |

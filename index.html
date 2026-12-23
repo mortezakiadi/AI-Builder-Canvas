@@ -3,26 +3,26 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>RL Post-Training Canvas</title>
+  <title>AI Builder Canvas</title>
   <link rel="stylesheet" href="vendor/katex/katex.min.css" />
-  <link rel="stylesheet" href="host/host.css?v=38" />
+  <link rel="stylesheet" href="host/host.css?v=40" />
 </head>
 <body>
   <header id="topbar">
-    <div class="brand"><span class="logo">◆</span> RL Post-Training Canvas</div>
+    <div class="brand"><span class="logo">◆</span> AI Builder Canvas</div>
     <input id="design-name" value="Untitled pipeline" title="Design name" />
-    <div id="view-switch" class="seg" role="tablist" aria-label="View"><button data-view="pipeline" class="on" title="Build the pipeline">Pipeline</button><button data-view="infra" title="See how this pipeline runs on Amazon EKS">Infrastructure</button></div>
-    <form id="ask-form" autocomplete="off"><input id="ask-input" placeholder="Ask, e.g. what is the advantage function?" /><button class="primary" type="submit">Ask</button></form>
+    <div id="view-switch" class="seg" hidden role="tablist" aria-label="View"><button data-view="pipeline" class="on" title="Build the pipeline">Pipeline</button><button data-view="infra" title="See how this pipeline runs on Amazon EKS">Infrastructure</button></div>
+    <form id="ask-form" autocomplete="off"><input id="ask-input" placeholder="Ask, e.g. what is a KV cache?" /><button class="primary" type="submit">Ask</button></form>
     <nav>
-      <button id="btn-scenarios" class="primary">Scenarios &amp; demos</button>
-      <button id="btn-wizard">Which method?</button>
+      <button id="btn-scenarios" class="primary">Ready-made designs</button>
+      <button id="btn-wizard" hidden>Which method?</button>
       <span class="sep"></span>
       <button id="btn-new">New</button>
       <button id="btn-open">Open</button>
       <button id="btn-save">Save</button>
-      <button id="btn-run" title="Run the exported script on this machine, or import results">Run</button>
-      <button id="btn-infra" title="The scripts and manifests that deploy this pipeline on Amazon EKS, to read and download">Deploy</button>
-      <button id="btn-export">Export recipe</button>
+      <button id="btn-run" hidden title="Run the exported script on this machine, or import results">Run</button>
+      <button id="btn-infra" hidden title="The scripts and manifests that deploy this pipeline on Amazon EKS, to read and download">Deploy</button>
+      <button id="btn-export" hidden>Export recipe</button>
       <button id="btn-chat" class="primary" title="Talk with the tutor while you build">💬 Chat</button>
       <button id="btn-help" title="How to use">?</button>
     </nav>
@@ -36,9 +36,9 @@
     <aside id="chat" hidden>
       <div class="ch-top"><b>Tutor</b><span id="ch-model" class="dim"></span><button id="ch-new" class="ghost" title="Start a new conversation">New</button><button id="ch-close" class="x" title="Close">×</button></div>
       <div id="ch-log"></div>
-      <form id="ch-form" autocomplete="off"><textarea id="ch-input" rows="2" placeholder="Ask anything, e.g. teach me GRPO by building it"></textarea><button class="primary" type="submit">Send</button></form>
+      <form id="ch-form" autocomplete="off"><textarea id="ch-input" rows="2" placeholder="Ask anything, e.g. how does a decoder block work?"></textarea><button class="primary" type="submit">Send</button></form>
     </aside>
-    <iframe id="editor" src="editor/index.html?v=38" title="Pipeline canvas"></iframe>
+    <iframe id="editor" src="editor/index.html?v=40" title="Pipeline canvas"></iframe>
     <section id="infra-view" hidden aria-label="Infrastructure">
       <iframe id="infra-editor" title="Infrastructure canvas"></iframe>
       <aside id="iv-side" class="iv-side"></aside>
@@ -54,13 +54,13 @@
   <input id="file-import" type="file" accept="application/json" hidden />
   <input id="file-results" type="file" accept=".json,.jsonl,application/json" hidden />
   <script src="vendor/katex/katex.min.js"></script>
-  <script src="host/lesson.js?v=38"></script>
-  <script src="host/assistant.js?v=38"></script>
-  <script src="host/recipe.js?v=38"></script>
-  <script src="host/infra.js?v=38"></script>
-  <script src="host/chat.js?v=37"></script>
-  <script src="host/highlight.js?v=38"></script>
-  <script src="host/infra-diagram.js?v=38"></script>
-  <script src="host/host.js?v=38"></script>
+  <script src="host/lesson.js?v=40"></script>
+  <script src="host/assistant.js?v=40"></script>
+  <script src="host/recipe.js?v=40"></script>
+  <script src="host/infra.js?v=40"></script>
+  <script src="host/chat.js?v=40"></script>
+  <script src="host/highlight.js?v=40"></script>
+  <script src="host/infra-diagram.js?v=40"></script>
+  <script src="host/host.js?v=40"></script>
 </body>
 </html>

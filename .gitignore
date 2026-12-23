@@ -5,5 +5,5 @@ node_modules/
 runs/
 
 # your own settings never belong in the repository
-.rl-canvas/
+.ai-builder-canvas/
 *.local.env

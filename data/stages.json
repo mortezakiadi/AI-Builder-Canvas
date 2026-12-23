@@ -2,46 +2,41 @@
  {
   "id": "data",
   "label": "Data",
-  "hint": "Prompts, demonstrations or feedback to learn from."
+  "hint": "The data and how it becomes tokens or features."
  },
  {
-  "id": "base",
-  "label": "Models",
-  "hint": "Starting policy and any frozen helpers."
+  "id": "model",
+  "label": "Model",
+  "hint": "The architecture: layers, attention, experts, encoders."
  },
  {
-  "id": "reward",
-  "label": "Reward signal",
-  "hint": "Verifier, judge, reward model, or preference labels."
+  "id": "training",
+  "label": "Training",
+  "hint": "Loss, optimizer and the loop that learns the weights."
  },
  {
-  "id": "optimize",
-  "label": "Trainer",
-  "hint": "The algorithm that updates the policy."
+  "id": "efficiency",
+  "label": "Efficiency",
+  "hint": "Quantization, memory and inference speed-ups."
  },
  {
-  "id": "rollout",
-  "label": "Rollouts",
-  "hint": "Generation from the policy (inside online trainers or explicit)."
+  "id": "serving",
+  "label": "Serving",
+  "hint": "Where it runs and how requests reach it."
+ },
+ {
+  "id": "context",
+  "label": "Context & agents",
+  "hint": "Retrieval, memory, tools and orchestration around the model."
  },
  {
   "id": "eval",
-  "label": "Evaluation",
-  "hint": "Held-out measurement with a checker the policy never trained against."
- },
- {
-  "id": "ablation",
-  "label": "Ablation",
-  "hint": "Sweeps and seeds that show which part helped."
+  "label": "Evaluation & safety",
+  "hint": "How you measure it and keep it safe."
  },
  {
   "id": "infra",
-  "label": "Framework & compute",
-  "hint": "Which library and hardware run it."
- },
- {
-  "id": "deploy",
-  "label": "Deploy",
-  "hint": "Merge, register, serve."
+  "label": "Hardware",
+  "hint": "Accelerators and the links between them."
  }
 ]
