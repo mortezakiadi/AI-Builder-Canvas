@@ -256,3 +256,10 @@ main { display: flex; }
 .dv-role { display: inline-block; border-radius: 9px; padding: 1px 8px; font-size: 11px; font-weight: 600; background: #334155; color: #e2e8f0; }
 .dv-role.train { background: #14532d; color: #bbf7d0; } .dv-role.heldout { background: #7c2d12; color: #fed7aa; }
 .dv-role.redteam { background: #7f1d1d; color: #fecaca; } .dv-role.gym { background: #1e3a8a; color: #bfdbfe; }
+
+/* the Infrastructure side panel: drag its edge to resize it, or fold it away with the arrow */
+.iv-grip { flex: 0 0 8px; position: relative; cursor: col-resize; background: transparent; border-left: 1px solid var(--border); }
+.iv-grip:hover { background: rgba(148,163,184,.15); }
+.iv-toggle { position: absolute; top: 10px; left: -11px; width: 20px; height: 28px; padding: 0; border-radius: 6px; border: 1px solid var(--border); background: var(--bg2); color: var(--text); cursor: pointer; z-index: 5; font-size: 14px; line-height: 1; }
+#infra-view .iv-side { border-left: 0; }
+#infra-view.iv-folded .iv-side { display: none; }
