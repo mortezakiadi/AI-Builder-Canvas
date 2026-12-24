@@ -324,6 +324,7 @@ INFRA = [  # id, name, icon (vendor/icons/... or None for a letter badge), lette
     ("infra_podid", "Pod Identity agent", None, "ID", "#7c3aed", "Built into Auto Mode; gives pods the IAM role."),
     ("infra_kuberay", "KubeRay operator", None, "Ray", "#028CF0", "Runs RayJobs for veRL and OpenRLHF."),
     ("infra_gvisor", "gVisor (runsc)", None, "gV", "#4285f4", "Sandboxed container runtime for model-written code."),
+    ("infra_nitro", "Nitro Sandbox runtime", None, "NS", "#d97706", "Built into EKS Auto Mode from Kubernetes 1.36: a pod with runtimeClassName isolated-sandbox runs in its own small virtual machine, kept apart by the Nitro hypervisor."),
     ("infra_sa", "ServiceAccount", "k8s/sa.svg", "", "#326ce5", "The identity the pods run as; linked to the IAM role."),
     ("infra_secret", "Secret", "k8s/secret.svg", "", "#326ce5", "Tokens the pods read, such as HF_TOKEN."),
     ("infra_script", "ConfigMap (script)", "k8s/cm.svg", "", "#326ce5", "The exported training script, mounted at /app."),
