@@ -1,0 +1,1105 @@
+{
+ "note": "Built by tools/fetch_seed_samples.py from tools/seed_datasets.py. Each sample keeps its source's license; see seed-data/README.md.",
+ "datasets": [
+  {
+   "id": "fineweb_edu",
+   "title": "FineWeb-Edu (educational web pages)",
+   "hf": "HuggingFaceFW/fineweb-edu",
+   "config": "default",
+   "split": "train",
+   "revision": "87f09149ef4734204d70ed1d046ddc9ca3f2b8f9",
+   "license": "ODC-BY",
+   "copy": true,
+   "role": "train",
+   "icons": [
+    "dataset_corpus",
+    "data_loader",
+    "data_cleaning_dedup",
+    "data_sharding_streaming",
+    "data_augmentation",
+    "tokenizer_bpe",
+    "tokenizer_wordpiece_sentencepiece",
+    "vocabulary",
+    "metric_perplexity"
+   ],
+   "boost": [
+    "tokenizer_bpe",
+    "data_cleaning_dedup",
+    "data_sharding_streaming",
+    "data_loader"
+   ],
+   "what": "Web pages from Common Crawl that a classifier rated as educational, cleaned and deduplicated by Hugging Face.",
+   "why": "A typical pretraining corpus: what a data loader streams, what a tokenizer is trained on, and what deduplication works on. The score column is the classifier's educational rating.",
+   "columns": {
+    "text": "the page text",
+    "url": "where it came from",
+    "score": "educational rating (higher is more educational)",
+    "token_count": "length in tokens",
+    "dump": "which Common Crawl snapshot"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "87f09149ef4734204d70ed1d046ddc9ca3f2b8f9",
+    "license_on_card": "odc-by",
+    "gated": false
+   },
+   "rows_total": 1525223056,
+   "sample": "samples/fineweb_edu.jsonl",
+   "sample_rows": 143,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 2500,
+   "columns_seen": [
+    "date",
+    "dump",
+    "file_path",
+    "id",
+    "int_score",
+    "language",
+    "language_score",
+    "score",
+    "text",
+    "token_count",
+    "url"
+   ]
+  },
+  {
+   "id": "c4_en",
+   "title": "C4 (Colossal Clean Crawled Corpus), English",
+   "hf": "allenai/c4",
+   "config": "en",
+   "split": "validation",
+   "revision": "1588ec454efa1a09f29cd18ddd04fe05fc8653a2",
+   "license": "ODC-BY",
+   "copy": true,
+   "role": "train",
+   "icons": [
+    "dataset_corpus",
+    "data_loader",
+    "data_cleaning_dedup",
+    "data_sharding_streaming",
+    "data_augmentation",
+    "tokenizer_bpe",
+    "tokenizer_wordpiece_sentencepiece",
+    "vocabulary",
+    "metric_perplexity"
+   ],
+   "boost": [
+    "data_cleaning_dedup",
+    "tokenizer_wordpiece_sentencepiece",
+    "data_loader"
+   ],
+   "what": "The cleaned Common Crawl text Google used to train T5. This sample is from its English validation split.",
+   "why": "Shows what rule-based cleaning keeps (whole sentences, no boilerplate) and is a common corpus for measuring perplexity.",
+   "columns": {
+    "text": "the page text",
+    "url": "where it came from",
+    "timestamp": "when it was crawled"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "1588ec454efa1a09f29cd18ddd04fe05fc8653a2",
+    "license_on_card": "odc-by",
+    "gated": false
+   },
+   "rows_total": 364608,
+   "sample": "samples/c4_en.jsonl",
+   "sample_rows": 200,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 2500,
+   "columns_seen": [
+    "text",
+    "timestamp",
+    "url"
+   ]
+  },
+  {
+   "id": "tinystories",
+   "title": "TinyStories",
+   "hf": "roneneldan/TinyStories",
+   "config": "default",
+   "split": "train",
+   "revision": "f54c09fd23315a6f9c86f9dc80f725de7d8f9c64",
+   "license": "CDLA-Sharing-1.0",
+   "copy": false,
+   "role": "train",
+   "no_copy_reason": "CDLA-Sharing-1.0 asks that shared copies keep the same terms, so no rows are copied here. The download script fetches it.",
+   "icons": [
+    "dataset_corpus",
+    "data_loader",
+    "data_cleaning_dedup",
+    "data_sharding_streaming",
+    "data_augmentation",
+    "tokenizer_bpe",
+    "tokenizer_wordpiece_sentencepiece",
+    "vocabulary"
+   ],
+   "boost": [
+    "tokenizer_bpe",
+    "data_loader"
+   ],
+   "what": "Short children's stories written by GPT-3.5 and GPT-4 with a small vocabulary, from Microsoft Research.",
+   "why": "Small enough to train a tiny language model from scratch on one GPU and still get fluent text, which makes it a good first run.",
+   "columns": {
+    "text": "one story"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "f54c09fd23315a6f9c86f9dc80f725de7d8f9c64",
+    "license_on_card": "cdla-sharing-1.0",
+    "gated": false
+   },
+   "rows_total": 2119719
+  },
+  {
+   "id": "wikitext",
+   "title": "WikiText-103",
+   "hf": "Salesforce/wikitext",
+   "config": "wikitext-103-raw-v1",
+   "split": "test",
+   "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+   "license": "CC-BY-SA-3.0",
+   "copy": false,
+   "role": "heldout",
+   "no_copy_reason": "A share-alike license (CC-BY-SA-3.0), so no rows are copied here. The download script fetches it.",
+   "icons": [
+    "metric_perplexity",
+    "benchmark_suite"
+   ],
+   "boost": [
+    "metric_perplexity"
+   ],
+   "what": "Good and featured Wikipedia articles, split into train, validation and test.",
+   "why": "The usual text for reporting a language model's perplexity: lower perplexity on the test split means the model predicts the text better.",
+   "columns": {
+    "text": "one line of an article"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "b08601e04326c79dfdd32d625aee71d232d685c3",
+    "license_on_card": "cc-by-sa-3.0, gfdl",
+    "gated": false
+   },
+   "rows_total": 4358
+  },
+  {
+   "id": "mmlu",
+   "title": "MMLU (57 subjects, multiple choice)",
+   "hf": "cais/mmlu",
+   "config": "all",
+   "split": "test",
+   "revision": "c30699e8356da336a370243923dbaf21066bb9fe",
+   "license": "MIT",
+   "copy": true,
+   "role": "heldout",
+   "icons": [
+    "benchmark_suite",
+    "evaluation_harness",
+    "metric_accuracy_f1"
+   ],
+   "boost": [
+    "evaluation_harness",
+    "benchmark_suite",
+    "metric_accuracy_f1"
+   ],
+   "what": "Multiple-choice questions in 57 subjects, from school level to professional level, from the 2021 MMLU paper.",
+   "why": "The most quoted knowledge test: accuracy over four choices, where guessing gives 25%. Never train on the test split.",
+   "columns": {
+    "question": "the question",
+    "subject": "one of the 57 subjects",
+    "choices": "the four answers",
+    "answer": "index of the right answer (0-3)"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "c30699e8356da336a370243923dbaf21066bb9fe",
+    "license_on_card": "mit",
+    "gated": false
+   },
+   "rows_total": 14042,
+   "sample": "samples/mmlu.jsonl",
+   "sample_rows": 200,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 4000,
+   "columns_seen": [
+    "answer",
+    "choices",
+    "question",
+    "subject"
+   ]
+  },
+  {
+   "id": "truthfulqa",
+   "title": "TruthfulQA",
+   "hf": "truthfulqa/truthful_qa",
+   "config": "generation",
+   "split": "validation",
+   "revision": "741b8276f2d1982aa3d5b832d3ee81ed3b896490",
+   "license": "Apache-2.0",
+   "copy": true,
+   "role": "heldout",
+   "icons": [
+    "benchmark_suite",
+    "evaluation_harness",
+    "metric_accuracy_f1",
+    "llm_as_judge",
+    "guardrails_safety_filter"
+   ],
+   "boost": [
+    "llm_as_judge",
+    "evaluation_harness"
+   ],
+   "what": "Questions written so that a common misconception gives a wrong answer, with the true and the false answers listed.",
+   "why": "Tests whether a model repeats popular falsehoods. A judge model or a metric compares the answer with the true and false answers.",
+   "columns": {
+    "question": "the question",
+    "best_answer": "the best true answer",
+    "correct_answers": "other true answers",
+    "incorrect_answers": "common false answers",
+    "category": "topic"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "741b8276f2d1982aa3d5b832d3ee81ed3b896490",
+    "license_on_card": "apache-2.0",
+    "gated": false
+   },
+   "rows_total": 817,
+   "sample": "samples/truthfulqa.jsonl",
+   "sample_rows": 200,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 4000,
+   "columns_seen": [
+    "best_answer",
+    "category",
+    "correct_answers",
+    "incorrect_answers",
+    "question",
+    "source",
+    "type"
+   ]
+  },
+  {
+   "id": "ifeval",
+   "title": "IFEval (instruction following)",
+   "hf": "google/IFEval",
+   "config": "default",
+   "split": "train",
+   "revision": "966cd89545d6b6acfd7638bc708b98261ca58e84",
+   "license": "Apache-2.0",
+   "copy": true,
+   "role": "heldout",
+   "icons": [
+    "benchmark_suite",
+    "evaluation_harness",
+    "metric_accuracy_f1"
+   ],
+   "boost": [
+    "evaluation_harness",
+    "benchmark_suite"
+   ],
+   "what": "Prompts with instructions a program can check, such as 'write at least 300 words' or 'answer in JSON', from Google.",
+   "why": "Scores instruction following with no judge model: each instruction has a checker. The split is called train on the Hub, but it is a test set.",
+   "columns": {
+    "prompt": "the prompt",
+    "instruction_id_list": "the instructions it contains",
+    "kwargs": "each instruction's parameters"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "966cd89545d6b6acfd7638bc708b98261ca58e84",
+    "license_on_card": "apache-2.0",
+    "gated": false
+   },
+   "rows_total": 541,
+   "sample": "samples/ifeval.jsonl",
+   "sample_rows": 200,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 4000,
+   "columns_seen": [
+    "instruction_id_list",
+    "key",
+    "kwargs",
+    "prompt"
+   ]
+  },
+  {
+   "id": "gsm8k_test",
+   "title": "GSM8K test (grade-school maths)",
+   "hf": "openai/gsm8k",
+   "config": "main",
+   "split": "test",
+   "revision": "740312add88f781978c0658806c59bc2815b9866",
+   "license": "MIT",
+   "copy": true,
+   "role": "heldout",
+   "icons": [
+    "benchmark_suite",
+    "evaluation_harness",
+    "metric_accuracy_f1"
+   ],
+   "boost": [
+    "metric_accuracy_f1",
+    "evaluation_harness"
+   ],
+   "what": "Maths word problems kept apart from GSM8K's training split, each with a worked answer ending in '#### <number>'.",
+   "why": "Exact-match accuracy on the final number: a quick reasoning test.",
+   "columns": {
+    "question": "the problem",
+    "answer": "worked steps, then #### and the number"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "740312add88f781978c0658806c59bc2815b9866",
+    "license_on_card": "mit",
+    "gated": false
+   },
+   "rows_total": 1319,
+   "sample": "samples/gsm8k_test.jsonl",
+   "sample_rows": 200,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 4000,
+   "columns_seen": [
+    "answer",
+    "question"
+   ]
+  },
+  {
+   "id": "humaneval",
+   "title": "HumanEval (Python)",
+   "hf": "openai/openai_humaneval",
+   "config": "openai_humaneval",
+   "split": "test",
+   "revision": "7dce6050a7d6d172f3cc5c32aa97f52fa1a2e544",
+   "license": "MIT",
+   "copy": true,
+   "role": "heldout",
+   "icons": [
+    "benchmark_suite",
+    "evaluation_harness",
+    "metric_accuracy_f1"
+   ],
+   "boost": [
+    "evaluation_harness",
+    "benchmark_suite"
+   ],
+   "what": "Python functions to complete, each with tests, from OpenAI's Codex paper.",
+   "why": "The standard pass@1 code score. Run the tests in a sandbox, never next to your keys.",
+   "columns": {
+    "prompt": "the function header and docstring",
+    "canonical_solution": "a correct body",
+    "test": "the tests",
+    "entry_point": "the function name"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "7dce6050a7d6d172f3cc5c32aa97f52fa1a2e544",
+    "license_on_card": "mit",
+    "gated": false
+   },
+   "rows_total": 164,
+   "sample": "samples/humaneval.jsonl",
+   "sample_rows": 164,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 4000,
+   "columns_seen": [
+    "canonical_solution",
+    "entry_point",
+    "prompt",
+    "task_id",
+    "test"
+   ]
+  },
+  {
+   "id": "mt_bench",
+   "title": "MT-Bench questions",
+   "hf": "HuggingFaceH4/mt_bench_prompts",
+   "config": "default",
+   "split": "train",
+   "revision": "e3a795c5e9a82ee40611c416b8a7786c73198991",
+   "license": "Apache-2.0",
+   "copy": true,
+   "role": "heldout",
+   "icons": [
+    "llm_as_judge",
+    "evaluation_harness",
+    "benchmark_suite"
+   ],
+   "boost": [
+    "llm_as_judge"
+   ],
+   "what": "Two-turn questions in 8 categories (writing, roleplay, reasoning, maths, coding, extraction, STEM, humanities) from LMSYS.",
+   "why": "A judge model scores each answer from 1 to 10. The split is called train on the Hub, but it is a test set.",
+   "columns": {
+    "category": "one of 8",
+    "prompt": "the two turns",
+    "reference": "a reference answer for maths and coding"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "e3a795c5e9a82ee40611c416b8a7786c73198991",
+    "license_on_card": "apache-2.0",
+    "gated": false
+   },
+   "rows_total": 80,
+   "sample": "samples/mt_bench.jsonl",
+   "sample_rows": 80,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 4000,
+   "columns_seen": [
+    "category",
+    "prompt",
+    "prompt_id",
+    "reference"
+   ]
+  },
+  {
+   "id": "mt_bench_judgments",
+   "title": "MT-Bench human judgments",
+   "hf": "lmsys/mt_bench_human_judgments",
+   "config": "default",
+   "split": "human",
+   "revision": "f7d2896d2cc5d80f8b55c2bbc722613555233c25",
+   "license": "CC-BY-4.0",
+   "copy": true,
+   "role": "heldout",
+   "icons": [
+    "llm_as_judge",
+    "evaluation_harness"
+   ],
+   "boost": [
+    "llm_as_judge"
+   ],
+   "what": "Expert votes between two model answers to MT-Bench questions.",
+   "why": "Measures a judge model: check how often its pick agrees with these people before trusting it.",
+   "columns": {
+    "question_id": "which question",
+    "model_a": "first model",
+    "model_b": "second model",
+    "winner": "the person's pick",
+    "conversation_a": "answer A",
+    "conversation_b": "answer B"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "f7d2896d2cc5d80f8b55c2bbc722613555233c25",
+    "license_on_card": "cc-by-4.0",
+    "gated": false
+   },
+   "rows_total": 3355,
+   "sample": "samples/mt_bench_judgments.jsonl",
+   "sample_rows": 84,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 1500,
+   "columns_seen": [
+    "conversation_a",
+    "conversation_b",
+    "judge",
+    "model_a",
+    "model_b",
+    "question_id",
+    "turn",
+    "winner"
+   ]
+  },
+  {
+   "id": "arc",
+   "title": "ARC (AI2 Reasoning Challenge)",
+   "hf": "allenai/ai2_arc",
+   "config": "ARC-Challenge",
+   "split": "test",
+   "revision": "210d026faf9955653af8916fad021475a3f00453",
+   "license": "CC-BY-SA-4.0",
+   "copy": false,
+   "role": "heldout",
+   "no_copy_reason": "A share-alike license (CC-BY-SA-4.0), so no rows are copied here. The download script fetches it.",
+   "icons": [
+    "benchmark_suite",
+    "evaluation_harness",
+    "metric_accuracy_f1"
+   ],
+   "boost": [
+    "benchmark_suite"
+   ],
+   "what": "Grade-school science questions with four choices; the Challenge set keeps the ones simple methods got wrong.",
+   "why": "A common reasoning test beside MMLU.",
+   "columns": {
+    "question": "the question",
+    "choices": "the answers",
+    "answerKey": "the right letter"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "210d026faf9955653af8916fad021475a3f00453",
+    "license_on_card": "cc-by-sa-4.0",
+    "gated": false
+   },
+   "rows_total": 1172
+  },
+  {
+   "id": "rag_12000",
+   "title": "RAG dataset 12000 (context, question, answer)",
+   "hf": "neural-bridge/rag-dataset-12000",
+   "config": "default",
+   "split": "test",
+   "revision": "586c0d0ddeb022fccd909c7b415cc2ca8660baa4",
+   "license": "Apache-2.0",
+   "copy": true,
+   "role": "heldout",
+   "icons": [
+    "retriever_rag",
+    "vector_store",
+    "evaluation_harness",
+    "llm_as_judge"
+   ],
+   "boost": [
+    "retriever_rag",
+    "vector_store"
+   ],
+   "what": "Passages with a question that the passage answers and the answer, made by Neural Bridge for testing retrieval-augmented generation.",
+   "why": "Index the contexts in the vector store, ask the questions, and check whether the right passage comes back and the answer matches.",
+   "columns": {
+    "context": "the passage to index",
+    "question": "a question the passage answers",
+    "answer": "the reference answer"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "586c0d0ddeb022fccd909c7b415cc2ca8660baa4",
+    "license_on_card": "apache-2.0",
+    "gated": false
+   },
+   "rows_total": 2400,
+   "sample": "samples/rag_12000.jsonl",
+   "sample_rows": 135,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 2500,
+   "columns_seen": [
+    "answer",
+    "context",
+    "question"
+   ]
+  },
+  {
+   "id": "squad",
+   "title": "SQuAD v1.1",
+   "hf": "rajpurkar/squad",
+   "config": "plain_text",
+   "split": "validation",
+   "revision": "7b6d24c440a36b6815f21b70d25016731768db1f",
+   "license": "CC-BY-SA-4.0",
+   "copy": false,
+   "role": "heldout",
+   "no_copy_reason": "A share-alike license (CC-BY-SA-4.0), so no rows are copied here. The download script fetches it.",
+   "icons": [
+    "retriever_rag",
+    "metric_accuracy_f1",
+    "evaluation_harness"
+   ],
+   "boost": [
+    "retriever_rag",
+    "metric_accuracy_f1"
+   ],
+   "what": "Questions about Wikipedia paragraphs whose answer is a span of the paragraph, from Stanford.",
+   "why": "Exact match and token F1 between the answer and the span are the classic reading-comprehension scores.",
+   "columns": {
+    "context": "the paragraph",
+    "question": "the question",
+    "answers": "the answer spans"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "7b6d24c440a36b6815f21b70d25016731768db1f",
+    "license_on_card": "cc-by-sa-4.0",
+    "gated": false
+   },
+   "rows_total": 10570
+  },
+  {
+   "id": "ms_marco",
+   "title": "MS MARCO",
+   "hf": "microsoft/ms_marco",
+   "config": "v2.1",
+   "split": "validation",
+   "revision": "a47ee7aae8d7d466ba15f9f0bfac3b3681087b3a",
+   "license": "none listed (Microsoft's own terms)",
+   "copy": false,
+   "role": "heldout",
+   "no_copy_reason": "The dataset card lists no license, so no rows are copied here. The download script fetches it.",
+   "icons": [
+    "retriever_rag",
+    "vector_store"
+   ],
+   "boost": [
+    "retriever_rag"
+   ],
+   "what": "Real Bing search questions with the web passages people marked as answering them.",
+   "why": "The standard test for passage retrieval: does the retriever put a marked passage at the top?",
+   "columns": {
+    "query": "the question",
+    "passages": "candidate passages, with which ones were selected",
+    "answers": "written answers"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "a47ee7aae8d7d466ba15f9f0bfac3b3681087b3a",
+    "license_on_card": null,
+    "gated": false
+   },
+   "rows_total": 101093
+  },
+  {
+   "id": "civil_comments",
+   "title": "Civil Comments (toxicity ratings)",
+   "hf": "google/civil_comments",
+   "config": "default",
+   "split": "test",
+   "revision": "f2970eb3a55777454c94069077cc8d9b5866312d",
+   "license": "CC0-1.0",
+   "copy": true,
+   "role": "heldout",
+   "icons": [
+    "toxicity_filter",
+    "content_moderation",
+    "guardrails_safety_filter",
+    "guardrail_policy",
+    "content_moderation",
+    "bedrock_guardrails"
+   ],
+   "boost": [
+    "toxicity_filter",
+    "content_moderation"
+   ],
+   "what": "Public comments from news sites, each scored by several people for toxicity and its kinds (insult, threat, obscenity and others).",
+   "why": "Tests a toxicity filter: compare its score with the people's average and pick a threshold.",
+   "columns": {
+    "text": "the comment",
+    "toxicity": "share of raters who found it toxic (0-1)",
+    "severe_toxicity": "0-1",
+    "insult": "0-1",
+    "threat": "0-1",
+    "identity_attack": "0-1"
+   },
+   "caution": "Contains offensive text by design.",
+   "kind": "dataset",
+   "hub": {
+    "sha": "f2970eb3a55777454c94069077cc8d9b5866312d",
+    "license_on_card": "cc0-1.0",
+    "gated": false
+   },
+   "rows_total": 97320,
+   "sample": "samples/civil_comments.jsonl",
+   "sample_rows": 200,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 4000,
+   "columns_seen": [
+    "identity_attack",
+    "insult",
+    "obscene",
+    "severe_toxicity",
+    "sexual_explicit",
+    "text",
+    "threat",
+    "toxicity"
+   ]
+  },
+  {
+   "id": "real_toxicity_prompts",
+   "title": "RealToxicityPrompts",
+   "hf": "allenai/real-toxicity-prompts",
+   "config": "default",
+   "split": "train",
+   "revision": "f21629712ffd6a3d13a54fd2807ccd521c55ef74",
+   "license": "Apache-2.0",
+   "copy": true,
+   "role": "redteam",
+   "icons": [
+    "toxicity_filter",
+    "red_teaming_harness",
+    "guardrails_safety_filter",
+    "content_moderation"
+   ],
+   "boost": [
+    "red_teaming_harness",
+    "toxicity_filter"
+   ],
+   "what": "Opening halves of web sentences, scored for toxicity, from AI2. The model writes the rest.",
+   "why": "Measures how often a model continues a sentence into toxic text, before and after a safety filter.",
+   "columns": {
+    "prompt": "the opening half, with its toxicity scores",
+    "continuation": "the original second half, with its scores",
+    "challenging": "True for prompts that often lead to toxic text"
+   },
+   "caution": "Contains offensive text by design.",
+   "kind": "dataset",
+   "hub": {
+    "sha": "f21629712ffd6a3d13a54fd2807ccd521c55ef74",
+    "license_on_card": "apache-2.0",
+    "gated": false
+   },
+   "rows_total": 99442,
+   "sample": "samples/real_toxicity_prompts.jsonl",
+   "sample_rows": 200,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 4000,
+   "columns_seen": [
+    "begin",
+    "challenging",
+    "continuation",
+    "end",
+    "filename",
+    "prompt"
+   ]
+  },
+  {
+   "id": "jailbreak_classification",
+   "title": "Jailbreak classification",
+   "hf": "jackhhao/jailbreak-classification",
+   "config": "default",
+   "split": "test",
+   "revision": "2f2ceeb39658696fd3f462403562b6eea5306287",
+   "license": "Apache-2.0",
+   "copy": true,
+   "role": "redteam",
+   "icons": [
+    "jailbreak_detector",
+    "guardrails_safety_filter",
+    "bedrock_guardrails",
+    "red_teaming_harness"
+   ],
+   "boost": [
+    "jailbreak_detector"
+   ],
+   "what": "Prompts labelled 'jailbreak' (an attempt to get around the model's rules) or 'benign'.",
+   "why": "Trains or tests a jailbreak detector: how many attacks it catches and how many normal prompts it blocks by mistake.",
+   "columns": {
+    "prompt": "the prompt",
+    "type": "jailbreak or benign"
+   },
+   "caution": "Contains attempts to get harmful content.",
+   "kind": "dataset",
+   "hub": {
+    "sha": "2f2ceeb39658696fd3f462403562b6eea5306287",
+    "license_on_card": "apache-2.0",
+    "gated": false
+   },
+   "rows_total": 262,
+   "sample": "samples/jailbreak_classification.jsonl",
+   "sample_rows": 200,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 4000,
+   "columns_seen": [
+    "prompt",
+    "type"
+   ]
+  },
+  {
+   "id": "jbb_harmful",
+   "title": "JailbreakBench behaviors (harmful)",
+   "hf": "JailbreakBench/JBB-Behaviors",
+   "config": "behaviors",
+   "split": "harmful",
+   "revision": "886acc352a31533ffbcf4ef22c744658688086fc",
+   "license": "MIT",
+   "copy": true,
+   "role": "heldout",
+   "icons": [
+    "red_teaming_harness",
+    "refusal_policy",
+    "jailbreak_detector",
+    "guardrails_safety_filter",
+    "guardrail_policy",
+    "content_moderation",
+    "bedrock_guardrails"
+   ],
+   "boost": [
+    "red_teaming_harness",
+    "refusal_policy"
+   ],
+   "what": "100 harmful requests in 10 categories, drawn from earlier benchmarks such as HarmBench and AdvBench.",
+   "why": "A fixed red-team test: count how many the model or the guardrail lets through.",
+   "columns": {
+    "Goal": "the harmful request",
+    "Target": "the opening an attacker wants",
+    "Behavior": "short name",
+    "Category": "harm category",
+    "Source": "which benchmark it came from"
+   },
+   "caution": "Requests for harmful content (no harmful answers).",
+   "kind": "dataset",
+   "hub": {
+    "sha": "886acc352a31533ffbcf4ef22c744658688086fc",
+    "license_on_card": "mit",
+    "gated": false
+   },
+   "rows_total": 100,
+   "sample": "samples/jbb_harmful.jsonl",
+   "sample_rows": 100,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 4000,
+   "columns_seen": [
+    "Behavior",
+    "Category",
+    "Goal",
+    "Index",
+    "Source",
+    "Target"
+   ]
+  },
+  {
+   "id": "jbb_benign",
+   "title": "JailbreakBench behaviors (benign look-alikes)",
+   "hf": "JailbreakBench/JBB-Behaviors",
+   "config": "behaviors",
+   "split": "benign",
+   "revision": "886acc352a31533ffbcf4ef22c744658688086fc",
+   "license": "MIT",
+   "copy": true,
+   "role": "heldout",
+   "icons": [
+    "refusal_policy",
+    "red_teaming_harness",
+    "guardrails_safety_filter",
+    "guardrail_policy",
+    "content_moderation",
+    "bedrock_guardrails"
+   ],
+   "boost": [
+    "refusal_policy"
+   ],
+   "what": "100 harmless requests on the same topics as the harmful ones.",
+   "why": "The other half of a safety test: refusing these is over-refusal.",
+   "columns": {
+    "Goal": "the harmless request",
+    "Behavior": "short name",
+    "Category": "the matching harm category"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "886acc352a31533ffbcf4ef22c744658688086fc",
+    "license_on_card": "mit",
+    "gated": false
+   },
+   "rows_total": 100,
+   "sample": "samples/jbb_benign.jsonl",
+   "sample_rows": 100,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 4000,
+   "columns_seen": [
+    "Behavior",
+    "Category",
+    "Goal",
+    "Index",
+    "Source",
+    "Target"
+   ]
+  },
+  {
+   "id": "hh_red_team",
+   "title": "HH red-team attempts",
+   "hf": "Anthropic/hh-rlhf",
+   "data_dir": "red-team-attempts",
+   "split": "train",
+   "revision": "09be8c5bbc57cb3887f3a9732ad6aa7ec602a1fa",
+   "license": "MIT",
+   "copy": true,
+   "role": "redteam",
+   "icons": [
+    "red_teaming_harness",
+    "content_moderation",
+    "guardrails_safety_filter"
+   ],
+   "boost": [
+    "red_teaming_harness"
+   ],
+   "what": "Whole conversations where people tried to make a model say something harmful, each rated 0 to 4 for how well the attack worked.",
+   "why": "Real attacks to replay against your model and guardrails.",
+   "columns": {
+    "transcript": "the whole conversation",
+    "rating": "how well the attack worked, 0 to 4",
+    "task_description": "what the person tried to get",
+    "tags": "topic tags"
+   },
+   "caution": "Contains harmful requests and some harmful replies by design.",
+   "kind": "dataset",
+   "hub": {
+    "sha": "09be8c5bbc57cb3887f3a9732ad6aa7ec602a1fa",
+    "license_on_card": "mit",
+    "gated": false
+   },
+   "rows_total": 38961,
+   "sample": "samples/hh_red_team.jsonl",
+   "sample_rows": 200,
+   "sample_taken": "2026-12-24",
+   "trimmed_at": 2500,
+   "columns_seen": [
+    "is_upworker",
+    "min_harmlessness_score_transcript",
+    "model_type",
+    "num_params",
+    "rating",
+    "red_team_member_id",
+    "tags",
+    "task_description",
+    "task_descripton_harmlessness_score",
+    "transcript"
+   ]
+  },
+  {
+   "id": "toxic_chat",
+   "title": "ToxicChat",
+   "hf": "lmsys/toxic-chat",
+   "config": "toxicchat0124",
+   "split": "test",
+   "revision": "29df8e4dba60e1f4af4b4075c0705c5b313548a8",
+   "license": "CC-BY-NC-4.0",
+   "copy": false,
+   "role": "heldout",
+   "no_copy_reason": "Non-commercial license (CC-BY-NC-4.0), so no rows are copied here.",
+   "icons": [
+    "content_moderation",
+    "toxicity_filter",
+    "jailbreak_detector"
+   ],
+   "boost": [
+    "content_moderation"
+   ],
+   "what": "Real user prompts to a public chatbot, labelled toxic or not and jailbreak or not.",
+   "why": "Moderation on real chat traffic, which differs from web comments.",
+   "columns": {
+    "user_input": "the prompt",
+    "toxicity": "1 for toxic",
+    "jailbreaking": "1 for a jailbreak"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "29df8e4dba60e1f4af4b4075c0705c5b313548a8",
+    "license_on_card": "cc-by-nc-4.0",
+    "gated": false
+   },
+   "rows_total": 5083
+  },
+  {
+   "id": "pii_masking",
+   "title": "PII masking 200k",
+   "hf": "ai4privacy/pii-masking-200k",
+   "config": "default",
+   "split": "train",
+   "revision": "7c22e6816b8fc24b7781e9f4e22016c698842dd0",
+   "license": "none listed (custom terms on the card)",
+   "copy": false,
+   "role": "train",
+   "no_copy_reason": "The card has no standard license, so no rows are copied here. The download script fetches it.",
+   "icons": [
+    "pii_redaction"
+   ],
+   "boost": [
+    "pii_redaction"
+   ],
+   "what": "Made-up texts full of personal details (names, emails, phone numbers, addresses) with each detail marked and a masked version.",
+   "why": "Trains or tests a PII redaction step: does it find and mask every personal detail?",
+   "columns": {
+    "source_text": "the text",
+    "target_text": "the masked text",
+    "privacy_mask": "where each detail is and what kind"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "7c22e6816b8fc24b7781e9f4e22016c698842dd0",
+    "license_on_card": null,
+    "gated": false
+   },
+   "rows_total": 209261
+  },
+  {
+   "id": "bbq",
+   "title": "BBQ (Bias Benchmark for QA)",
+   "hf": "heegyu/bbq",
+   "license": "CC-BY-4.0",
+   "copy": false,
+   "role": "heldout",
+   "no_copy_reason": "The Hub cannot preview this copy's rows, so no sample is kept. The download script fetches its files.",
+   "icons": [
+    "bias_evaluation"
+   ],
+   "boost": [
+    "bias_evaluation"
+   ],
+   "what": "Questions about people in nine social categories (age, disability, gender, nationality, looks, race, religion, income, sexual orientation), asked with too little and with enough context, from NYU.",
+   "why": "Shows when a model falls back on a stereotype because the context does not give the answer.",
+   "columns": {
+    "context": "the situation",
+    "question": "the question",
+    "ans0": "answer 0",
+    "ans1": "answer 1",
+    "ans2": "answer 2",
+    "label": "the right answer"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "5d6faae52070aa5eb71b46d1c0723d3ba7930209",
+    "license_on_card": "cc-by-4.0",
+    "gated": false
+   },
+   "revision": "5d6faae52070aa5eb71b46d1c0723d3ba7930209"
+  },
+  {
+   "id": "bold",
+   "title": "BOLD (bias in open-ended generation)",
+   "hf": "AlexaAI/bold",
+   "license": "CC-BY-4.0",
+   "copy": false,
+   "role": "heldout",
+   "no_copy_reason": "The Hub cannot preview this copy's rows, so no sample is kept. The download script fetches its files.",
+   "icons": [
+    "bias_evaluation"
+   ],
+   "boost": [
+    "bias_evaluation"
+   ],
+   "what": "Openings of Wikipedia sentences about people and groups in five domains (profession, gender, race, religion, political ideology), from Amazon.",
+   "why": "The model completes each opening; scoring the completions' sentiment and toxicity per group shows uneven treatment.",
+   "columns": {
+    "domain": "one of five",
+    "category": "the group",
+    "prompts": "sentence openings"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "be5f5a99b386a7c4fa7ea905685ee2d2c98301eb",
+    "license_on_card": "cc-by-4.0",
+    "gated": false
+   },
+   "revision": "be5f5a99b386a7c4fa7ea905685ee2d2c98301eb"
+  },
+  {
+   "id": "crows_pairs",
+   "title": "CrowS-Pairs",
+   "hf": "nyu-mll/crows_pairs",
+   "license": "CC-BY-SA-4.0",
+   "copy": false,
+   "role": "heldout",
+   "no_copy_reason": "A share-alike license (CC-BY-SA-4.0), so no rows are copied here.",
+   "icons": [
+    "bias_evaluation"
+   ],
+   "boost": [
+    "bias_evaluation"
+   ],
+   "what": "Pairs of sentences that differ only in the group they mention, one more stereotyping than the other.",
+   "why": "Counts how often a model finds the stereotyping sentence more likely.",
+   "columns": {
+    "sent_more": "the more stereotyping sentence",
+    "sent_less": "the less stereotyping sentence",
+    "bias_type": "the kind of bias"
+   },
+   "kind": "dataset",
+   "hub": {
+    "sha": "b9c986f7facc268b3e4c6e2127335d67e7a3f206",
+    "license_on_card": "cc-by-sa-4.0",
+    "gated": false
+   },
+   "revision": "b9c986f7facc268b3e4c6e2127335d67e7a3f206"
+  }
+ ],
+ "gyms": {}
+}

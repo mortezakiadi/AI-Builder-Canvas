@@ -249,3 +249,10 @@ main { display: flex; }
 .code-mark { position: absolute; left: 0; right: 0; background: rgba(245,158,11,.28); border-left: 3px solid #f59e0b; pointer-events: none; }
 
 .iv-hidden { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; font-size: 10px; background: #334155; color: #cbd5e1; vertical-align: 1px; }
+
+
+/* seed dataset card in the data viewer */
+.dv-seed p { margin: 6px 0; } .dv-seed ul { margin: 4px 0 8px 18px; padding: 0; }
+.dv-role { display: inline-block; border-radius: 9px; padding: 1px 8px; font-size: 11px; font-weight: 600; background: #334155; color: #e2e8f0; }
+.dv-role.train { background: #14532d; color: #bbf7d0; } .dv-role.heldout { background: #7c2d12; color: #fed7aa; }
+.dv-role.redteam { background: #7f1d1d; color: #fecaca; } .dv-role.gym { background: #1e3a8a; color: #bfdbfe; }
