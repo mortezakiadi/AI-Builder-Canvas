@@ -1518,7 +1518,7 @@
    "compare",
    "benchmark",
    "vllm",
-   "tgi",
+   "sglang",
    "triton",
    "tensorrt",
    "goodput",
@@ -1553,9 +1553,9 @@
     "explanation": "Engine one, launched from the shared profile."
    },
    {
-    "ref": "tgi",
+    "ref": "sgl",
     "action": "add",
-    "type_id": "inference_server_tgi",
+    "type_id": "inference_server_sglang",
     "connect_from": [
      {
       "ref": "reg",
@@ -1564,7 +1564,7 @@
      }
     ],
     "params": {},
-    "instruction": "Add a TGI server.",
+    "instruction": "Add an SGLang server.",
     "explanation": "Engine two, from the same profile."
    },
    {
@@ -1593,7 +1593,7 @@
       "from_port": "out_logits"
      },
      {
-      "ref": "tgi",
+      "ref": "sgl",
       "to_port": "in_text",
       "from_port": "out_logits"
      },
@@ -1618,7 +1618,7 @@
       "from_port": "out_logits"
      },
      {
-      "ref": "tgi",
+      "ref": "sgl",
       "to_port": "in_probabilities",
       "from_port": "out_logits"
      },

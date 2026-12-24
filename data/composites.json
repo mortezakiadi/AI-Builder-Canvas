@@ -1244,8 +1244,8 @@
     "params": {}
    },
    {
-    "ref": "tgi",
-    "type_id": "inference_server_tgi",
+    "ref": "sgl",
+    "type_id": "inference_server_sglang",
     "dx": 230,
     "dy": 92,
     "params": {}
@@ -1289,7 +1289,7 @@
    {
     "from": "reg",
     "from_port": "out_weights",
-    "to": "tgi",
+    "to": "sgl",
     "to_port": "in_hidden_states"
    },
    {
@@ -1305,7 +1305,7 @@
     "to_port": "in_text"
    },
    {
-    "from": "tgi",
+    "from": "sgl",
     "from_port": "out_logits",
     "to": "judge",
     "to_port": "in_text"
@@ -1323,7 +1323,7 @@
     "to_port": "in_probabilities"
    },
    {
-    "from": "tgi",
+    "from": "sgl",
     "from_port": "out_logits",
     "to": "bench",
     "to_port": "in_probabilities"

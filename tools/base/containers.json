@@ -1062,5 +1062,37 @@
         ]
       }
     ]
+  },
+  "inference_server_sglang": {
+    "display_name": "Inference Server (SGLang)",
+    "children": [
+      {
+        "ref": "pa",
+        "type_id": "paged_attention",
+        "dx": 0,
+        "dy": 0
+      },
+      {
+        "ref": "kv",
+        "type_id": "kv_cache_inference",
+        "dx": 220,
+        "dy": 0
+      },
+      {
+        "ref": "cb",
+        "type_id": "continuous_batching",
+        "dx": 0,
+        "dy": 150
+      }
+    ],
+    "edges": [
+      {
+        "from": "pa",
+        "from_port": "out_kv_cache",
+        "to": "kv",
+        "to_port": "in_kv_cache"
+      }
+    ],
+    "slots": []
   }
 }

@@ -1548,6 +1548,55 @@
   "port_slots": {},
   "title": "The agent uses:"
  },
+ "inference_server_sglang": {
+  "display_name": "Inference Server (SGLang)",
+  "children": [
+   {
+    "ref": "pa",
+    "type_id": "paged_attention",
+    "role": "noweights",
+    "allowed": [
+     "paged_attention"
+    ]
+   },
+   {
+    "ref": "kv",
+    "type_id": "kv_cache_inference",
+    "role": "state",
+    "allowed": [
+     "kv_cache_inference"
+    ]
+   },
+   {
+    "ref": "cb",
+    "type_id": "continuous_batching",
+    "role": "noweights",
+    "allowed": [
+     "continuous_batching"
+    ]
+   }
+  ],
+  "edges": [
+   {
+    "from": "pa",
+    "from_port": "out_kv_cache",
+    "to": "kv",
+    "to_port": "in_kv_cache"
+   }
+  ],
+  "slots": [],
+  "rl": true,
+  "relations": [
+   {
+    "from": "pa",
+    "to": "kv",
+    "kind": "flow",
+    "label": "KV cache"
+   }
+  ],
+  "port_slots": {},
+  "title": "Inside, in order:"
+ },
  "adapter_prefix_tuning": {
   "display_name": "Adapter / Prefix Tuning",
   "rl": true,

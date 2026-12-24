@@ -15,7 +15,7 @@ const cat = {
   frameworks: load("frameworks.json"), stages: load("stages.json"), containers: load("containers.json"),
 };
 test("the catalog holds only the general AI building blocks", () => {
-  assert.equal(comps.length, 214);
+  assert.equal(comps.length, 215);
   assert.ok(comps.every(c => c.general), "no RL palette parts");
   assert.ok(!comps.some(c => /^RL ·/.test(c.category)));
 });

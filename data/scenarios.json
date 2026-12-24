@@ -271,7 +271,7 @@
    "compare",
    "benchmark",
    "vllm",
-   "tgi",
+   "sglang",
    "triton",
    "tensorrt",
    "goodput",

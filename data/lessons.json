@@ -3750,6 +3750,7 @@
   "parts": {},
   "order": [],
   "inside_of": [
+   "inference_server_sglang",
    "inference_server_tgi",
    "inference_server_triton",
    "inference_server_vllm"
@@ -3773,6 +3774,7 @@
   "parts": {},
   "order": [],
   "inside_of": [
+   "inference_server_sglang",
    "inference_server_tgi",
    "inference_server_vllm"
   ],
@@ -3795,6 +3797,7 @@
   "parts": {},
   "order": [],
   "inside_of": [
+   "inference_server_sglang",
    "inference_server_tgi",
    "inference_server_triton",
    "inference_server_vllm"
@@ -4127,6 +4130,73 @@
    ]
   }
  },
+ "inference_server_sglang": {
+  "plain": "SGLang: an LLM server that keeps the shared start of many prompts in a prefix cache (RadixAttention), so a system prompt or a long shared context is computed once and reused.",
+  "role": "Between the model registry and the API endpoint, like vLLM.",
+  "parts": {},
+  "order": [],
+  "box": [
+   {
+    "ref": "pa",
+    "type_id": "paged_attention",
+    "role": "noweights",
+    "why": "A fixed operation. It has no weights to learn.",
+    "allowed": [
+     "paged_attention"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "kv",
+    "type_id": "kv_cache_inference",
+    "role": "state",
+    "why": "Stores data or a cache, not weights.",
+    "allowed": [
+     "kv_cache_inference"
+    ],
+    "active_when": null,
+    "relation": "KV cache"
+   },
+   {
+    "ref": "cb",
+    "type_id": "continuous_batching",
+    "role": "noweights",
+    "why": "A fixed operation. It has no weights to learn.",
+    "allowed": [
+     "continuous_batching"
+    ],
+    "active_when": null,
+    "relation": null
+   }
+  ],
+  "box_title": "Inside, in order:",
+  "where": {
+   "group": "Serving & Runtime",
+   "after": [
+    {
+     "id": "model_registry",
+     "port": "in_hidden_states",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "llm_as_judge",
+     "port": "in_text",
+     "n": 1
+    },
+    {
+     "id": "benchmark_suite",
+     "port": "in_probabilities",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "compare_inference_engines"
+   ]
+  }
+ },
  "inference_server_tgi": {
   "plain": "Hugging Face Text Generation Inference: an LLM server with continuous batching and streaming.",
   "role": "Between the model registry and the API endpoint.",
@@ -4170,28 +4240,9 @@
   "box_title": "The server runs:",
   "where": {
    "group": "Serving & Runtime",
-   "after": [
-    {
-     "id": "model_registry",
-     "port": "in_hidden_states",
-     "n": 1
-    }
-   ],
-   "before": [
-    {
-     "id": "llm_as_judge",
-     "port": "in_text",
-     "n": 1
-    },
-    {
-     "id": "benchmark_suite",
-     "port": "in_probabilities",
-     "n": 1
-    }
-   ],
-   "scenarios": [
-    "compare_inference_engines"
-   ]
+   "after": [],
+   "before": [],
+   "scenarios": []
   }
  },
  "inference_server_triton": {
@@ -4276,7 +4327,7 @@
      "n": 2
     },
     {
-     "id": "inference_server_tgi",
+     "id": "inference_server_sglang",
      "port": "in_hidden_states",
      "n": 1
     },
@@ -5156,7 +5207,7 @@
      "n": 1
     },
     {
-     "id": "inference_server_tgi",
+     "id": "inference_server_sglang",
      "port": "in_probabilities",
      "n": 1
     },
@@ -5274,7 +5325,7 @@
      "n": 1
     },
     {
-     "id": "inference_server_tgi",
+     "id": "inference_server_sglang",
      "port": "in_text",
      "n": 1
     },

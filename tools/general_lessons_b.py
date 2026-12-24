@@ -30,6 +30,7 @@ G["model_sharding_inference"] = {"plain": "Places different parts of the model o
 
 # --------------------------------------------------------------------------- Serving & Runtime
 G["inference_server_vllm"] = {"plain": "vLLM: an open-source LLM server built around paged attention and continuous batching, with an OpenAI-compatible API. Open the box to see what it runs.", "role": "Between the model registry and the API endpoint."}
+G["inference_server_sglang"] = {"plain": "SGLang: an LLM server that keeps the shared start of many prompts in a prefix cache (RadixAttention), so a system prompt or a long shared context is computed once and reused.", "role": "Between the model registry and the API endpoint, like vLLM."}
 G["inference_server_tgi"] = {"plain": "Hugging Face Text Generation Inference: an LLM server with continuous batching and streaming.", "role": "Between the model registry and the API endpoint."}
 G["inference_server_triton"] = {"plain": "NVIDIA Triton Inference Server: serves many model types and frameworks with dynamic batching.", "role": "Between the model registry and the API endpoint."}
 G["model_registry"] = {"plain": "A versioned store of trained models with their metadata, so you know exactly which weights are deployed.", "role": "Between training and serving."}

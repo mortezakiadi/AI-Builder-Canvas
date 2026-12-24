@@ -2820,6 +2820,32 @@
   "stage": "serving"
  },
  {
+  "id": "inference_server_sglang",
+  "display_name": "Inference Server (SGLang)",
+  "category": "Serving & Runtime",
+  "description": "SGLang: an LLM server that reuses the shared start of prompts through RadixAttention, a prefix cache, with continuous batching and structured output.",
+  "icon": "icons/inference_server_sglang.svg",
+  "ports": [
+   {
+    "name": "in_hidden_states",
+    "direction": "in",
+    "port_type": "hidden_states"
+   },
+   {
+    "name": "out_logits",
+    "direction": "out",
+    "port_type": "logits"
+   }
+  ],
+  "related": [
+   "inference_endpoint_api",
+   "inference_server_vllm"
+  ],
+  "is_container": true,
+  "general": true,
+  "stage": "serving"
+ },
+ {
   "id": "inference_server_triton",
   "display_name": "Inference Server (Triton)",
   "category": "Serving & Runtime",
