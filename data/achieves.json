@@ -1,0 +1,18 @@
+{
+  "llama_architecture": "Shows how a modern chat model such as Llama turns text into the probability of each next word: the tokenizer, the embeddings with rotary positions, the stack of decoder blocks and the output layer.",
+  "transformer_basics": "Builds one transformer layer from its pieces, attention, normalisation, the feed-forward network and the skip connections, so you can see what the ready-made block does inside.",
+  "moe": "Gives the model more parameters, and so more quality, without more compute per word. A router sends each token to only a few expert networks out of many.",
+  "encoder_decoder_translation": "Rewrites a whole input into a new output, as in translation or summarisation. An encoder reads the full input, and a decoder writes the output while looking back at it.",
+  "multimodal_vlm": "Lets a language model answer questions about pictures. A vision encoder turns the picture into tokens, a projector maps them into the language model's space, and cross-attention lets the answer use them.",
+  "cnn_image_classifier": "Sorts pictures into a fixed set of classes, learned from labelled examples, with a convolutional network.",
+  "training_loop": "Shows the full cycle that teaches a language model from raw text: predict the next token, measure the error, compute the gradients, clip them, and update the weights with AdamW, over and over, while perplexity tracks progress.",
+  "lora_finetune": "Makes an open model from SageMaker JumpStart follow your task with a few thousand good examples and one GPU. Only small LoRA adapters are trained, the model's own weights stay frozen, and an evaluation harness checks the result.",
+  "distributed_training": "Trains a model too big for one GPU by splitting its weights, gradients and optimizer state across H100 GPUs on several machines with FSDP, which exchanges the pieces over NVLink and NCCL.",
+  "distillation": "Gives you a small, fast model that does nearly as well as a big one. The small model is trained to copy the big model's answers, and an evaluation harness compares the two.",
+  "inference_serving": "Turns trained weights from a model registry into an API endpoint that applications can call. vLLM serves the model, and guardrails check what goes in and what comes out.",
+  "quantized_inference": "Fits the model on a GPU you can afford, or serves more users per GPU, by storing the weights in fewer bits with AWQ before vLLM serves them.",
+  "rag_pipeline": "Lets the model answer from your own documents, which it never saw in training. The documents are split into chunks and indexed by meaning, the best chunks for each question are found and re-ranked, and they are put into the prompt. A judge model checks the answers.",
+  "agentic_tool_use": "Lets the model take actions and use fresh data. The agent decides which tool to call, reads the result, keeps what it learned in memory, and continues until the task is done, while a guardrail policy limits what it may do.",
+  "safety_pipeline": "Keeps personal data and harmful content from getting through. User text is cleaned of personal data and checked for jailbreak attempts before the model sees it, the model's answer is moderated and filtered for toxicity, and red teaming tests the whole chain.",
+  "llm_evaluation": "Tells you whether a model is good enough to ship. It measures accuracy, F1 and perplexity on a test set, checks for bias, and puts the results on monitoring dashboards."
+}
