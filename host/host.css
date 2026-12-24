@@ -244,3 +244,6 @@ main { display: flex; }
 
 #topbar [hidden], .seg[hidden] { display: none !important; }
 .sc-prov { font-size: 11.5px; color: var(--text2); margin-top: 4px; } .sc-prov a { color: #7dd3fc; }
+
+/* the line a canvas link points to, marked in the Deploy file view */
+.code-mark { position: absolute; left: 0; right: 0; background: rgba(245,158,11,.28); border-left: 3px solid #f59e0b; pointer-events: none; }
