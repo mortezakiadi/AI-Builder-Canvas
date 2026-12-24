@@ -21,7 +21,8 @@
    "gqa"
   ],
   "pattern": "pattern_llama_architecture",
-  "size": 6
+  "size": 6,
+  "kind": "pattern"
  },
  {
   "id": "transformer_basics",
@@ -43,7 +44,8 @@
    "forward pass"
   ],
   "pattern": "pattern_transformer_basics",
-  "size": 8
+  "size": 8,
+  "kind": "pattern"
  },
  {
   "id": "moe",
@@ -65,7 +67,8 @@
    "deepseek"
   ],
   "pattern": "pattern_moe",
-  "size": 8
+  "size": 8,
+  "kind": "pattern"
  },
  {
   "id": "encoder_decoder_translation",
@@ -86,7 +89,8 @@
    "cross-attention"
   ],
   "pattern": "pattern_encoder_decoder_translation",
-  "size": 7
+  "size": 7,
+  "kind": "pattern"
  },
  {
   "id": "multimodal_vlm",
@@ -109,7 +113,8 @@
    "picture"
   ],
   "pattern": "pattern_multimodal_vlm",
-  "size": 8
+  "size": 8,
+  "kind": "pattern"
  },
  {
   "id": "cnn_image_classifier",
@@ -131,7 +136,8 @@
    "resnet"
   ],
   "pattern": "pattern_cnn_image_classifier",
-  "size": 7
+  "size": 7,
+  "kind": "pattern"
  },
  {
   "id": "training_loop",
@@ -154,7 +160,8 @@
    "gradient"
   ],
   "pattern": "pattern_training_loop",
-  "size": 11
+  "size": 11,
+  "kind": "pattern"
  },
  {
   "id": "lora_finetune",
@@ -176,7 +183,8 @@
    "instruction"
   ],
   "pattern": "pattern_lora_finetune",
-  "size": 13
+  "size": 13,
+  "kind": "pattern"
  },
  {
   "id": "distributed_training",
@@ -200,7 +208,8 @@
    "70b"
   ],
   "pattern": "pattern_distributed_training",
-  "size": 6
+  "size": 6,
+  "kind": "pattern"
  },
  {
   "id": "distillation",
@@ -221,7 +230,8 @@
    "small model"
   ],
   "pattern": "pattern_distillation",
-  "size": 10
+  "size": 10,
+  "kind": "pattern"
  },
  {
   "id": "inference_serving",
@@ -243,7 +253,41 @@
    "production"
   ],
   "pattern": "pattern_inference_serving",
-  "size": 4
+  "size": 4,
+  "kind": "pattern"
+ },
+ {
+  "id": "compare_inference_engines",
+  "title": "Compare inference engines fairly",
+  "family": "serving",
+  "policy": "serving",
+  "signal": "a trained model",
+  "cost": 3,
+  "when": "You must choose which inference engine serves a model for your traffic on your hardware, and the comparison has to be fair: the same model, the same workloads and the same tuning budget for every engine.",
+  "watch": "Output quality first (the engines must agree before speed counts), then goodput and cost per million tokens at your latency target, cold start and memory headroom.",
+  "ablate": "Each engine with the same tuning budget; runs interleaved and repeated; rerun when an engine releases a new version.",
+  "keywords": [
+   "inference engine",
+   "compare",
+   "benchmark",
+   "vllm",
+   "tgi",
+   "triton",
+   "tensorrt",
+   "goodput",
+   "slo",
+   "design 40"
+  ],
+  "pattern": "pattern_compare_inference_engines",
+  "size": 7,
+  "kind": "pattern",
+  "designs": [
+   {
+    "num": "40",
+    "title": "Comparing inference engines",
+    "url": "https://mortezakiadi.github.io/Kubernetes-deep-dives/#design-engine-comparison"
+   }
+  ]
  },
  {
   "id": "quantized_inference",
@@ -266,7 +310,8 @@
    "inference"
   ],
   "pattern": "pattern_quantized_inference",
-  "size": 4
+  "size": 4,
+  "kind": "pattern"
  },
  {
   "id": "rag_pipeline",
@@ -289,7 +334,8 @@
    "search"
   ],
   "pattern": "pattern_rag_pipeline",
-  "size": 8
+  "size": 8,
+  "kind": "pattern"
  },
  {
   "id": "agentic_tool_use",
@@ -311,7 +357,8 @@
    "loop"
   ],
   "pattern": "pattern_agentic_tool_use",
-  "size": 5
+  "size": 5,
+  "kind": "pattern"
  },
  {
   "id": "safety_pipeline",
@@ -333,7 +380,8 @@
    "jailbreak"
   ],
   "pattern": "pattern_safety_pipeline",
-  "size": 7
+  "size": 7,
+  "kind": "pattern"
  },
  {
   "id": "llm_evaluation",
@@ -356,6 +404,7 @@
    "bias"
   ],
   "pattern": "pattern_llm_evaluation",
-  "size": 9
+  "size": 9,
+  "kind": "pattern"
  }
 ]

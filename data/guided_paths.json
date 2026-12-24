@@ -1511,6 +1511,150 @@
   ]
  },
  {
+  "id": "compare_inference_engines",
+  "title": "Compare inference engines fairly",
+  "keywords": [
+   "inference engine",
+   "compare",
+   "benchmark",
+   "vllm",
+   "tgi",
+   "triton",
+   "tensorrt",
+   "goodput",
+   "slo",
+   "design 40"
+  ],
+  "summary": "You must choose which inference engine serves a model for your traffic on your hardware, and the comparison has to be fair: the same model, the same workloads and the same tuning budget for every engine.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "reg",
+    "action": "add",
+    "type_id": "model_registry",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the model registry.",
+    "explanation": "One model profile: the same weights, precision and context length for every engine."
+   },
+   {
+    "ref": "vllm",
+    "action": "add",
+    "type_id": "inference_server_vllm",
+    "connect_from": [
+     {
+      "ref": "reg",
+      "to_port": "in_hidden_states",
+      "from_port": "out_weights"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a vLLM server.",
+    "explanation": "Engine one, launched from the shared profile."
+   },
+   {
+    "ref": "tgi",
+    "action": "add",
+    "type_id": "inference_server_tgi",
+    "connect_from": [
+     {
+      "ref": "reg",
+      "to_port": "in_hidden_states",
+      "from_port": "out_weights"
+     }
+    ],
+    "params": {},
+    "instruction": "Add a TGI server.",
+    "explanation": "Engine two, from the same profile."
+   },
+   {
+    "ref": "trt",
+    "action": "add",
+    "type_id": "inference_server_triton",
+    "connect_from": [
+     {
+      "ref": "reg",
+      "to_port": "in_hidden_states",
+      "from_port": "out_weights"
+     }
+    ],
+    "params": {},
+    "instruction": "Add Triton with TensorRT-LLM.",
+    "explanation": "Engine three, from the same profile."
+   },
+   {
+    "ref": "judge",
+    "action": "add",
+    "type_id": "llm_as_judge",
+    "connect_from": [
+     {
+      "ref": "vllm",
+      "to_port": "in_text",
+      "from_port": "out_logits"
+     },
+     {
+      "ref": "tgi",
+      "to_port": "in_text",
+      "from_port": "out_logits"
+     },
+     {
+      "ref": "trt",
+      "to_port": "in_text",
+      "from_port": "out_logits"
+     }
+    ],
+    "params": {},
+    "instruction": "Check output quality first.",
+    "explanation": "Before any speed number counts, the engines must give answers of the same quality on the same prompts."
+   },
+   {
+    "ref": "bench",
+    "action": "add",
+    "type_id": "benchmark_suite",
+    "connect_from": [
+     {
+      "ref": "vllm",
+      "to_port": "in_probabilities",
+      "from_port": "out_logits"
+     },
+     {
+      "ref": "tgi",
+      "to_port": "in_probabilities",
+      "from_port": "out_logits"
+     },
+     {
+      "ref": "trt",
+      "to_port": "in_probabilities",
+      "from_port": "out_logits"
+     }
+    ],
+    "params": {},
+    "instruction": "Benchmark on your own traffic shapes.",
+    "explanation": "Goodput and cost per million tokens at the latency target, from repeated, interleaved runs."
+   },
+   {
+    "ref": "mon",
+    "action": "add",
+    "type_id": "monitoring_dashboards",
+    "connect_from": [
+     {
+      "ref": "bench",
+      "to_port": "in_metric",
+      "from_port": "out_metric"
+     }
+    ],
+    "params": {},
+    "instruction": "Keep the results and their dashboards.",
+    "explanation": "Every run with its settings, so a comparison can be rerun with one command."
+   },
+   {
+    "action": "note",
+    "instruction": "Pick the GPU from the Hardware palette.",
+    "explanation": "Reserve the same machines for every engine, so nothing else shares the GPUs during a run."
+   }
+  ]
+ },
+ {
   "id": "quantized_inference",
   "title": "A cheaper endpoint with a quantized model",
   "keywords": [

@@ -2,7 +2,7 @@
  {
   "name": "Patterns · one-drop pipelines",
   "color": "#FF9900",
-  "blurb": "Drop a complete, wired pipeline in one move.",
+  "blurb": "A pattern solves one technical problem and keeps working when the data or domain changes. Drop a complete, wired pipeline in one move.",
   "rl": true,
   "patterns": true
  },

@@ -4095,7 +4095,7 @@
     {
      "id": "model_registry",
      "port": "in_hidden_states",
-     "n": 1
+     "n": 2
     },
     {
      "id": "awq",
@@ -4108,9 +4108,20 @@
      "id": "inference_endpoint_api",
      "port": "in_logits",
      "n": 2
+    },
+    {
+     "id": "llm_as_judge",
+     "port": "in_text",
+     "n": 1
+    },
+    {
+     "id": "benchmark_suite",
+     "port": "in_probabilities",
+     "n": 1
     }
    ],
    "scenarios": [
+    "compare_inference_engines",
     "inference_serving",
     "quantized_inference"
    ]
@@ -4159,9 +4170,28 @@
   "box_title": "The server runs:",
   "where": {
    "group": "Serving & Runtime",
-   "after": [],
-   "before": [],
-   "scenarios": []
+   "after": [
+    {
+     "id": "model_registry",
+     "port": "in_hidden_states",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "llm_as_judge",
+     "port": "in_text",
+     "n": 1
+    },
+    {
+     "id": "benchmark_suite",
+     "port": "in_probabilities",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "compare_inference_engines"
+   ]
   }
  },
  "inference_server_triton": {
@@ -4207,9 +4237,28 @@
   "box_title": "The server runs:",
   "where": {
    "group": "Serving & Runtime",
-   "after": [],
-   "before": [],
-   "scenarios": []
+   "after": [
+    {
+     "id": "model_registry",
+     "port": "in_hidden_states",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "llm_as_judge",
+     "port": "in_text",
+     "n": 1
+    },
+    {
+     "id": "benchmark_suite",
+     "port": "in_probabilities",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "compare_inference_engines"
+   ]
   }
  },
  "model_registry": {
@@ -4224,6 +4273,16 @@
     {
      "id": "inference_server_vllm",
      "port": "in_hidden_states",
+     "n": 2
+    },
+    {
+     "id": "inference_server_tgi",
+     "port": "in_hidden_states",
+     "n": 1
+    },
+    {
+     "id": "inference_server_triton",
+     "port": "in_hidden_states",
      "n": 1
     },
     {
@@ -4233,6 +4292,7 @@
     }
    ],
    "scenarios": [
+    "compare_inference_engines",
     "inference_serving",
     "quantized_inference"
    ]
@@ -5089,9 +5149,33 @@
   "order": [],
   "where": {
    "group": "Evaluation & Observability",
-   "after": [],
-   "before": [],
-   "scenarios": []
+   "after": [
+    {
+     "id": "inference_server_vllm",
+     "port": "in_probabilities",
+     "n": 1
+    },
+    {
+     "id": "inference_server_tgi",
+     "port": "in_probabilities",
+     "n": 1
+    },
+    {
+     "id": "inference_server_triton",
+     "port": "in_probabilities",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "monitoring_dashboards",
+     "port": "in_metric",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "compare_inference_engines"
+   ]
   }
  },
  "evaluation_harness": {
@@ -5185,6 +5269,21 @@
    "group": "Evaluation & Observability",
    "after": [
     {
+     "id": "inference_server_vllm",
+     "port": "in_text",
+     "n": 1
+    },
+    {
+     "id": "inference_server_tgi",
+     "port": "in_text",
+     "n": 1
+    },
+    {
+     "id": "inference_server_triton",
+     "port": "in_text",
+     "n": 1
+    },
+    {
      "id": "bedrock_foundation_model",
      "port": "in_text",
      "n": 1
@@ -5192,6 +5291,7 @@
    ],
    "before": [],
    "scenarios": [
+    "compare_inference_engines",
     "rag_pipeline"
    ]
   }
@@ -5229,6 +5329,11 @@
    "group": "Evaluation & Observability",
    "after": [
     {
+     "id": "benchmark_suite",
+     "port": "in_metric",
+     "n": 1
+    },
+    {
      "id": "metric_accuracy_f1",
      "port": "in_metric",
      "n": 1
@@ -5246,6 +5351,7 @@
    ],
    "before": [],
    "scenarios": [
+    "compare_inference_engines",
     "llm_evaluation"
    ]
   }

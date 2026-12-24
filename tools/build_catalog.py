@@ -545,16 +545,17 @@ def main():
             patterns[pid] = {"display_name": sc["title"], "concept": sc["id"], "nodes": nodes, "edges": edges}
             concept_paths[sc["id"]] = {"id": sc["id"], "title": sc["title"], "keywords": [], "summary": "", "steps": steps_out, "pattern": pid}
             continue
-        patterns[pid] = {"display_name": sc["title"], "scenario": sc["id"], "nodes": nodes, "edges": edges}
+        patterns[pid] = {"display_name": sc["title"], "scenario": sc["id"], "kind": sc.get("kind", "pattern"), "nodes": nodes, "edges": edges}
         paths.append({"id": sc["id"], "title": sc["title"], "keywords": sc["keywords"], "summary": sc["when"], "scenario": True, "steps": steps_out})
         scenarios_out.append({k: sc[k] for k in ("id", "title", "family", "policy", "signal", "cost", "when", "watch", "ablate", "keywords")}
-                             | {"pattern": pid, "size": len(nodes)})
+                             | {"pattern": pid, "size": len(nodes)}
+                             | {"kind": sc.get("kind", "pattern")} | {k: sc[k] for k in ("designs", "uses", "solution", "evidence") if k in sc})
 
     composites = dict(patterns)
     composites.update(base_composites)
 
     groups = [{"name": n, "color": col, "blurb": b, "rl": True} for (n, col, b) in rc.RL_GROUPS]
-    groups.insert(0, {"name": "Patterns · one-drop pipelines", "color": "#FF9900", "blurb": "Drop a complete, wired pipeline in one move.", "rl": True, "patterns": True})
+    groups.insert(0, {"name": "Patterns · one-drop pipelines", "color": "#FF9900", "blurb": "A pattern solves one technical problem and keeps working when the data or domain changes. Drop a complete, wired pipeline in one move.", "rl": True, "patterns": True})
     seen = set()
     for c in base_components:
         if c["category"] not in seen:

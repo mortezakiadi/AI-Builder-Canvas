@@ -2,6 +2,7 @@
  "pattern_llama_architecture": {
   "display_name": "A decoder-only LLM (the Llama shape)",
   "scenario": "llama_architecture",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "tok",
@@ -82,6 +83,7 @@
  "pattern_transformer_basics": {
   "display_name": "One transformer layer, part by part",
   "scenario": "transformer_basics",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "tok",
@@ -194,6 +196,7 @@
  "pattern_moe": {
   "display_name": "A mixture-of-experts model",
   "scenario": "moe",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "tok",
@@ -306,6 +309,7 @@
  "pattern_encoder_decoder_translation": {
   "display_name": "An encoder-decoder model for translation",
   "scenario": "encoder_decoder_translation",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "ds",
@@ -405,6 +409,7 @@
  "pattern_multimodal_vlm": {
   "display_name": "A vision-language model",
   "scenario": "multimodal_vlm",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "vit",
@@ -511,6 +516,7 @@
  "pattern_cnn_image_classifier": {
   "display_name": "A CNN image classifier",
   "scenario": "cnn_image_classifier",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "c1",
@@ -604,6 +610,7 @@
  "pattern_training_loop": {
   "display_name": "Pretraining loop: forward, loss, gradients, update",
   "scenario": "training_loop",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "ds",
@@ -761,6 +768,7 @@
  "pattern_lora_finetune": {
   "display_name": "Fine-tune an open model with LoRA",
   "scenario": "lora_finetune",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "base",
@@ -944,6 +952,7 @@
  "pattern_distributed_training": {
   "display_name": "Hardware for training a large model on many GPUs",
   "scenario": "distributed_training",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "gpu",
@@ -1024,6 +1033,7 @@
  "pattern_distillation": {
   "display_name": "Distill a big model into a small one",
   "scenario": "distillation",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "ds",
@@ -1162,6 +1172,7 @@
  "pattern_inference_serving": {
   "display_name": "Serve an open model behind an API",
   "scenario": "inference_serving",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "reg",
@@ -1213,9 +1224,128 @@
    }
   ]
  },
+ "pattern_compare_inference_engines": {
+  "display_name": "Compare inference engines fairly",
+  "scenario": "compare_inference_engines",
+  "kind": "pattern",
+  "nodes": [
+   {
+    "ref": "reg",
+    "type_id": "model_registry",
+    "dx": 0,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "vllm",
+    "type_id": "inference_server_vllm",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "tgi",
+    "type_id": "inference_server_tgi",
+    "dx": 230,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "trt",
+    "type_id": "inference_server_triton",
+    "dx": 230,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "judge",
+    "type_id": "llm_as_judge",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "bench",
+    "type_id": "benchmark_suite",
+    "dx": 460,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "mon",
+    "type_id": "monitoring_dashboards",
+    "dx": 690,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "reg",
+    "from_port": "out_weights",
+    "to": "vllm",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "reg",
+    "from_port": "out_weights",
+    "to": "tgi",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "reg",
+    "from_port": "out_weights",
+    "to": "trt",
+    "to_port": "in_hidden_states"
+   },
+   {
+    "from": "vllm",
+    "from_port": "out_logits",
+    "to": "judge",
+    "to_port": "in_text"
+   },
+   {
+    "from": "tgi",
+    "from_port": "out_logits",
+    "to": "judge",
+    "to_port": "in_text"
+   },
+   {
+    "from": "trt",
+    "from_port": "out_logits",
+    "to": "judge",
+    "to_port": "in_text"
+   },
+   {
+    "from": "vllm",
+    "from_port": "out_logits",
+    "to": "bench",
+    "to_port": "in_probabilities"
+   },
+   {
+    "from": "tgi",
+    "from_port": "out_logits",
+    "to": "bench",
+    "to_port": "in_probabilities"
+   },
+   {
+    "from": "trt",
+    "from_port": "out_logits",
+    "to": "bench",
+    "to_port": "in_probabilities"
+   },
+   {
+    "from": "bench",
+    "from_port": "out_metric",
+    "to": "mon",
+    "to_port": "in_metric"
+   }
+  ]
+ },
  "pattern_quantized_inference": {
   "display_name": "A cheaper endpoint with a quantized model",
   "scenario": "quantized_inference",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "reg",
@@ -1270,6 +1400,7 @@
  "pattern_rag_pipeline": {
   "display_name": "Answer from your own documents (RAG)",
   "scenario": "rag_pipeline",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "docs",
@@ -1376,6 +1507,7 @@
  "pattern_agentic_tool_use": {
   "display_name": "An agent that uses tools",
   "scenario": "agentic_tool_use",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "fm",
@@ -1449,6 +1581,7 @@
  "pattern_safety_pipeline": {
   "display_name": "Guardrails on both sides of a model",
   "scenario": "safety_pipeline",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "inp",
@@ -1542,6 +1675,7 @@
  "pattern_llm_evaluation": {
   "display_name": "Evaluate a model several ways at once",
   "scenario": "llm_evaluation",
+  "kind": "pattern",
   "nodes": [
    {
     "ref": "ds",
