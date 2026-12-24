@@ -4,6 +4,19 @@ A drag-and-drop canvas for designing AI systems out of general building blocks: 
 
 The RL post-training palettes (PPO, GRPO, DPO, KTO, SPIN, multi-objective RL and the rest) are in a separate product, the **RL Builder**: github.com/mortezakiadi/RL-Builder-Canvas. Both share the same canvas engine and features.
 
+## Recipes and patterns
+
+- **A pattern** solves one technical problem and keeps working when the data or the domain changes, for example "SFT, then DPO". Most ready-made pipelines are patterns.
+- **A recipe** combines patterns into one complete solution for a use case. It fixes the real choices (model, data, reward, deployment, the score that counts as done) and links to a public solution that shows it working.
+- Both are in the palette (the **Recipes** and **Patterns** sections) and in **Scenarios & demos**. Dropping one puts the whole pipeline on the canvas.
+- To open one directly, start the AI Builder and add `?scenario=<id>` to its address, for example `http://127.0.0.1:8767/?scenario=compare_inference_engines`.
+
+Patterns that implement a public design:
+
+| Pattern | id | Implements |
+|---|---|---|
+| Compare inference engines fairly | `compare_inference_engines` | [Design 40: Comparing inference engines](https://mortezakiadi.github.io/Kubernetes-deep-dives/#design-engine-comparison) |
+
 ## Run it
 
     python3 serve.py --aws-profile <your profile>      # http://127.0.0.1:8765/
