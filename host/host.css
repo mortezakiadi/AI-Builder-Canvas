@@ -265,3 +265,5 @@ main { display: flex; }
 .iv-toggle { position: absolute; top: 10px; left: -11px; width: 20px; height: 28px; padding: 0; border-radius: 6px; border: 1px solid var(--border); background: var(--bg2); color: var(--text); cursor: pointer; z-index: 5; font-size: 14px; line-height: 1; }
 #infra-view .iv-side { border-left: 0; }
 #infra-view.iv-folded .iv-side { display: none; }
+
+.ch-reads { font-size: 11px; color: #94a3b8; margin-bottom: 6px; }
