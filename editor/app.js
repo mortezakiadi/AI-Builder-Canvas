@@ -159,6 +159,11 @@
           } else if (a.type === "delete") {
             const n = nodeById(id(a.node)); if (!n) { res.push({ ok: false, msg: "Not on the canvas" }); return; }
             selectedNodes = new Set([n.id]); const nm = nodeName(n.id); deleteSelection(); res.push({ ok: true, msg: `Deleted ${nm}` });
+          } else if (a.type === "disconnect") {
+            const s = nodeById(id(a.from)), t = nodeById(id(a.to));
+            const before = design.edges.length;
+            if (s && t) design.edges = design.edges.filter(e => !(e.source.node === s.id && e.target.node === t.id && (!a.to_port || e.target.port === a.to_port)));
+            res.push(design.edges.length < before ? { ok: true, msg: `Removed the line ${nodeName(s.id)} → ${nodeName(t.id)}` } : { ok: false, msg: "That line is not on the canvas" });
           } else if (a.type === "layout") { autoLayout(); res.push({ ok: true, msg: "Tidied the layout" }); }
         } catch (err) { res.push({ ok: false, msg: String(err) }); }
       });
